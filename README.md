@@ -7,15 +7,24 @@
 
 <h1 align="center">Rustyard</h1>
 
-<p align="center"><a href="https://rustyard.store"><b>rustyard.store</b></a>: browse the apps and download</p>
+<p align="center"><b>A free app store for apps written in Rust.</b><br>
+Type an app you use. See the Rust alternatives and what they can't do yet. Click Install.</p>
+
+<p align="center">
+<a href="https://rustyard.store/get/"><b>Download for Windows, Mac or Linux</b></a> ·
+<a href="https://rustyard.store">Browse the apps</a> ·
+<a href="CONTRIBUTING.md">Add an app</a>
+</p>
 
 <p align="center">
 <a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/github/v/release/rustyardorg/rustyard?style=flat&colorA=111111&colorB=2ea44f&label=release" alt="Latest release"></a>
 <a href="https://github.com/rustyardorg/rustyard/stargazers"><img src="https://img.shields.io/github/stars/rustyardorg/rustyard?style=flat&colorA=111111&colorB=dfb317&label=stars" alt="GitHub stars"></a>
-<a href="registry/apps"><img src="https://img.shields.io/badge/apps-172-111111?style=flat&colorA=111111&colorB=2ea44f" alt="Applications in the registry"></a>
+<a href="registry/apps"><img src="https://img.shields.io/badge/apps-183-111111?style=flat&colorA=111111&colorB=2ea44f" alt="Applications in the registry"></a>
 <a href="#building"><img src="https://img.shields.io/badge/platforms-windows%20%7C%20macos%20%7C%20linux-111111?style=flat&colorA=111111&colorB=007ec6" alt="Windows, macOS and Linux"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=007ec6" alt="MIT license"></a>
 </p>
+
+<p align="center">Like the idea? A ⭐ at the top of this page saves Rustyard to your list and tells us it helped.</p>
 
 Rustyard is a small, native, open-source app store for applications written in Rust. Search for software you already use ("VS Code", "grep", "tmux"), see the Rust alternatives, and click Install. You do not need to know how an application is packaged, where its releases live, or what Rust is.
 
@@ -203,7 +212,7 @@ Targets. CI checks the binary size and times CLI `search` on Linux (x86-64 and A
 - **Signatures are not verified**, only checksums. Few projects in the registry publish signatures, and those use several different systems.
 - **Setup programs finish outside Rustyard.** For MSI, setup `.exe`, PKG, DEB and RPM you complete the installation, and later the removal, in the system's own windows.
 - **Rustyard itself is not signed** with a Windows certificate or notarized by Apple, so the system may warn you the first time you open a downloaded copy.
-- **Not tested automatically:** the window itself, and package managers that ask for an administrator password on Linux. CI installs, updates, replaces and removes real applications on Windows, Macs (Intel on pull requests, Intel and Apple silicon on `main`) and Linux (x86-64 and ARM) with [`scripts/e2e.sh`](scripts/e2e.sh); `replace` in PowerShell has its own test.
+- **Not tested automatically:** the window itself, and package managers that ask for an administrator password on Linux. CI installs, updates, replaces and removes real applications on Windows, Intel Macs (and Apple silicon on `main`, when GitHub has a runner free) and Linux (x86-64 and ARM) with [`scripts/e2e.sh`](scripts/e2e.sh); `replace` in PowerShell has its own test.
 - **Oxidize can miss programs**, such as Microsoft Store apps and ones its [list](registry/incumbents.toml) does not name.
 - **Some logos are missing.** Logos come from GitHub, and an app owned by a personal account shows a letter until its manifest names an `icon`.
 

@@ -4,11 +4,13 @@
 //!       Offline checks: every manifest parses and validates, ids match file
 //!       names, no duplicate applications, incumbents are well-formed.
 //!
-//!   rustyard-registry build <registry-dir> <out.json>
+//!   rustyard-registry build <registry-dir> <out.json> [previous.json]
 //!       Everything `validate` does, plus for each application: confirm the
 //!       repository exists and is mainly Rust, fetch its metadata and latest
 //!       release, check that release-asset matching is unambiguous on every
 //!       target platform, and write the compact index clients download.
+//!       Applications whose manifest is the same in `previous.json` are taken
+//!       from there, which saves GitHub's hourly request limit.
 //!
 //!   rustyard-registry check <registry-dir> [<id>...]
 //!       Everything `validate` does, plus the online checks of `build` for the
@@ -37,10 +39,12 @@ fn main() -> ExitCode {
         ["validate", dir] => validate(Path::new(dir)).map(|(apps, inc)| {
             println!("{} manifests and {} incumbents are valid.", apps.len(), inc.len());
         }),
-        ["build", dir, out] => build(Path::new(dir), Path::new(out)),
+        ["build", dir, out] => build(Path::new(dir), Path::new(out), None),
+        ["build", dir, out, previous] => build(Path::new(dir), Path::new(out), Some(Path::new(previous))),
         ["check", dir, ids @ ..] => check(Path::new(dir), ids),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> | check <dir> [<id>...]".into(),
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] | check <dir> [<id>...]"
+                .into(),
         ]),
     };
     match result {
@@ -337,9 +341,32 @@ fn check(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
     Ok(())
 }
 
-fn build(dir: &Path, out: &Path) -> Result<(), Vec<String>> {
+/// Split off the applications that `previous` already has with the same manifest.
+fn reuse(manifests: Vec<Manifest>, previous: Vec<App>) -> (Vec<App>, Vec<Manifest>) {
+    let mut known: BTreeMap<String, App> = previous.into_iter().map(|a| (a.manifest.id.clone(), a)).collect();
+    let (mut same, mut changed) = (Vec::new(), Vec::new());
+    for m in manifests {
+        match known.remove(&m.id) {
+            Some(a) if a.manifest == m => same.push(a),
+            _ => changed.push(m),
+        }
+    }
+    (same, changed)
+}
+
+fn build(dir: &Path, out: &Path, previous: Option<&Path>) -> Result<(), Vec<String>> {
     let (manifests, incumbents) = validate(dir)?;
-    let mut apps = resolve(manifests)?;
+    let previous = match previous {
+        Some(p) => {
+            let at = |e: String| vec![format!("{}: {e}", p.display())];
+            let bytes = std::fs::read(p).map_err(|e| at(e.to_string()))?;
+            Index::parse(&bytes).map_err(|e| at(e.to_string()))?.apps
+        }
+        None => Vec::new(),
+    };
+    let (mut apps, changed) = reuse(manifests, previous);
+    println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
+    apps.extend(resolve(changed)?);
     let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
         .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
         .map(|r| self_update::Release {
@@ -432,6 +459,18 @@ fn now_rfc3339() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustyard_core::registry::BUNDLED;
+
+    #[test]
+    fn only_changed_manifests_are_looked_up() {
+        let previous = Index::parse(BUNDLED.as_bytes()).unwrap().apps;
+        let mut manifests: Vec<_> = previous.iter().map(|a| a.manifest.clone()).collect();
+        manifests[0].name.push('!');
+        manifests[1].id = "new-app".into();
+        let (same, changed) = reuse(manifests, previous.clone());
+        assert_eq!(same, previous[2..]);
+        assert_eq!(changed.len(), 2);
+    }
 
     /// A throwaway registry with the given manifests and one incumbent.
     fn registry(name: &str, apps: &[(&str, &str)]) -> std::path::PathBuf {
