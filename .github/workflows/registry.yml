@@ -25,6 +25,14 @@ on:
 permissions:
   contents: read
 
+# Runs that publish go one at a time, so two merges a minute apart cannot
+# upload to the `registry` release at once; a newer waiting run replaces an
+# older waiting one, so the last merge's index is the one published.
+# A pull request cancels its own earlier run.
+concurrency:
+  group: registry-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
