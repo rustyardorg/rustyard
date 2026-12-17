@@ -240,6 +240,9 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, verb: &str) -> Result<bool> {
     if let Some(n) = app.unofficial_note() {
         println!("  {n}");
     }
+    if let Some(n) = app.partial_rust_note() {
+        println!("  {n}");
+    }
     for n in &plan.notes {
         println!("  note: {n}");
     }
@@ -306,6 +309,9 @@ pub fn run(cmd: Command) -> Result<()> {
                 if a.unofficial().is_some() {
                     tags.push("unofficial".into());
                 }
+                if a.partial_rust() {
+                    tags.push("partly Rust".into());
+                }
                 if installed.iter().any(|r| r.id == a.id()) {
                     tags.push("installed".into());
                 }
@@ -323,6 +329,9 @@ pub fn run(cmd: Command) -> Result<()> {
             println!("{} ({})", a.manifest.name, a.manifest.kind.label());
             println!("  {}", a.description());
             if let Some(n) = a.unofficial_note() {
+                println!("  {n}");
+            }
+            if let Some(n) = a.partial_rust_note() {
                 println!("  {n}");
             }
             println!("  Repository: {}", a.manifest.repository);
@@ -580,6 +589,10 @@ pub fn run(cmd: Command) -> Result<()> {
                     if let Some(n) = notes {
                         println!("      {n}");
                     }
+                }
+                if !f.partial_rust.is_empty() {
+                    let ids: Vec<&str> = f.partial_rust.iter().map(|a| a.id()).collect();
+                    println!("  Also partly written in Rust: {}", ids.join(", "));
                 }
             }
             println!(
