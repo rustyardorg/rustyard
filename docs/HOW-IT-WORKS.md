@@ -110,7 +110,27 @@ rustyard uninstall zed
 rustyard list
 rustyard oxidize
 rustyard replace eza
+rustyard search grep --json      # also info and list: records for scripts and agents
+rustyard mcp                     # MCP server on stdin and stdout, for AI agents
 ```
+
+### For AI agents
+
+`rustyard mcp` speaks the Model Context Protocol (JSON-RPC, one message per line) on stdin and stdout. Its tools are `search`, `info`, `list_installed`, `oxidize`, `install`, `update` and `uninstall`. Installing uses the same plan and checks as the CLI, with three more rules for agents:
+
+- When the client can ask the user (MCP elicitation), Rustyard asks with the same facts the CLI prompt shows. No yes, no change. Otherwise the client's own approval of the tool call is the only gate.
+- It refuses unverified downloads, system installers (MSI, setup `.exe`, PKG, DEB, RPM) and anything that needs administrator rights, and returns the command for the user to run.
+- It does not update Rustyard itself, and it does not offer `replace` or `restore`, which edit the shell profile.
+
+Agents that cannot run programs use the public data instead:
+
+```
+index.json ──(Site workflow)──▶ rustyard.store/api/v1/*.json ──▶ api.rustyard.store (Cloudflare Worker)
+                                 apps, incumbents, categories,      /v1/search, /v1/apps/<id>,
+                                 openapi.json                       /v1/alternatives/<program>, /mcp
+```
+
+The Worker (`worker/`) holds the data in memory, searches with a port of `crates/core/src/search.rs` that CI compares against `rustyard search --json`, and installs nothing. It does not log queries. The records (`crates/core/src/api.rs`) carry `"schema": 1`; within a schema version fields are only added.
 
 ## Where files go
 
