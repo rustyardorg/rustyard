@@ -16,7 +16,9 @@ on:
     paths: ["registry/**", "crates/core/**", "!crates/core/src/bin/rustyard-site.rs"]
   schedule:
     - cron: "17 4 * * *"
-  # The index tells installed copies about a new Rustyard.
+  # The index tells installed copies about a new Rustyard. Releases made by
+  # semantic-release start this workflow from semantic-release.yml; this
+  # trigger covers a Release run started by pushing a tag by hand.
   workflow_run:
     workflows: [Release]
     types: [completed]

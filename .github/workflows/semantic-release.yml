@@ -65,3 +65,21 @@ jobs:
     with:
       tag: v${{ needs.release.outputs.version }}
     secrets: inherit
+
+  # The registry index tells installed copies about a new Rustyard. Release
+  # runs here as a called workflow, so the Registry workflow's workflow_run
+  # trigger on "Release" never fires for it; start Registry directly. A
+  # workflow_dispatch made with GITHUB_TOKEN does start a run. Without
+  # `full` it looks up only changed applications, plus Rustyard's own
+  # newest release.
+  registry:
+    name: Refresh the registry index
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Run the Registry workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run registry.yml -R "$GITHUB_REPOSITORY" --ref main
