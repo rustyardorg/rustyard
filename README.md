@@ -28,6 +28,29 @@ Rustyard is a small, native, open-source app store for applications written in R
 
 ## Install
 
+<p align="center"><img src="docs/assets/install.png" width="880" alt="Install Rustyard. Windows, WinGet: winget install Rustyard.Rustyard. macOS, Homebrew: brew install --cask rustyardorg/tap/rustyard. Arch Linux, AUR: yay -S rustyard-bin. Debian and Ubuntu: sudo apt install ./rustyard_*.deb. Fedora and openSUSE: sudo dnf install ./rustyard-*.rpm. NixOS, Linux and macOS, Nix: nix profile install github:rustyardorg/rustyard. Anywhere with Rust, Cargo: cargo install --git https://github.com/rustyardorg/rustyard rustyard."></p>
+
+| System | Package manager | Command |
+|---|---|---|
+| Windows 10 and 11 | [WinGet](#windows-winget) | `winget install Rustyard.Rustyard` |
+| macOS 11 or later | [Homebrew](#macos-homebrew) | `brew install --cask rustyardorg/tap/rustyard` |
+| Arch Linux, Manjaro, EndeavourOS, CachyOS | [AUR](#arch-linux-aur) | `yay -S rustyard-bin` |
+| Debian 12+, Ubuntu 22.04+, Linux Mint 21+, Pop!_OS | [.deb](#debian-and-ubuntu-deb) | `sudo apt install ./rustyard_*.deb` |
+| Fedora, RHEL 10, openSUSE Tumbleweed and Leap 16 | [.rpm](#fedora-and-opensuse-rpm) | `sudo dnf install ./rustyard-*.rpm` |
+| NixOS, other Linux, Apple silicon Macs | [Nix](#nix) | `nix profile install github:rustyardorg/rustyard` |
+| Anywhere with Rust | [Cargo](#from-source) | `cargo install --git https://github.com/rustyardorg/rustyard rustyard` |
+| Windows, macOS, Linux | [Download](#download) | from [rustyard.store](https://rustyard.store/get/) |
+
+### Windows (WinGet)
+
+```powershell
+winget install Rustyard.Rustyard
+```
+
+This installs `rustyard.exe` for your user and puts the `rustyard` command on PATH; run `rustyard` to open the app, which then offers to add itself to the Start menu. Windows 10 and 11, x64 and Arm. Update with `winget upgrade Rustyard.Rustyard`; uninstall with `winget uninstall Rustyard.Rustyard`.
+
+Rustyard is new to WinGet. Until `winget search Rustyard.Rustyard` finds it, use the [download](#download).
+
 ### macOS (Homebrew)
 
 ```sh
@@ -38,9 +61,45 @@ This installs `Rustyard.app` in `/Applications` and the `rustyard` command for t
 
 The app is ad-hoc signed but not notarized by Apple, so the cask clears the quarantine flag after installing. If you download the zip from Releases yourself, right-click `Rustyard.app` and choose **Open** the first time.
 
-### Windows and Linux
+### Arch Linux (AUR)
 
-Download it from [rustyard.store](https://rustyard.store/get/), or pick a file yourself under [Releases](https://github.com/rustyardorg/rustyard/releases), and run it.
+```sh
+yay -S rustyard-bin      # or: paru -S rustyard-bin
+```
+
+[`rustyard-bin`](https://aur.archlinux.org/packages/rustyard-bin) installs the program from the release, with a launcher and icon, for x86-64 and ARM. Your AUR helper updates it (`yay -Syu`).
+
+### Debian and Ubuntu (.deb)
+
+Download `rustyard_<version>-1_amd64.deb` (or `_arm64.deb` for ARM) from the [latest release](https://github.com/rustyardorg/rustyard/releases/latest), then:
+
+```sh
+sudo apt install ./rustyard_*_amd64.deb
+```
+
+For Debian 12, Ubuntu 22.04, Linux Mint 21, Pop!_OS 22.04 and later. To update, install the new `.deb` the same way; uninstall with `sudo apt remove rustyard`.
+
+### Fedora and openSUSE (.rpm)
+
+Download `rustyard-<version>-1.x86_64.rpm` (or `.aarch64.rpm`) from the [latest release](https://github.com/rustyardorg/rustyard/releases/latest), then:
+
+```sh
+sudo dnf install ./rustyard-*.x86_64.rpm                          # Fedora, RHEL 10
+sudo zypper install --allow-unsigned-rpm ./rustyard-*.x86_64.rpm  # openSUSE
+```
+
+For Fedora, RHEL 10, openSUSE Tumbleweed and Leap 16 (glibc 2.35 or later). To update, install the new `.rpm` the same way.
+
+The `.deb` and `.rpm` files are not signed with a package key, and there is no APT or DNF repository yet. Check a download against the `.sha256` file next to it, or its build provenance with `gh attestation verify <file> --repo rustyardorg/rustyard`.
+
+### Nix
+
+```sh
+nix profile install github:rustyardorg/rustyard   # install
+nix run github:rustyardorg/rustyard               # or run it once
+```
+
+The flake builds Rustyard from source for x86-64 and ARM Linux and Apple silicon Macs. Update with `nix profile upgrade rustyard`. On NixOS, add `inputs.rustyard.url = "github:rustyardorg/rustyard";` to your flake and `inputs.rustyard.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages`. Most applications Rustyard installs are built for other Linux systems; on NixOS they need [`programs.nix-ld.enable = true;`](https://github.com/nix-community/nix-ld) to run.
 
 ### From source
 
@@ -48,7 +107,11 @@ Download it from [rustyard.store](https://rustyard.store/get/), or pick a file y
 cargo install --git https://github.com/rustyardorg/rustyard rustyard
 ```
 
-Rustyard tells you when a new version is out, and **Update** replaces it with the one from [Releases](https://github.com/rustyardorg/rustyard/releases) after checking its checksum and that it starts. To have that happen without asking, turn on "Update Rustyard automatically" in Settings (off by default). Versions before 0.3.2 cannot do this, so download 0.3.2 or later yourself. Copies installed with Homebrew or Cargo are updated there instead.
+### Download
+
+Download it from [rustyard.store](https://rustyard.store/get/), or pick a file yourself under [Releases](https://github.com/rustyardorg/rustyard/releases), and run it.
+
+Rustyard tells you when a new version is out, and **Update** replaces a downloaded copy with the one from [Releases](https://github.com/rustyardorg/rustyard/releases) after checking its checksum and that it starts. To have that happen without asking, turn on "Update Rustyard automatically" in Settings (off by default). Versions before 0.3.2 cannot do this, so download 0.3.2 or later yourself. Copies installed with WinGet, Homebrew, the AUR, a `.deb` or `.rpm`, Nix or Cargo are updated there instead, and Rustyard says how.
 
 ## Use
 
@@ -179,7 +242,7 @@ scripts/macos-app.sh v0.3.1 target/aarch64-apple-darwin/release/rustyard target/
 
 The bundle is ad-hoc signed unless `MACOS_SIGN_IDENTITY` names a Developer ID Application identity in your keychain. With it, the script also notarizes and staples the app when it has credentials: `NOTARY_PROFILE` (saved with `xcrun notarytool store-credentials`), or an App Store Connect API key in `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`. The Release workflow takes these from the `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` secrets, and ad-hoc signs when they are missing.
 
-Pushing a `v*` tag runs the Release workflow, which builds every platform, attaches `Rustyard-<tag>-macos-universal.zip` to the release, and updates the cask in [rustyardorg/homebrew-tap](https://github.com/rustyardorg/homebrew-tap).
+Pushing a `v*` tag runs the Release workflow, which builds every platform, attaches `Rustyard-<tag>-macos-universal.zip` and the `.deb` and `.rpm` packages to the release, updates the cask in [rustyardorg/homebrew-tap](https://github.com/rustyardorg/homebrew-tap), publishes `rustyard-bin` to the AUR and submits the new version to WinGet. [`packaging/README.md`](packaging/README.md) lists every channel and what each needs.
 
 The workspace has two crates: `rustyard-core` (registry, search, asset resolution, installation engine, and the `rustyard-registry` CI tool) and `rustyard` (CLI and iced GUI). The GUI draws with the GPU (wgpu) so scrolling stays smooth, and falls back to iced's software renderer (tiny-skia) where no GPU is available. The GPU path costs about 200 MB of mostly driver memory; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
