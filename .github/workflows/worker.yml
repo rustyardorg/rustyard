@@ -1,0 +1,112 @@
+name: Worker
+
+# The search API and remote MCP server on api.rustyard.store (worker/).
+# Its search is a TypeScript port of crates/core/src/search.rs, so changes to
+# either side, or to the index both read, run the parity check against
+# `rustyard search --json`. Deploys happen on main when worker/ changed and the
+# CLOUDFLARE_API_TOKEN secret is set.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - "crates/core/src/search.rs"
+      - "crates/core/src/registry.rs"
+      - "crates/core/src/api.rs"
+      - "crates/core/src/bin/rustyard-site.rs"
+      - "registry/index.json"
+      - ".github/workflows/worker.yml"
+  pull_request:
+    paths:
+      - "worker/**"
+      - "crates/core/src/search.rs"
+      - "crates/core/src/registry.rs"
+      - "crates/core/src/api.rs"
+      - "crates/core/src/bin/rustyard-site.rs"
+      - "registry/index.json"
+      - ".github/workflows/worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci
+      - run: npm run typecheck
+      # pretest builds the fixtures from registry/index.json with rustyard-site.
+      - run: npm test
+      - name: Build the CLI
+        working-directory: .
+        run: cargo build -q -p rustyard --no-default-features
+      - name: Search parity with rustyard search
+        run: npm run parity -- ../target/debug/rustyard
+      - name: Check the deploy bundle
+        run: npx wrangler deploy --dry-run
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Changes to search.rs or the index alone need no deploy: the Worker
+      # reads the index from rustyard.store at run time.
+      - name: Did worker/ change?
+        id: changed
+        run: |
+          before='${{ github.event.before }}'
+          if git cat-file -e "$before^{commit}" 2>/dev/null && git diff --quiet "$before" "$GITHUB_SHA" -- worker/; then
+            echo "worker=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "worker=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Runs once the CLOUDFLARE_API_TOKEN secret (Workers scripts and routes
+      # on the rustyard.store zone) and CLOUDFLARE_ACCOUNT_ID are set.
+      - uses: actions/setup-node@v5
+        if: env.CLOUDFLARE_API_TOKEN != '' && steps.changed.outputs.worker == 'true'
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install
+        if: env.CLOUDFLARE_API_TOKEN != '' && steps.changed.outputs.worker == 'true'
+        working-directory: worker
+        run: npm ci
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != '' && steps.changed.outputs.worker == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
