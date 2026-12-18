@@ -228,7 +228,7 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
     let map = sitemap(&pages);
     let summary = llms(&index);
     let apps_badge = apps_badge(&index);
-    let files: [(&str, &[u8]); 11] = [
+    let files: [(&str, &[u8]); 13] = [
         ("llms.txt", summary.as_bytes()),
         ("sitemap.xml", map.as_bytes()),
         ("404.html", not_found.as_bytes()),
@@ -241,6 +241,13 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
         GOOGLE_VERIFICATION,
         ("logo.png", include_bytes!("../../../rustyard/assets/logo-256.png")),
         ("favicon.png", include_bytes!("../../../rustyard/assets/logo-64.png")),
+        // Asked for by address, without reading the page: browsers, bookmarks
+        // and search engines want /favicon.ico, iPhones /apple-touch-icon.png.
+        ("favicon.ico", include_bytes!("../../../../site/favicon.ico")),
+        (
+            "apple-touch-icon.png",
+            include_bytes!("../../../../site/apple-touch-icon.png"),
+        ),
         ("fonts/OFL.txt", include_bytes!("../../../../site/fonts/OFL.txt")),
         (LOGO_NOTICES.0, LOGO_NOTICES.1.as_bytes()),
     ];
@@ -2338,6 +2345,7 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
 <meta property="og:image:alt" content="The Rustyard logo. There's a Rust alternative for that.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="{regular}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{semibold}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{style}">
@@ -4267,7 +4275,7 @@ mod tests {
             for link in html.split("href=\"/").skip(1) {
                 let link = link.split('"').next().unwrap().split(['#', '?']).next().unwrap();
                 let known = paths.contains(link)
-                    || ["style.css", "favicon.png", LOGO_NOTICES.0].contains(&link)
+                    || ["style.css", "favicon.png", "apple-touch-icon.png", LOGO_NOTICES.0].contains(&link)
                     || FILES.iter().any(|(name, _)| *name == link);
                 assert!(known, "{path} links to /{link}");
             }
