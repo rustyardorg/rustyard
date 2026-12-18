@@ -123,7 +123,7 @@ rustyard uninstall zed
 
 Claude Code, Codex, Cursor and other agents can search Rustyard and install apps through it.
 
-**On your computer.** Rustyard has an MCP server built in. It can search, show details, list what Rustyard installed, scan for programs with a Rust alternative, and install, update or uninstall apps. Each change needs your approval. It refuses downloads without a checksum, system installers and anything that needs administrator rights, and gives the command to run yourself instead.
+**On your computer.** Rustyard has an MCP server built in. It can search, show details, list what Rustyard installed, scan for programs with a Rust alternative, and install, update or uninstall apps. Each change needs your approval. It refuses downloads without a checksum, system installers, anything that needs administrator rights and package managers other than Homebrew, and gives the command to run yourself instead.
 
 ```bash
 claude mcp add rustyard -- rustyard mcp

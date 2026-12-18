@@ -380,7 +380,7 @@ fn agents_page(index: &Index) -> String {
         r#"<h1>Use Rustyard from AI agents</h1>
 <p>Claude, Codex, Cursor and other agents can search the {n} applications here, find what replaces a program, and install apps on your computer through Rustyard.</p>
 <h2>On your computer: <code>rustyard mcp</code></h2>
-<p>An MCP server that comes with Rustyard. Agents can search, read details, list what Rustyard installed, scan for programs with a Rust alternative, and install, update or uninstall apps. Each change needs your approval. It refuses downloads it cannot verify and installers that need administrator rights, and tells you the command to run yourself instead.</p>
+<p>An MCP server that comes with Rustyard. Agents can search, read details, list what Rustyard installed, scan for programs with a Rust alternative, and install, update or uninstall apps. Each change needs your approval. It refuses downloads it cannot verify, installers that need administrator rights and package managers other than Homebrew, and tells you the command to run yourself instead.</p>
 <pre><code>claude mcp add rustyard -- rustyard mcp</code></pre>
 <p>Codex, in <code>~/.codex/config.toml</code>:</p>
 <pre><code>[mcp_servers.rustyard]

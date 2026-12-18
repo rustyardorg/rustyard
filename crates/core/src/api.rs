@@ -7,7 +7,7 @@
 use crate::install::{self, Plan};
 use crate::manifest::{Kind, Relation};
 use crate::platform::Os;
-use crate::receipts::Receipt;
+use crate::receipts::{Receipt, Verification};
 use crate::registry::{App, Incumbent, Index};
 use crate::search::Hit;
 use serde::Serialize;
@@ -147,6 +147,28 @@ impl<T> List<T> {
     }
 }
 
+/// Text from other people's repositories, as records carry it: without
+/// control or text-direction characters, on one line, and at most `max`
+/// characters. Agents read it; it should not be able to pass for anything
+/// but a description.
+pub fn clean(text: &str, max: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let one_line: String = words
+        .join(" ")
+        .chars()
+        .filter(|c| !crate::manifest::hides_text(*c))
+        .collect();
+    if one_line.chars().count() <= max {
+        return one_line;
+    }
+    let mut cut: String = one_line.chars().take(max - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// Longest description in a record.
+pub const DESCRIPTION_MAX: usize = 400;
+
 pub fn app_page(id: &str) -> String {
     format!("{SITE}/apps/{id}/")
 }
@@ -159,7 +181,7 @@ pub fn record(index: &Index, app: &App) -> AppRecord {
         name: m.name.clone(),
         kind: m.kind,
         gui: m.gui,
-        description: app.description().to_string(),
+        description: clean(app.description(), DESCRIPTION_MAX),
         category: m.category.clone(),
         replaces: m
             .alternatives_to
@@ -168,7 +190,7 @@ pub fn record(index: &Index, app: &App) -> AppRecord {
                 name: index.incumbent_name(alt.name()).to_string(),
                 id: index.incumbent(alt.name()).map(|i| i.id.clone()),
                 relation: alt.relation(),
-                notes: alt.notes().map(str::to_string),
+                notes: alt.notes().map(|n| clean(n, DESCRIPTION_MAX)),
             })
             .collect(),
         platforms: Os::ALL.iter().copied().filter(|o| app.supports(*o)).collect(),
@@ -181,7 +203,7 @@ pub fn record(index: &Index, app: &App) -> AppRecord {
             .filter(|l| !l.is_empty() && !["NOASSERTION", "Other"].contains(&l.as_str())),
         rust_percent: meta.rust_percent,
         partly_rust: app.partial_rust(),
-        unofficial: app.unofficial().map(str::to_string),
+        unofficial: app.unofficial().map(|u| clean(u, 64)),
         archived: meta.archived,
         repository: m.repository.clone(),
         homepage: meta.homepage.clone().filter(|h| !h.is_empty()),
@@ -231,7 +253,7 @@ pub fn incumbent(index: &Index, inc: &Incumbent) -> IncumbentRecord {
             id: app.id().to_string(),
             name: app.manifest.name.clone(),
             relation,
-            notes: notes.map(str::to_string),
+            notes: notes.map(|n| clean(n, DESCRIPTION_MAX)),
         })
         .collect();
     IncumbentRecord {
@@ -269,6 +291,8 @@ pub struct Installed {
     pub method: String,
     /// How the download was checked, in words.
     pub verification: String,
+    /// Rustyard checked the download against a checksum. False for package
+    /// managers, which do their own checks.
     pub verified: bool,
     /// Programs it put on PATH.
     pub programs: Vec<String>,
@@ -276,6 +300,12 @@ pub struct Installed {
     pub update: Option<String>,
     /// Why maintainers pulled this copy, when they did. Remove it.
     pub pulled: Option<String>,
+}
+
+/// Rustyard checked the download against a checksum itself. A package
+/// manager's own checks are not counted: Rustyard cannot see them.
+fn checked(v: Verification) -> bool {
+    v.is_verified() && v != Verification::PackageManager
 }
 
 pub fn installed(index: &Index, receipts: &[Receipt]) -> Vec<Installed> {
@@ -288,7 +318,7 @@ pub fn installed(index: &Index, receipts: &[Receipt]) -> Vec<Installed> {
             version: r.version.clone(),
             method: r.method.label(),
             verification: r.verification.label().to_string(),
-            verified: r.verification.is_verified(),
+            verified: checked(r.verification),
             programs: r
                 .executables
                 .iter()
@@ -311,6 +341,8 @@ pub struct PlanRecord {
     pub method: String,
     /// How the download will be checked, in words.
     pub verification: String,
+    /// Rustyard will check the download against a checksum. False for
+    /// package managers, which do their own checks.
     pub verified: bool,
     /// The system will ask for an administrator password.
     pub needs_admin: bool,
@@ -328,7 +360,7 @@ pub fn plan(plan: &Plan) -> PlanRecord {
         summary: plan.summary(),
         method: plan.method_label(),
         verification: plan.verification.label().to_string(),
-        verified: plan.verification.is_verified(),
+        verified: checked(plan.verification),
         needs_admin: plan.elevated,
         automatic: plan.is_automatic(),
         command: plan.command(),
@@ -401,6 +433,13 @@ mod tests {
         let r = search_result(&index, &hits[0]);
         assert_eq!(r.app.id, "ripgrep");
         assert_eq!(r.alternative_to.unwrap().name, "grep");
+    }
+
+    #[test]
+    fn clean_keeps_registry_text_on_one_plain_line() {
+        assert_eq!(clean("A  fast\n\ntool", 100), "A fast tool");
+        assert_eq!(clean("evil\u{202E}txt.exe\u{0007}", 100), "eviltxt.exe");
+        assert_eq!(clean("abcdef", 4), "abc…");
     }
 
     #[test]

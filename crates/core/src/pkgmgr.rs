@@ -390,8 +390,10 @@ impl CommandLine {
     }
 
     /// Run to completion. `interactive`: share the terminal (CLI). Otherwise
-    /// (GUI, MCP server) Windows gets its own console window, so tools that
-    /// ask questions, like WinGet's agreement prompt, can still be answered.
+    /// (GUI) Windows gets its own console window, so tools that ask
+    /// questions, like WinGet's agreement prompt, can still be answered.
+    /// `rustyard mcp` never runs WinGet or Scoop: on Windows the child would
+    /// still inherit its stdin and stdout.
     pub fn run(&self, interactive: bool) -> Result<()> {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);
