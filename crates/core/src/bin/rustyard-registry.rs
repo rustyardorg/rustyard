@@ -655,6 +655,16 @@ fn reuse(manifests: Vec<Manifest>, previous: Vec<App>, policy: &Policy) -> (Vec<
     (same, changed)
 }
 
+/// The previous entry, with its release, but with what was just learnt
+/// about the repository itself, so a kept entry is labelled like a fresh one.
+fn with_repo_facts(prev: &App, fresh: &App) -> App {
+    let mut kept = prev.clone();
+    kept.meta.stars = fresh.meta.stars;
+    kept.meta.created_at.clone_from(&fresh.meta.created_at);
+    kept.meta.new_project = fresh.meta.new_project;
+    kept
+}
+
 /// A reused entry gets its New project label from what it already knows,
 /// so the label changes without a full build when a project comes of age.
 fn relabel(app: &mut App, now: u64) {
@@ -749,7 +759,7 @@ fn reconcile(
                     &id,
                     format!("Rustyard keeps offering {prev_version} until this is resolved."),
                 );
-                apps.push(prev.clone());
+                apps.push(with_repo_facts(prev, &r.app));
             } else {
                 alerts.add(
                     &id,
@@ -775,7 +785,7 @@ fn reconcile(
                 fresh_version.unwrap_or("the new release")
             );
             // The ids passed the comparison, so record them for the next one.
-            let mut kept = prev.clone();
+            let mut kept = with_repo_facts(prev, &r.app);
             kept.meta.repo_id = r.app.meta.repo_id;
             kept.meta.owner_id = r.app.meta.owner_id;
             apps.push(kept);
@@ -1477,6 +1487,25 @@ mod tests {
         apps[0].meta.attested = vec![SHA.into()];
         assert_eq!(attest(&mut apps, &BTreeMap::new(), true), 0);
         assert!(apps[0].meta.attested.is_empty());
+    }
+
+    #[test]
+    fn a_kept_release_is_labelled_like_a_fresh_one() {
+        let before = BTreeMap::from([("tool".to_string(), app("v2", Some(1), Some(9), &[]))]);
+        let mut fresh = app("v1", Some(1), Some(9), &[]);
+        fresh.meta.new_project = true;
+        fresh.meta.stars = 3;
+        fresh.meta.created_at = Some("2026-12-01T00:00:00Z".into());
+        let kept = reconcile(
+            vec![resolved(fresh, false)],
+            &before,
+            &Policy::default(),
+            &mut Alerts::default(),
+        );
+        assert_eq!(kept[0].meta.latest_version.as_deref(), Some("v2"));
+        assert!(kept[0].meta.new_project);
+        assert_eq!(kept[0].meta.stars, 3);
+        assert_eq!(kept[0].meta.created_at.as_deref(), Some("2026-12-01T00:00:00Z"));
     }
 
     #[test]
