@@ -7,33 +7,62 @@
 
 <h1 align="center">Rustyard</h1>
 
-<p align="center"><b>The app store for software written in Rust.</b><br>
-Find and install Rust alternatives to the programs you use.</p>
-
 <p align="center">
-<a href="https://rustyard.store/get/"><b>Download</b></a> ·
-<a href="https://rustyard.store">Browse the apps</a> ·
-<a href="#documentation">Docs</a> ·
-<a href="CONTRIBUTING.md#add-an-app">Add an app</a>
+  <b>The app store for software written in Rust.</b><br>
+  Find, install and update Rust alternatives to the programs you already use.
 </p>
 
 <p align="center">
-<a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/github/v/release/rustyardorg/rustyard?style=flat&colorA=111111&colorB=2ea44f&label=release" alt="Latest release"></a>
-<a href="https://github.com/rustyardorg/rustyard/stargazers"><img src="https://img.shields.io/github/stars/rustyardorg/rustyard?style=flat&colorA=111111&colorB=dfb317&label=stars" alt="GitHub stars"></a>
-<a href="registry/apps"><img src="https://img.shields.io/badge/apps-200%2B-111111?style=flat&colorA=111111&colorB=2ea44f" alt="Applications in the registry"></a>
-<a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-local%20%2B%20remote-111111?style=flat&colorA=111111&colorB=8a63d2" alt="MCP server, local and remote"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=007ec6" alt="MIT license"></a>
+  <a href="https://rustyard.store/get/"><img src="https://img.shields.io/badge/Download-FD5501?style=for-the-badge&logo=rust&logoColor=white" alt="Download Rustyard" height="32"></a>&nbsp;
+  <a href="https://rustyard.store"><img src="https://img.shields.io/badge/Browse_the_apps-1C1411?style=for-the-badge" alt="Browse the apps" height="32"></a>&nbsp;
+  <a href="CONTRIBUTING.md#add-an-app"><img src="https://img.shields.io/badge/Add_an_app-1C1411?style=for-the-badge" alt="Add an app" height="32"></a>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/github/v/release/rustyardorg/rustyard?style=flat&colorA=1C1411&colorB=FD5501&label=release" alt="Latest release"></a>
+  <a href="https://github.com/rustyardorg/rustyard/stargazers"><img src="https://img.shields.io/github/stars/rustyardorg/rustyard?style=flat&colorA=1C1411&colorB=FD5501&label=stars" alt="GitHub stars"></a>
+  <a href="registry/apps"><img src="https://img.shields.io/badge/apps-250%2B-FD5501?style=flat&labelColor=1C1411" alt="Applications in the registry"></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-local%20%2B%20remote-FD5501?style=flat&labelColor=1C1411" alt="MCP server, local and remote"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FD5501?style=flat&labelColor=1C1411" alt="MIT license"></a>
+</p>
+
+<br>
 
 **Rustyard** is a free, open-source app store and package manager for applications written in Rust. Type the name of a program you already use, such as VS Code, grep or TeamViewer, and Rustyard shows the Rust alternatives (Zed, ripgrep, RustDesk), how closely each one replaces it, and what it can't do yet. One click installs it on Windows, macOS or Linux, checked against its published checksum. Think of it as an open-source alternative to the Mac App Store, Microsoft Store or Setapp, for software written in Rust.
 
-- **Search by the program you use.** 200+ Rust apps, mapped to 200+ programs they replace.
-- **Verified installs.** Into your user account, checked against a checksum, and removed cleanly.
-- **Oxidize.** Finds installed programs that have a Rust alternative, and can make `ls` open eza.
-- **Native and private.** One GPU-drawn program, no Electron. No account, no telemetry, works offline.
-- **Open to agents.** A local and remote [MCP server](docs/MCP.md), a [REST API](docs/API.md) and the whole registry as JSON.
+<h3 align="center">There's a Rust alternative for that</h3>
+
+<table align="center">
+  <tr>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/zed/"><img src="https://avatars.githubusercontent.com/u/79345384?s=128&v=4" width="48" height="48" alt=""><br><b>Zed</b></a><br><sub>for VS Code</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/rustdesk/"><img src="https://github.com/rustdesk.png?size=128" width="48" height="48" alt=""><br><b>RustDesk</b></a><br><sub>for TeamViewer</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/uv/"><img src="https://avatars.githubusercontent.com/u/115962839?s=128&v=4" width="48" height="48" alt=""><br><b>uv</b></a><br><sub>for pip</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/typst/"><img src="https://avatars.githubusercontent.com/u/67595261?s=128&v=4" width="48" height="48" alt=""><br><b>Typst</b></a><br><sub>for LaTeX</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/zellij/"><img src="https://avatars.githubusercontent.com/u/73778475?s=128&v=4" width="48" height="48" alt=""><br><b>Zellij</b></a><br><sub>for tmux</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/helix/"><img src="https://avatars.githubusercontent.com/u/66235900?s=128&v=4" width="48" height="48" alt=""><br><b>Helix</b></a><br><sub>for Vim</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/alacritty/"><img src="https://avatars.githubusercontent.com/u/29714349?s=128&v=4" width="48" height="48" alt=""><br><b>Alacritty</b></a><br><sub>for iTerm2</sub></td>
+    <td align="center" width="140"><a href="https://rustyard.store/apps/eza/"><img src="https://avatars.githubusercontent.com/u/141388427?s=128&v=4" width="48" height="48" alt=""><br><b>eza</b></a><br><sub>for ls</sub></td>
+  </tr>
+</table>
+
+<p align="center"><a href="https://rustyard.store/alternatives/">See all 200+ programs with a Rust alternative →</a></p>
+
+## Why Rustyard
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>Search by what you use</b><br>Type <code>vscode</code>, <code>grep</code> or <code>postman</code>. Each match says whether it is a direct or partial replacement, and what it can't do yet.</td>
+    <td width="33%" valign="top"><b>Verified installs</b><br>Every download is checked against a checksum, installed into your user account and removed cleanly.</td>
+    <td width="33%" valign="top"><b>Oxidize your computer</b><br>Finds programs you already have that a Rust app can replace, and can make <code>ls</code> open eza.</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><b>One native program</b><br>No Electron, no browser engine. The GUI draws with the GPU, and the CLI does everything the app does.</td>
+    <td width="33%" valign="top"><b>Private by default</b><br>No account, no telemetry, no background service. Works offline.</td>
+    <td width="33%" valign="top"><b>Open to agents</b><br>Local and remote <a href="docs/MCP.md">MCP servers</a>, a <a href="docs/API.md">REST API</a> and the whole registry as JSON.</td>
+  </tr>
+</table>
 
 ## Install
 
@@ -107,3 +136,12 @@ Thank you to everyone who has added an app, fixed a bug or improved Rustyard.
 <a href="https://github.com/rustyardorg/rustyard/graphs/contributors">
   <img alt="Rustyard's contributors" src="https://contrib.rocks/image?repo=rustyardorg/rustyard" />
 </a>
+
+<br>
+
+<a href="https://rustyard.store"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/art/footer-night.svg">
+  <img src="site/art/footer.svg" width="100%" alt="A yard of shipping containers at sunset.">
+</picture></a>
+
+<p align="center"><sub><a href="https://rustyard.store">rustyard.store</a> · <a href="https://rustyard.store/get/">Download</a> · <a href="CONTRIBUTING.md#add-an-app">Add an app</a> · <a href="docs/FAQ.md">FAQ</a></sub></p>
