@@ -89,7 +89,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           target=${{ matrix.targets }}
-          packaging/linux/packages.sh "$TAG" "$target" "target/$target/release/rustyard" dist
+          cargo xtask packages "$TAG" "$target" "target/$target/release/rustyard" dist
       - uses: actions/attest-build-provenance@v2
         if: runner.os == 'Linux'
         with:
