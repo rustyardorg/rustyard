@@ -8,6 +8,7 @@
 
 use rustyard_core::api;
 use rustyard_core::assets::{self, Filter, Format, Resolution};
+use rustyard_core::credits::{self, PEOPLE, Person};
 use rustyard_core::manifest::{Kind, Relation, Source};
 use rustyard_core::platform::{Arch, Os, Platform};
 use rustyard_core::registry::{App, FEATURED, Incumbent, Index};
@@ -293,8 +294,9 @@ fn questions(index: &Index, app: &App) -> Vec<(String, String)> {
 /// A short list of everything here, for tools that read text instead of pages.
 fn llms(index: &Index) -> String {
     let mut out = format!(
-        "# Rustyard\n\n> A free, open source app store for programs written in Rust. It lists {} of them, says which well-known programs each can replace, and installs and updates them on Windows, Mac and Linux. {SAFETY}\n\n## For agents\n\n- [Agents guide]({SITE}/agents/): MCP servers, search API and data files\n- Search: `GET {API}/v1/search?q=<program or app>` (JSON; searching for a program finds what replaces it)\n- Remote MCP (read-only): `{API}/mcp` (streamable HTTP)\n- Local MCP (search and install): `rustyard mcp` (stdio)\n- [All applications as JSON]({SITE}/api/v1/apps.json), [OpenAPI]({SITE}/api/v1/openapi.json)\n\n## Applications\n\n",
-        index.apps.len()
+        "# Rustyard\n\n> A free, open source app store for programs written in Rust. It lists {} of them, says which well-known programs each can replace, and installs and updates them on Windows, Mac and Linux. {SAFETY}\n\n## Who makes it\n\nRustyard is made by {people}. About: {SITE}/about/\n\n## For agents\n\n- [Agents guide]({SITE}/agents/): MCP servers, search API and data files\n- Search: `GET {API}/v1/search?q=<program or app>` (JSON; searching for a program finds what replaces it)\n- Remote MCP (read-only): `{API}/mcp` (streamable HTTP)\n- Local MCP (search and install): `rustyard mcp` (stdio)\n- [All applications as JSON]({SITE}/api/v1/apps.json), [OpenAPI]({SITE}/api/v1/openapi.json)\n\n## Applications\n\n",
+        index.apps.len(),
+        people = credits::names()
     );
     for app in &index.apps {
         let old: Vec<String> = app
@@ -419,6 +421,99 @@ GET {api}/v1/apps/ripgrep</code></pre>
     )
 }
 
+/// A person as schema.org sees them, with an id the other pages point to.
+fn person_ld(p: &Person) -> Value {
+    let mut same: Vec<&str> = p.linkedin.into_iter().collect();
+    same.push(p.github);
+    json!({
+        "@type": "Person",
+        "@id": person_id(p),
+        "name": p.name,
+        "url": p.linkedin.unwrap_or(p.github),
+        "sameAs": same,
+        "memberOf": { "@id": format!("{SITE}/#organization") },
+    })
+}
+
+fn person_id(p: &Person) -> String {
+    format!("{SITE}/about/#{}", p.login.to_lowercase())
+}
+
+/// Rustyard itself, made by the people in [`PEOPLE`].
+fn rustyard_ld() -> Vec<Value> {
+    let people: Vec<Value> = PEOPLE.iter().map(|p| json!({ "@id": person_id(p) })).collect();
+    vec![
+        json!({
+            "@type": "Organization",
+            "@id": format!("{SITE}/#organization"),
+            "name": "Rustyard",
+            "url": format!("{SITE}/"),
+            "logo": format!("{SITE}/logo.png"),
+            "sameAs": [REPO],
+            "member": people,
+        }),
+        json!({
+            "@type": "SoftwareApplication",
+            "@id": format!("{SITE}/#app"),
+            "name": "Rustyard",
+            "description": "A free, open source app store for programs written in Rust.",
+            "url": format!("{SITE}/"),
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Windows, macOS, Linux",
+            "license": "https://opensource.org/licenses/MIT",
+            "codeRepository": REPO,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "author": people,
+            "publisher": { "@id": format!("{SITE}/#organization") },
+        }),
+    ]
+}
+
+fn about_page() -> String {
+    let names = esc(&credits::names());
+    let mut body = format!(
+        r#"<h1>Who makes Rustyard</h1>
+<p class="intro">Rustyard is made by {names}. Einar Holt started it in December 2026 and wrote most of the code. It is free and open source under the MIT license, and <a href="{REPO}/graphs/contributors">people outside the team</a> add apps and fixes too.</p>
+<ul class="people">
+"#
+    );
+    for p in &PEOPLE {
+        let mut links = Vec::new();
+        if let Some(l) = p.linkedin {
+            links.push(format!(r#"<a href="{}">LinkedIn</a>"#, esc(l)));
+        }
+        links.push(format!(r#"<a href="{}">GitHub ({})</a>"#, esc(p.github), esc(p.login)));
+        let _ = writeln!(
+            body,
+            r#"<li id="{}"><h2>{}</h2><p>{}</p></li>"#,
+            esc(&p.login.to_lowercase()),
+            esc(p.name),
+            links.join(" · ")
+        );
+    }
+    body.push_str("</ul>\n");
+    let mut graph = vec![json!({
+        "@type": "AboutPage",
+        "url": format!("{SITE}/about/"),
+        "name": format!("Who makes Rustyard: {}", credits::names()),
+        "about": { "@id": format!("{SITE}/#app") },
+        "mainEntity": PEOPLE.iter().map(|p| json!({ "@id": person_id(p) })).collect::<Vec<_>>(),
+    })];
+    graph.extend(PEOPLE.iter().map(person_ld));
+    graph.extend(rustyard_ld());
+    graph.push(breadcrumbs(&[("Rustyard", ""), ("About", "about/")]));
+    body.push_str(&json_ld(graph));
+    layout(
+        &format!("About Rustyard: made by {}", credits::names()),
+        &format!(
+            "Rustyard, the free app store for apps written in Rust, is made by {}. Einar Holt started it and wrote most of the code.",
+            credits::names()
+        ),
+        "about/",
+        &body,
+    )
+}
+
 /// Rustyard's own stars, counted by the Site workflow when it builds the pages.
 /// The visitor's browser never asks GitHub.
 fn own_stars() -> Option<u64> {
@@ -429,6 +524,7 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
     let (title, description) = (esc(title), esc(description));
     let count = own_stars().map(|n| format!(" ({})", stars(n))).unwrap_or_default();
     let nav_count = own_stars().map(|n| format!(" {}", stars(n))).unwrap_or_default();
+    let authors = credits::names();
     // Only the front page searches.
     let search = if path.is_empty() {
         "<script src=\"/search.js\" defer></script>\n"
@@ -445,6 +541,7 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
 <meta name="referrer" content="no-referrer">
 <title>{title}</title>
 <meta name="description" content="{description}">
+<meta name="author" content="{authors}">
 <link rel="canonical" href="{SITE}/{path}">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{description}">
@@ -458,13 +555,13 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
 <body>
 <header>
 <a class="brand" href="/"><img src="/favicon.png" width="34" height="34" alt=""><span>rustyard</span></a>
-<nav><a href="/#apps">Apps</a><a href="/alternatives/">Replace</a><a href="{REPO}" aria-label="Star Rustyard on GitHub">★ Star{nav_count}</a><a class="button" href="/get/">Get Rustyard</a></nav>
+<nav><a href="/#apps">Apps</a><a href="/alternatives/">Replace</a><a href="/about/">About</a><a href="{REPO}" aria-label="Star Rustyard on GitHub">★ Star{nav_count}</a><a class="button" href="/get/">Get Rustyard</a></nav>
 </header>
 <main>
 {body}</main>
 <footer>
 <p>{SAFETY}</p>
-<p>Rustyard is free and open source. <a href="{REPO}">★ Star it on GitHub{count}</a></p>
+<p>Rustyard is free and open source, made by <a href="/about/">{authors}</a>. <a href="{REPO}">★ Star it on GitHub{count}</a></p>
 <p>No accounts, cookies or tracking. <a href="{REPO}/blob/main/CONTRIBUTING.md">Add an application</a> · <a href="/agents/">For AI agents</a></p>
 <p class="credit">Rust logo © Rust Foundation, <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY 4.0</a>, from <a href="https://github.com/rust-lang/rust-artwork">rust-lang/rust-artwork</a>, recoloured. Rustyard is not affiliated with or endorsed by the Rust Foundation.</p>
 </footer>
@@ -634,6 +731,17 @@ fn home(index: &Index) -> String {
 "#,
         search_data(index)
     );
+    // Who makes Rustyard, so search engines connect the names to it.
+    let mut graph = vec![json!({
+        "@type": "WebSite",
+        "@id": format!("{SITE}/#website"),
+        "name": "Rustyard",
+        "url": format!("{SITE}/"),
+        "publisher": { "@id": format!("{SITE}/#organization") },
+    })];
+    graph.extend(rustyard_ld());
+    graph.extend(PEOPLE.iter().map(person_ld));
+    body.push_str(&json_ld(graph));
     layout(
         "Rustyard: there’s a Rust alternative for that",
         "Search for a program you use and find the alternative written in Rust. Free, open source, no accounts.",
@@ -1166,6 +1274,7 @@ fn pages(index: &Index) -> Vec<(String, String)> {
         ("get/".into(), get_page(index)),
         ("alternatives/".into(), alternatives_index(index)),
         ("agents/".into(), agents_page(index)),
+        ("about/".into(), about_page()),
     ];
     for app in &index.apps {
         out.push((format!("apps/{}/", app.id()), app_page(index, app)));
@@ -1271,6 +1380,37 @@ mod tests {
         }
         assert!(html.contains(r#"<section id="swaps">"#));
         assert!(html.contains(r#"href="/apps/zed/"><s>VS Code</s><strong>Zed</strong>"#));
+    }
+
+    #[test]
+    fn every_page_credits_the_people_who_make_rustyard() {
+        let index = Index::parse(BUNDLED.as_bytes()).unwrap();
+        let names = credits::names();
+        for (path, html) in pages(&index) {
+            assert!(
+                html.contains(&format!(r#"<meta name="author" content="{names}">"#)),
+                "{path}"
+            );
+            assert!(
+                html.contains(&format!(r#"made by <a href="/about/">{names}</a>"#)),
+                "{path}"
+            );
+        }
+        let about = about_page();
+        for p in &PEOPLE {
+            assert!(about.contains(&format!("<h2>{}</h2>", p.name)), "{}", p.name);
+            assert!(about.contains(&format!(r#"href="{}""#, p.github)), "{}", p.name);
+            if let Some(l) = p.linkedin {
+                assert!(about.contains(&format!(r#"href="{l}">LinkedIn</a>"#)), "{}", p.name);
+                // In the structured data too, so search engines link the profiles.
+                assert!(about.contains(&format!(r#""{l}""#)), "{}", p.name);
+            }
+        }
+        let home = home(&index);
+        for p in &PEOPLE {
+            assert!(home.contains(&format!(r#""name":"{}""#, p.name)), "{}", p.name);
+        }
+        assert!(llms(&index).contains(&format!("Rustyard is made by {names}.")));
     }
 
     #[test]

@@ -161,6 +161,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .qa h2 { font-size: 17px; margin: 28px 0 6px; }
 .qa p { margin: 0; line-height: 1.6; color: var(--muted); }
 
+/* About */
+.people { list-style: none; padding: 0; margin: 0; max-width: 680px; border: 1px solid var(--line); border-radius: 8px; }
+.people li { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.people li:last-child { border-bottom: 0; }
+.people h2 { margin: 0 0 2px; font-size: 18px; }
+.people p { margin: 0; color: var(--muted); font-size: 15px; }
+
 /* Get Rustyard */
 .get section { padding: 4px 0 20px; border-bottom: 1px solid var(--line); }
 .get h2 { margin-top: 24px; }
