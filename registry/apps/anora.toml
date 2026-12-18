@@ -13,3 +13,12 @@ gui = true
 type = "exe"
 asset_pattern = "Anora-Setup-*.exe"
 arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Anora-*-macos-universal.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Anora-*-x86_64.AppImage"
+arches = ["x86_64"]
