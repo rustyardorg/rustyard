@@ -645,7 +645,7 @@ fn spawn(cmd: &CommandLine, askpass: Option<&Path>) -> Result<(std::process::Chi
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut size,
+            &raw mut size,
         )
     };
     if opened != 0 {
