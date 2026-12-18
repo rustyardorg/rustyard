@@ -8,6 +8,13 @@ type Result<T = ()> = std::result::Result<T, String>;
 
 pub fn run(root: &Path, version: &str, arm: &Path, intel: &Path, out: &Path) -> Result {
     let plain = version.strip_prefix('v').unwrap_or(version);
+    // lipo skips an input that does not exist and still succeeds, which would make a
+    // one-architecture app.
+    for (arch, binary) in [("aarch64", arm), ("x86_64", intel)] {
+        if !binary.is_file() {
+            return Err(format!("no {arch} binary at {}", binary.display()));
+        }
+    }
     let work = WorkDir::new()?;
     let app = work.0.join("Rustyard.app");
     let contents = app.join("Contents");
@@ -278,6 +285,21 @@ mod tests {
         assert!(sizes.contains(&("icon_128x128@2x.png".to_string(), 256)));
         assert!(sizes.contains(&("icon_256x256@2x.png".to_string(), 256)));
         assert!(sizes.contains(&("icon_16x16@2x.png".to_string(), 32)));
+    }
+
+    #[test]
+    fn refuses_a_missing_binary() {
+        let present = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let missing = Path::new("/nonexistent/rustyard");
+        let out = Path::new("/nonexistent/out");
+        assert_eq!(
+            run(Path::new("."), "v1.0.0", missing, &present, out),
+            Err("no aarch64 binary at /nonexistent/rustyard".to_string())
+        );
+        assert_eq!(
+            run(Path::new("."), "v1.0.0", &present, missing, out),
+            Err("no x86_64 binary at /nonexistent/rustyard".to_string())
+        );
     }
 
     #[test]
