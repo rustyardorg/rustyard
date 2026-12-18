@@ -46,7 +46,7 @@ CI rejects a manifest when:
 
 ### Established repositories
 
-A repository with at least 100 stars that GitHub created at least 6 months ago is established. Enough people use it to notice a bad release, so:
+A repository with at least 1,000 stars, or at least 100 stars that GitHub created at least 6 months ago, is established. Enough people use it to notice a bad release, so:
 
 - its first submission needs no VirusTotal reports;
 - it is not labelled a new project.

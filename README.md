@@ -355,9 +355,9 @@ Rustyard grows through the people who add apps to it. If you have built somethin
    ```
 
 2. Open a pull request. CI checks the repository and prints the file Rustyard will install on each platform.
-3. If the repository has fewer than 100 stars or is younger than six months, scan those files on [VirusTotal](https://www.virustotal.com) and link the reports in the pull request.
+3. Unless the repository has 1,000+ stars, or 100+ stars and is six months old, scan those files on [VirusTotal](https://www.virustotal.com) and link the reports in the pull request.
 
-A maintainer reviews it, and once it is merged the app is on rustyard.store and in the app. New releases reach people as soon as you publish them. Apps from repositories with fewer than 100 stars or younger than six months are labelled **New project**, and Rustyard tells people so before they install one.
+A maintainer reviews it, and once it is merged the app is on rustyard.store and in the app. New releases reach people as soon as you publish them. Apps from smaller or younger repositories are labelled **New project** ([which ones](CONTRIBUTING.md#established-repositories)), and Rustyard tells people so before they install one.
 
 Don't want to write the file? [Suggest the app](https://github.com/rustyardorg/rustyard/issues/new?template=app-suggestion.yml) in an issue. All the rules are in [CONTRIBUTING.md](CONTRIBUTING.md#add-an-application).
 
