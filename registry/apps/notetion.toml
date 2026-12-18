@@ -1,0 +1,4 @@
+name = "Notetion" 
+repository = "https://github.com/ubay1/notetion" 
+alternatives_to = ["notion"] 
+category = "productivity"
