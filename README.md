@@ -144,9 +144,11 @@ The Rust logo in `crates/rustyard/assets/` is © the Rust Foundation, from [rust
 
 <br>
 
-<a href="https://rustyard.store"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://rustyard.store/art/footer-night.svg">
-  <img src="site/art/footer.svg" width="100%" alt="A yard of shipping containers at sunset.">
-</picture></a>
+<p align="center">
+  <a href="https://rustyard.store"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://rustyard.store/art/footer-night.svg">
+    <img src="site/art/footer.svg" width="100%" alt="A yard of shipping containers at sunset.">
+  </picture></a>
+</p>
 
 <p align="center"><sub><a href="https://rustyard.store">rustyard.store</a> · <a href="https://rustyard.store/get/">Download</a> · <a href="CONTRIBUTING.md#add-an-app">Add an app</a> · <a href="docs/FAQ.md">FAQ</a></sub></p>
