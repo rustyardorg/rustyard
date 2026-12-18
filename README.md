@@ -95,13 +95,18 @@ rustyard uninstall zed
 
 ## Documentation
 
-| | |
-|---|---|
-| **Using Rustyard** | [Install and update](docs/INSTALL.md) · [How it works](docs/HOW-IT-WORKS.md) · [Security model](docs/HOW-IT-WORKS.md#security) · [FAQ](docs/FAQ.md) |
-| **Agents and scripts** | [MCP server](docs/MCP.md) · [REST API and data files](docs/API.md) · [OpenAPI 3.1](https://rustyard.store/api/v1/openapi.json) |
-| **The registry** | [How it works](docs/REGISTRY.md) · [Add an app](CONTRIBUTING.md#add-an-app) · [Manifest reference](CONTRIBUTING.md#manifest-reference) |
-| **Developing Rustyard** | [Contributing](CONTRIBUTING.md#work-on-rustyard) · [Development notes](docs/DEVELOPMENT.md) · [Performance](docs/PERFORMANCE.md) · [Packaging](packaging/README.md) · [API Worker](worker/README.md) |
-| **Project** | [Security policy](.github/SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [License](LICENSE) |
+<table>
+  <tr>
+    <td valign="top" width="33%"><b>Using Rustyard</b><br><a href="docs/INSTALL.md">Install and update</a><br><a href="docs/HOW-IT-WORKS.md">How it works</a><br><a href="docs/HOW-IT-WORKS.md#security">Security model</a><br><a href="docs/FAQ.md">FAQ</a></td>
+    <td valign="top" width="33%"><b>Agents and scripts</b><br><a href="docs/MCP.md">MCP server</a><br><a href="docs/API.md">REST API and data files</a><br><a href="https://rustyard.store/api/v1/openapi.json">OpenAPI 3.1</a></td>
+    <td valign="top" width="33%"><b>The registry</b><br><a href="docs/REGISTRY.md">How the registry works</a><br><a href="CONTRIBUTING.md#add-an-app">Add an app</a><br><a href="CONTRIBUTING.md#manifest-reference">Manifest reference</a></td>
+  </tr>
+  <tr>
+    <td valign="top" width="33%"><b>Developing Rustyard</b><br><a href="CONTRIBUTING.md#work-on-rustyard">Contributing</a><br><a href="docs/DEVELOPMENT.md">Development notes</a><br><a href="docs/PERFORMANCE.md">Performance</a></td>
+    <td valign="top" width="33%"><b>Shipping</b><br><a href="packaging/README.md">Packaging</a><br><a href="worker/README.md">API Worker</a></td>
+    <td valign="top" width="33%"><b>Project</b><br><a href=".github/SECURITY.md">Security policy</a><br><a href=".github/CODE_OF_CONDUCT.md">Code of conduct</a><br><a href="LICENSE">License</a></td>
+  </tr>
+</table>
 
 ## Contributing
 
@@ -121,26 +126,26 @@ The Rust logo in `crates/rustyard/assets/` is © the Rust Foundation, from [rust
 
 ## Star history
 
-<a href="https://www.star-history.com/?repos=rustyardorg%2Frustyard&type=date&legend=top-left">
+<p align="center"><a href="https://www.star-history.com/?repos=rustyardorg%2Frustyard&type=date&legend=top-left">
  <picture>
    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=rustyardorg/rustyard&type=date&theme=dark&legend=top-left" />
    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=rustyardorg/rustyard&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=rustyardorg/rustyard&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=rustyardorg/rustyard&type=date&legend=top-left" width="700" />
  </picture>
-</a>
+</a></p>
 
 ## Contributors
 
-Thank you to everyone who has added an app, fixed a bug or improved Rustyard.
+<p align="center">Thank you to everyone who has added an app, fixed a bug or improved Rustyard.</p>
 
-<a href="https://github.com/rustyardorg/rustyard/graphs/contributors">
+<p align="center"><a href="https://github.com/rustyardorg/rustyard/graphs/contributors">
   <img alt="Rustyard's contributors" src="https://contrib.rocks/image?repo=rustyardorg/rustyard" />
-</a>
+</a></p>
 
 <br>
 
 <a href="https://rustyard.store"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/art/footer-night.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://rustyard.store/art/footer-night.svg">
   <img src="site/art/footer.svg" width="100%" alt="A yard of shipping containers at sunset.">
 </picture></a>
 
