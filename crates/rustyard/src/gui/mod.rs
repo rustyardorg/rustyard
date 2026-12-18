@@ -564,6 +564,22 @@ fn pill<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Messa
         .into()
 }
 
+/// "Unofficial", with what it means on hover: the app page says it in
+/// full, but lists only have room for the word.
+fn unofficial<'a>(app: &App) -> Element<'a, Message> {
+    let tag = pill("Unofficial", Tone::Warn);
+    match app.unofficial_note() {
+        Some(note) => tooltip(
+            tag,
+            container(text(note).size(12)).padding([7, 10]).style(style::hint),
+            tooltip::Position::Bottom,
+        )
+        .gap(6)
+        .into(),
+        None => tag,
+    }
+}
+
 /// "Partly Rust" and how much of the code is Rust.
 fn partly_rust<'a>(app: &App) -> Element<'a, Message> {
     pill(format!("Partly Rust · {}%", app.meta.rust_percent), Tone::Rust)

@@ -2399,8 +2399,8 @@ fn replaces(index: &Index, app: &App) -> Vec<String> {
 
 fn flags(app: &App) -> String {
     let mut flag = String::new();
-    if app.unofficial().is_some() {
-        flag.push_str(r#" <span class="flag">Unofficial</span>"#);
+    if let Some(note) = app.unofficial_note() {
+        let _ = write!(flag, r#" <span class="flag" title="{}">Unofficial</span>"#, esc(&note));
     }
     if let Some(note) = app.partial_rust_note() {
         let _ = write!(
@@ -5396,6 +5396,20 @@ statement = "https://a.example/statement"
             "{apart}"
         );
         assert!(page("alternatives/").contains("RustDesk (partly Rust)"));
+    }
+
+    #[test]
+    fn the_unofficial_label_says_what_it_means_on_hover() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        let app = index.apps.iter_mut().find(|a| a.id() == "ripgrep").unwrap();
+        app.meta.unofficial = Some("Example".into());
+        let flags = flags(app);
+        assert!(
+            flags.contains(
+                r#"<span class="flag" title="Unofficial Example client: not made or approved by Example.">Unofficial</span>"#
+            ),
+            "{flags}"
+        );
     }
 
     #[test]
