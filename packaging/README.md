@@ -4,7 +4,7 @@ Where Rustyard is published, how each channel gets a new version, and what a mai
 
 | Channel | Files | How a release gets there | One-time setup |
 |---|---|---|---|
-| GitHub Releases: zip, tar.gz, macOS app | `scripts/macos-app.sh` | `build` job; `macos-app` joins, signs and uploads the universal app | none |
+| GitHub Releases: zip, tar.gz, macOS app | `cargo xtask macos-app` ([`crates/xtask/src/macos_app.rs`](../crates/xtask/src/macos_app.rs)) | `build` job; `macos-app` joins, signs and uploads the universal app | none |
 | `.deb` and `.rpm` | `packaging/nfpm.yaml`, `packaging/linux/` | `build` job, Linux legs: `cargo xtask packages` | none |
 | Homebrew cask | [rustyardorg/homebrew-tap](https://github.com/rustyardorg/homebrew-tap) | `publish` job starts the tap's `update-cask.yml` | `HOMEBREW_TAP_TOKEN` secret (done) |
 | AUR `rustyard-bin` | `packaging/aur/PKGBUILD` | `aur` job | see [AUR](#aur) |

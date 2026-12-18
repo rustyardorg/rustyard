@@ -2,8 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sha2::{Digest, Sha256};
-
+use crate::checksums::{sha256, write_sha256_file};
 use crate::programs::find_in_path;
 
 const NFPM_VERSION: &str = "2.49.2";
@@ -64,11 +63,7 @@ pub fn run(root: &Path, tag: &str, target: &str, binary: &Path, out: &Path) -> R
         if !package.is_file() {
             return Err(format!("nfpm did not write {name}"));
         }
-        let sum = sha256(&read(&package)?);
-        write(
-            &out.join(format!("{name}.sha256")),
-            format!("{sum}  {name}\n").as_bytes(),
-        )?;
+        write_sha256_file(&package)?;
     }
     Ok(())
 }
@@ -163,10 +158,6 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
     (year, month, day)
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
 fn at(path: &Path, error: std::io::Error) -> String {
     format!("{}: {error}", path.display())
 }
@@ -191,14 +182,6 @@ mod tests {
         assert_eq!(at(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(at(1_797_637_199), "2026-12-18T23:39:59Z");
         assert_eq!(at(4_107_542_400), "2100-03-01T00:00:00Z");
-    }
-
-    #[test]
-    fn hashes_like_sha256sum() {
-        assert_eq!(
-            sha256(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
     }
 
     #[test]

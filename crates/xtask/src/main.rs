@@ -1,4 +1,6 @@
+mod checksums;
 mod e2e;
+mod macos_app;
 mod packages;
 mod programs;
 mod set_version;
@@ -11,12 +13,20 @@ const USAGE: &str = "usage:
   cargo xtask e2e <path-to-rustyard>  install, update and remove real applications
   cargo xtask packages <tag> <target> <rustyard> <out-dir>
                                       build the .deb and .rpm packages with nFPM
+  cargo xtask macos-app <version> <aarch64-rustyard> <x86_64-rustyard> <out-dir>
+                                      build, sign and zip the universal Rustyard.app
 
 e2e installs into your own folders unless RUSTYARD_HOME points elsewhere. With CI set
 it also tests `replace`, which edits your shell profile, and on Windows `path --add`,
 which edits your user PATH.
 
-packages takes nfpm from PATH, or on Linux downloads the pinned version and checks it.";
+packages takes nfpm from PATH, or on Linux downloads the pinned version and checks it.
+
+macos-app signs ad hoc unless MACOS_SIGN_IDENTITY names a Developer ID Application
+identity (name or SHA-1 hash), looked up in MACOS_KEYCHAIN when that is set. With an
+identity it also notarizes, using NOTARY_PROFILE (saved with `xcrun notarytool
+store-credentials`) or an App Store Connect API key in NOTARY_KEY_PATH, NOTARY_KEY_ID
+and NOTARY_ISSUER_ID; with neither the app is signed but not notarized.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -26,6 +36,13 @@ fn main() -> ExitCode {
         ["packages", tag, target, rustyard, out] => {
             packages::run(&workspace_root(), tag, target, Path::new(rustyard), Path::new(out))
         }
+        ["macos-app", version, arm, intel, out] => macos_app::run(
+            &workspace_root(),
+            version,
+            Path::new(arm),
+            Path::new(intel),
+            Path::new(out),
+        ),
         _ => Err(USAGE.to_string()),
     };
     match result {
