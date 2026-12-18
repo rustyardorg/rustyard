@@ -69,7 +69,7 @@ Linux needs glibc 2.35 or later and X11 or Wayland. Every file has a `.sha256` n
 <details>
 <summary>Notes for macOS and NixOS</summary>
 
-**macOS.** The app is ad-hoc signed but not notarized by Apple, so the cask clears the quarantine flag after installing. If you download the zip yourself, right-click `Rustyard.app` and choose **Open** the first time.
+**macOS.** Since 0.8.1 the app is signed with a Developer ID and notarized by Apple, so it opens like any other app, from Homebrew or from the downloaded zip.
 
 **NixOS.** Add `inputs.rustyard.url = "github:rustyardorg/rustyard";` to your flake and `inputs.rustyard.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages`. Most applications Rustyard installs are built for other Linux systems and need [`programs.nix-ld.enable = true;`](https://github.com/nix-community/nix-ld) to run.
 
@@ -117,7 +117,27 @@ rustyard replace eza       # `ls` opens eza; `rustyard restore eza` undoes it
 rustyard uninstall zed
 ```
 
-`rustyard --help` lists the rest.
+`rustyard --help` lists the rest. Add `--json` to `search`, `info` or `list` for output that scripts and agents can read.
+
+## Use with AI agents
+
+Claude Code, Codex, Cursor and other agents can search Rustyard and install apps through it.
+
+**On your computer.** Rustyard has an MCP server built in. It can search, show details, list what Rustyard installed, scan for programs with a Rust alternative, and install, update or uninstall apps. Each change needs your approval. It refuses downloads without a checksum, system installers, anything that needs administrator rights and package managers other than Homebrew, and gives the command to run yourself instead.
+
+```bash
+claude mcp add rustyard -- rustyard mcp
+```
+
+For Codex, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.rustyard]
+command = "rustyard"
+args = ["mcp"]
+```
+
+**On the web.** `https://api.rustyard.store/mcp` is a read-only MCP server for agents that cannot run programs, such as claude.ai and ChatGPT. The same host has a search API (`/v1/search?q=postman`), and [rustyard.store/api/v1](https://rustyard.store/agents/) has the whole registry as JSON. No key, and queries are not logged. See [rustyard.store/agents](https://rustyard.store/agents/).
 
 ## Learn more
 
