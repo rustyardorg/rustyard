@@ -142,7 +142,7 @@ args = ["mcp"]
 ## Learn more
 
 - [How Rustyard works](docs/HOW-IT-WORKS.md): the registry, install methods, security, Replace and Oxidize, where files go, known limitations
-- [Add an application](CONTRIBUTING.md#add-an-application) or [work on Rustyard](CONTRIBUTING.md#work-on-rustyard-itself)
+- [Add an application](CONTRIBUTING.md#add-an-application) or [work on Rustyard](CONTRIBUTING.md#work-on-rustyard-itself). Every app page has a ★ Star on GitHub button, so people who find your app here go straight to your repository to star it. [Why list your app](CONTRIBUTING.md#why-list-your-app)
 - [Performance targets](docs/PERFORMANCE.md) · [Packaging](packaging/README.md) · [Report a vulnerability](SECURITY.md)
 
 ## License

@@ -129,6 +129,9 @@ img.tile { background: none; }
 .downloads { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 12px; }
 .others { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
 .others a { margin-right: 10px; }
+.star { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 12px; color: var(--faint); font-size: 14px; }
+.button.quiet { background: var(--surface); color: var(--text); font-weight: 500; }
+.button.quiet:hover { background: var(--hover); filter: none; }
 .steps { list-style: none; padding: 0; max-width: 620px; }
 .steps li { margin-bottom: 12px; }
 .thanks { max-width: 620px; margin: 24px 0; padding: 4px 18px; border: 1px solid var(--line); border-radius: 12px; }

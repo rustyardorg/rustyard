@@ -693,6 +693,15 @@ fn buttons(app: &App) -> String {
     out
 }
 
+/// A link to the repository, where the visitor stars it. Outside
+/// `.downloads`, which site.js empties down to one button.
+fn star(app: &App) -> String {
+    format!(
+        "<p class=\"star\"><a class=\"button quiet\" href=\"{}\" rel=\"noopener\">★ Star on GitHub</a> <span>Like it? A star tells its developers it helped.</span></p>\n",
+        esc(&app.manifest.repository)
+    )
+}
+
 fn app_page(index: &Index, app: &App) -> String {
     let m = &app.manifest;
     let name = esc(&m.name);
@@ -704,6 +713,7 @@ fn app_page(index: &Index, app: &App) -> String {
         esc(app.description())
     );
     body.push_str(&buttons(app));
+    body.push_str(&star(app));
     body.push_str("<dl>");
     let mut fact = |k: &str, v: String| {
         let _ = write!(body, "<div><dt>{k}</dt><dd>{v}</dd></div>");
@@ -1154,6 +1164,21 @@ mod tests {
                 !path.starts_with("apps/") || html.contains("class=\"downloads\""),
                 "{path}"
             );
+        }
+    }
+
+    #[test]
+    fn app_pages_link_to_starring_their_own_repository() {
+        let index = Index::parse(BUNDLED.as_bytes()).unwrap();
+        let pages = pages(&index);
+        for app in &index.apps {
+            let path = format!("apps/{}/", app.id());
+            let (_, html) = pages.iter().find(|(p, _)| *p == path).expect(&path);
+            let link = format!(
+                r#"<p class="star"><a class="button quiet" href="{}""#,
+                esc(&app.manifest.repository)
+            );
+            assert!(html.contains(&link), "{path}");
         }
     }
 

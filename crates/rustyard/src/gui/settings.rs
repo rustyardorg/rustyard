@@ -190,7 +190,7 @@ impl Rustyard {
                     )
                     .size(11),
                 ],
-                None,
+                Some(star("★ Star Rustyard", REPO).into()),
             ),
                 auto_update,
             ]),

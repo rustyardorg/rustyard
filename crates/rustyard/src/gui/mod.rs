@@ -473,6 +473,17 @@ fn logo<'a>(size: f32) -> Element<'a, Message> {
 
 const RUST_ANYTHING: &str = "https://github.com/erkamyaman/rust-anything";
 const CONTRIBUTING: &str = "https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md";
+/// Rustyard's own repository, where people star it.
+const REPO: &str = "https://github.com/rustyardorg/rustyard";
+
+/// Opens a repository on GitHub, where the visitor stars it. Rustyard has no
+/// GitHub sign-in, so the click on Star happens on GitHub.
+fn star<'a>(label: &'a str, repository: &str) -> iced::widget::Button<'a, Message> {
+    button(text(label).size(13))
+        .padding([6, 14])
+        .style(style::secondary)
+        .on_press(Message::Url(repository.to_string()))
+}
 
 /// Featured swaps on Discover, by incumbent id. Each shows only if the
 /// registry still lists an alternative for it.
