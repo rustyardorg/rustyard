@@ -1,6 +1,6 @@
-// The app's search, for the front page: a port of crates/core/src/search.rs,
-// like worker/src/search.ts. `worker/scripts/parity.mjs` checks that it ranks
-// exactly like `rustyard search`; CI fails on any difference.
+// The app's search, for the front page: a port of crates/core/src/search.rs.
+// `scripts/site-parity.mjs` checks that it ranks exactly like
+// `rustyard search`; the Site search workflow fails on any difference.
 //
 // It reads the same shape as registry/index.json, cut down to the fields
 // search uses (see `search_data` in rustyard-site.rs). Rust semantics kept:
