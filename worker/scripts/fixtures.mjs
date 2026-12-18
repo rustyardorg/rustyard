@@ -7,7 +7,7 @@
 //   node scripts/fixtures.mjs --stale   only when registry/index.json changed
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,7 @@ if (
   process.argv.includes("--stale") &&
   existsSync(join(fixtures, "apps.json")) &&
   existsSync(join(fixtures, "index.json")) &&
+  existsSync(join(fixtures, "site-search.json")) &&
   readFileSync(join(fixtures, "index.json")).equals(readFileSync(index))
 ) {
   process.exit(0);
@@ -35,6 +36,11 @@ try {
   );
   rmSync(fixtures, { recursive: true, force: true });
   cpSync(join(out, "api/v1"), fixtures, { recursive: true });
+  // The front page's search data, for the website half of scripts/parity.mjs.
+  const home = readFileSync(join(out, "index.html"), "utf8");
+  const data = home.match(/<script type="application\/json" id="search-data">(.*?)<\/script>/s);
+  if (!data) throw new Error("index.html has no search data");
+  writeFileSync(join(fixtures, "site-search.json"), data[1]);
   console.log(`wrote ${fixtures}`);
 } finally {
   rmSync(out, { recursive: true, force: true });

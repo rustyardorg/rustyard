@@ -1,8 +1,9 @@
 name: Worker
 
 # The search API and remote MCP server on api.rustyard.store (worker/).
-# Its search is a TypeScript port of crates/core/src/search.rs, so changes to
-# either side, or to the index both read, run the parity check against
+# Its search is a TypeScript port of crates/core/src/search.rs, and
+# site/search.js is the website's, so changes to any of them, or to the index
+# they read, run the parity check against
 # `rustyard search --json`. Deploys happen on main when worker/ changed and the
 # CLOUDFLARE_API_TOKEN secret is set.
 on:
@@ -14,6 +15,7 @@ on:
       - "crates/core/src/registry.rs"
       - "crates/core/src/api.rs"
       - "crates/core/src/bin/rustyard-site.rs"
+      - "site/search.js"
       - "registry/index.json"
       - ".github/workflows/worker.yml"
   pull_request:
@@ -23,6 +25,7 @@ on:
       - "crates/core/src/registry.rs"
       - "crates/core/src/api.rs"
       - "crates/core/src/bin/rustyard-site.rs"
+      - "site/search.js"
       - "registry/index.json"
       - ".github/workflows/worker.yml"
 

@@ -487,7 +487,7 @@ fn star<'a>(label: &'a str, repository: &str) -> iced::widget::Button<'a, Messag
 
 /// Featured swaps on Discover, by incumbent id. Each shows only if the
 /// registry still lists an alternative for it.
-const FEATURED: [&str; 4] = ["vscode", "grep", "tmux", "bash"];
+const FEATURED: [&str; 4] = rustyard_core::registry::FEATURED;
 
 /// The Discover headline: 36 pt bold. The R inside the Rust logo runs
 /// from 25.5% to 71.7% of the logo's height, so a logo of 18.6 / 0.462 px
