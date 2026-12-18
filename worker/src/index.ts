@@ -28,7 +28,25 @@ const CORS: Record<string, string> = {
 function withCors(res: Response): Response {
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
+  out.headers.set("x-content-type-options", "nosniff");
   return out;
+}
+
+/**
+ * Who the rate limit counts against: the IPv4 address, or the /64 of an IPv6
+ * address, since one IPv6 user usually holds a whole /64.
+ */
+export function limitKey(ip: string | null): string {
+  if (!ip) return "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail = ""] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return groups
+    .slice(0, 4)
+    .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
+    .join(":") + "::/64";
 }
 
 function json(value: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -118,8 +136,8 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
     if (env.RATE_LIMITER) {
-      const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-      const { success } = await env.RATE_LIMITER.limit({ key: ip });
+      // Cloudflare sets CF-Connecting-IP at the edge; clients cannot.
+      const { success } = await env.RATE_LIMITER.limit({ key: limitKey(request.headers.get("cf-connecting-ip")) });
       if (!success) {
         return withCors(error(429, "Too many requests: the limit is 60 a minute. Try again shortly.", { "retry-after": "60" }));
       }

@@ -28,6 +28,23 @@ export function normalize(s: string): string {
   return out;
 }
 
+/**
+ * `normalize` for registry text, remembered: search compares the same names
+ * thousands of times per query. Callers' input goes through `normalize`, so
+ * the cache holds only registry strings; it is emptied if it ever grows past
+ * what a registry could fill.
+ */
+const remembered = new Map<string, string>();
+function norm(s: string): string {
+  let n = remembered.get(s);
+  if (n === undefined) {
+    if (remembered.size > 50_000) remembered.clear();
+    n = normalize(s);
+    remembered.set(s, n);
+  }
+  return n;
+}
+
 /** Length in UTF-8 bytes, like Rust's `str::len`. */
 function byteLen(s: string): number {
   return utf8.encode(s).length;
@@ -54,15 +71,40 @@ export function altRelation(alt: Alternative): Relation {
 }
 
 export function incumbentMatches(inc: Incumbent, name: string): boolean {
-  const n = normalize(name);
-  return (
-    n !== "" &&
-    (normalize(inc.id) === n || normalize(inc.name) === n || (inc.aliases ?? []).some((a) => normalize(a) === n))
-  );
+  return matchesNormalized(inc, normalize(name));
 }
 
+/** `incumbentMatches` for a name that is already normalized. */
+function matchesNormalized(inc: Incumbent, n: string): boolean {
+  return n !== "" && (norm(inc.id) === n || norm(inc.name) === n || (inc.aliases ?? []).some((a) => norm(a) === n));
+}
+
+/** Incumbent lookups by `alternatives_to` name, per index. */
+const lookups = new WeakMap<Index, Map<string, Incumbent | undefined>>();
+
 export function findIncumbent(index: Index, name: string): Incumbent | undefined {
-  return (index.incumbents ?? []).find((i) => incumbentMatches(i, name));
+  let seen = lookups.get(index);
+  if (!seen) {
+    seen = new Map();
+    lookups.set(index, seen);
+  }
+  if (seen.has(name)) return seen.get(name);
+  const n = normalize(name);
+  const found = (index.incumbents ?? []).find((i) => matchesNormalized(i, n));
+  // Only registry names are remembered; a caller's name is looked up fresh.
+  if (seen.size < 10_000) seen.set(name, found);
+  return found;
+}
+
+/** The normalized words of an app's description, per app. */
+const descWords = new WeakMap<App, Set<string>>();
+function descriptionWords(app: App): Set<string> {
+  let words = descWords.get(app);
+  if (!words) {
+    words = new Set(description(app).toLowerCase().split(NOT_ALNUM).map(normalize));
+    descWords.set(app, words);
+  }
+  return words;
 }
 
 /** Display name of what an `alternatives_to` entry refers to. */
@@ -115,10 +157,9 @@ export function search(index: Index, query: string, os?: Os): Hit[] {
     } else {
       for (const alt of alts) {
         const inc = findIncumbent(index, altName(alt));
-        const exact = (inc !== undefined && incumbentMatches(inc, query)) || normalize(altName(alt)) === q;
+        const exact = (inc !== undefined && matchesNormalized(inc, q)) || norm(altName(alt)) === q;
         const prefix =
-          qLong &&
-          (normalize(altName(alt)).startsWith(q) || (inc !== undefined && normalize(inc.name).startsWith(q)));
+          qLong && (norm(altName(alt)).startsWith(q) || (inc !== undefined && norm(inc.name).startsWith(q)));
         if (exact || prefix) {
           const s = (exact ? 1000 : 600) + (altRelation(alt) === "direct" ? 50 : 0);
           if (s > score) {
@@ -127,9 +168,9 @@ export function search(index: Index, query: string, os?: Os): Hit[] {
           }
         }
       }
-      const name = normalize(app.manifest.name);
-      const id = normalize(app.manifest.id);
-      const isBinary = (app.manifest.binaries ?? []).some((b) => normalize(b) === q);
+      const name = norm(app.manifest.name);
+      const id = norm(app.manifest.id);
+      const isBinary = (app.manifest.binaries ?? []).some((b) => norm(b) === q);
       let nameScore = 0;
       if (name === q || id === q || isBinary) {
         nameScore = 900;
@@ -146,20 +187,20 @@ export function search(index: Index, query: string, os?: Os): Hit[] {
         // "replace grep", "alternative to vscode"
         for (const alt of alts) {
           const inc = findIncumbent(index, altName(alt));
-          if (words.some((w) => (inc !== undefined && incumbentMatches(inc, w)) || normalize(altName(alt)) === w)) {
+          if (words.some((w) => (inc !== undefined && matchesNormalized(inc, w)) || norm(altName(alt)) === w)) {
             score = 800 + (altRelation(alt) === "direct" ? 50 : 0);
             replaces = { name: incumbentName(index, altName(alt)), relation: altRelation(alt) };
           }
         }
       }
       if (score === 0) {
-        const desc = description(app).toLowerCase().split(NOT_ALNUM);
-        const cat = app.manifest.category != null ? normalize(app.manifest.category) : "";
+        const desc = descriptionWords(app);
+        const cat = app.manifest.category != null ? norm(app.manifest.category) : "";
         for (const w of words) {
           if (cat === w) score += 150;
           if (w === "unofficial" && unofficial(app) !== undefined) score += 150;
           if ((w === "partial" || w === "partly") && partialRust(app)) score += 150;
-          if (desc.some((d) => normalize(d) === w)) score += 100;
+          if (desc.has(w)) score += 100;
         }
       }
     }

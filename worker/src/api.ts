@@ -2,7 +2,7 @@
 // they answer the same way.
 
 import type { Registry, Snapshot } from "./data.ts";
-import { categories, incumbentMatches, normalize, search } from "./search.ts";
+import { categories, normalize, search } from "./search.ts";
 import { OSES, type IncumbentRecord, type Os } from "./types.ts";
 
 export const SCHEMA = 1;
@@ -37,8 +37,17 @@ export interface SearchParams {
   limit: number;
 }
 
+/** Rejects text longer than MAX_QUERY characters. */
+export function capped(value: string, what: string): string {
+  if (value.length > MAX_QUERY * 2 || [...value].length > MAX_QUERY) {
+    throw new BadRequest(`${what} is longer than ${MAX_QUERY} characters`);
+  }
+  return value;
+}
+
 export function searchApps(data: Snapshot, p: SearchParams) {
-  if ([...p.query].length > MAX_QUERY) throw new BadRequest(`the query is longer than ${MAX_QUERY} characters`);
+  capped(p.query, "the query");
+  if (p.category !== undefined) capped(p.category, "the category");
   const category = p.category ? normalize(p.category) : undefined;
   const items = [];
   for (const hit of search(data.index, p.query, p.os)) {
@@ -60,7 +69,11 @@ export async function getApp(registry: Registry, data: Snapshot, id: string, wai
 
 /** The program and its alternatives, by its id, name or one of its aliases. */
 export function findAlternatives(data: Snapshot, program: string): IncumbentRecord | undefined {
-  return data.incumbents.items.find((i) => incumbentMatches(i, program));
+  const n = normalize(capped(program, "the program name"));
+  if (n === "") return undefined;
+  return data.incumbents.items.find(
+    (i) => normalize(i.id) === n || normalize(i.name) === n || i.aliases.some((a) => normalize(a) === n),
+  );
 }
 
 export function listCategories(data: Snapshot) {

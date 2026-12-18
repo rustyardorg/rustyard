@@ -57,7 +57,7 @@ A TypeScript Worker in `worker/`, deployed to `api.rustyard.store`. Read-only.
 
 MCP tools, all `readOnlyHint: true`: `search_apps`, `get_app`, `find_alternatives`, `list_categories`. Tool results carry the page URL and the CLI command, so an agent can hand the user a link or install through the local server.
 
-- **Data:** the Worker fetches `rustyard.store/api/v1/index.json` with `If-None-Match`, keeps it in memory and the Cache API, and refreshes at most every 10 minutes. 185 apps (737 KB) fit in memory; no D1 or KV.
+- **Data:** the Worker fetches `rustyard.store/api/v1/index.json` with `If-None-Match`, keeps it in module memory, and revalidates at most every 10 minutes. 185 apps (737 KB) fit in memory; no D1 or KV.
 - **Search:** a TypeScript port of `crates/core/src/search.rs`. The core crate can't target wasm without splitting `registry.rs` from networking, receipts and self-update, which is a larger change than the port. A parity test in CI runs `rustyard search --json` and the Worker's search over a fixed list of queries against the same index and fails on any difference in order.
 - **Privacy:** no query logging. Workers Logs and observability stay off; errors are logged without the query string. Say so in the API docs.
 - **Abuse:** Workers Rate Limiting binding, per IP (start at 60 requests a minute).
