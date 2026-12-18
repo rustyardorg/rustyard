@@ -11,20 +11,42 @@ on:
         description: Tag to build and publish, such as v0.4.0
         required: true
         type: string
+    secrets:
+      MACOS_CERTIFICATE_P12:
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_API_KEY_P8:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER_ID:
+        required: false
+      HOMEBREW_TAP_TOKEN:
+        required: false
+      AUR_SSH_PRIVATE_KEY:
+        required: false
+      AUR_USERNAME:
+        required: false
+      AUR_EMAIL:
+        required: false
+      WINGET_TOKEN:
+        required: false
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
-  actions: write
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   build:
     name: ${{ matrix.targets }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -39,17 +61,20 @@ jobs:
           - { os: ubuntu-22.04,     targets: x86_64-unknown-linux-gnu, archive: tar.gz }
           - { os: ubuntu-22.04-arm, targets: aarch64-unknown-linux-gnu, archive: tar.gz }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
       - name: Linux GUI build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
       # Keeps the compiled dependencies between releases; Rustyard's own crates
       # are always rebuilt. One cache per target, since both Macs share a runner
       # type. Only releases from main save it (a hand-pushed tag only reads it).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-${{ matrix.targets }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -66,14 +91,25 @@ jobs:
             name=rustyard-${TAG}-$target
             mkdir "$name"
             cp README.md LICENSE "$name/"
+            assets=$name.${{ matrix.archive }}
             if [ "${{ matrix.archive }}" = zip ]; then
               cp "target/$target/release/rustyard.exe" "$name/"
               7z a "dist/$name.zip" "$name" > /dev/null
+              # The bare exe is also the setup program: under a file name
+              # with "setup" in it, rustyard.exe installs itself.
+              cp "target/$target/release/rustyard.exe" "dist/$name-setup.exe"
+              # A version-less copy, so that
+              # releases/latest/download/rustyard-$target-setup.exe always
+              # works (install.ps1 downloads it).
+              cp "target/$target/release/rustyard.exe" "dist/rustyard-$target-setup.exe"
+              assets="$assets $name-setup.exe rustyard-$target-setup.exe"
             else
               cp "target/$target/release/rustyard" "$name/"
               tar czf "dist/$name.tar.gz" "$name"
             fi
-            checksum "$name.${{ matrix.archive }}"
+            for asset in $assets; do
+              checksum "$asset"
+            done
             # The command-line edition for install.sh and the rustyard-cli
             # formula: no GPU or display libraries. Its own target directory
             # keeps the app's binary in place for the steps below.
@@ -88,20 +124,24 @@ jobs:
           done
       - name: Keep the macOS binary for the universal app
         if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-${{ matrix.targets }}
           path: target/${{ matrix.targets }}/release/rustyard
           retention-days: 1
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: dist/*.${{ matrix.archive }}
+      - uses: actions/attest-build-provenance@v2
+        if: runner.os == 'Windows'
+        with:
+          subject-path: dist/*-setup.exe
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
           target=${{ matrix.targets }}
           cargo xtask packages "$TAG" "$target" "target/$target/release/rustyard" dist
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         if: runner.os == 'Linux'
         with:
           subject-path: |
@@ -119,12 +159,19 @@ jobs:
     name: macOS app (universal)
     needs: build
     runs-on: macos-15-intel
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: macos-*
           path: bin
@@ -183,7 +230,7 @@ jobs:
         run: |
           security delete-keychain "$MACOS_KEYCHAIN"
           rm -f "$RUNNER_TEMP/notary.p8"
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: dist/*.zip
       - name: Upload
@@ -195,6 +242,9 @@ jobs:
     name: Publish release
     needs: [build, macos-app]
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
     steps:
       - name: Take the release out of draft
         env:
@@ -215,6 +265,43 @@ jobs:
         if: env.GH_TOKEN != ''
         run: gh workflow run update-cask.yml -R rustyardorg/homebrew-tap
 
+  # io.github.rustyardorg/rustyard on the official MCP Registry, from
+  # server.json. The registry trusts this repository's OIDC token for the
+  # io.github.rustyardorg namespace, so no secret is needed. mcp-publisher is
+  # pinned and checked against the registry's Sigstore bundle.
+  mcp-registry:
+    name: Update the MCP Registry
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.37
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - name: Check the version in server.json
+        run: test "$(jq -r .version server.json)" = "${TAG#v}"
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          release=https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION
+          curl -fsSLo "$RUNNER_TEMP/$archive" "$release/$archive"
+          curl -fsSLo "$RUNNER_TEMP/$archive.sigstore.json" "$release/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$RUNNER_TEMP/$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$RUNNER_TEMP/$archive"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Publish server.json
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
+
   # rustyard-bin on the AUR, from packaging/aur/PKGBUILD. Runs once the
   # AUR_SSH_PRIVATE_KEY, AUR_USERNAME and AUR_EMAIL secrets are set; the
   # first push creates the package. The action checks that the package
@@ -226,8 +313,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
       - name: Set the version
         id: pkgbuild
