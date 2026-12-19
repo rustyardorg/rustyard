@@ -59,7 +59,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/submitted"
-          git fetch -q --depth=1 origin "refs/pull/$PR/head"
+          git fetch -q --depth=1 origin "$HEAD_SHA"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
             --jq '.[] | [.status, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
           only_new=true
