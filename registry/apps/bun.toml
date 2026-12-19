@@ -1,0 +1,14 @@
+name = "Bun"
+repository = "https://github.com/oven-sh/bun"
+alternatives_to = [{ name = "node", relation = "partial", notes = "Aims for Node compatibility, but some npm packages and Node APIs behave differently." }]
+category = "development"
+
+[packages]
+winget = "Oven-sh.Bun"
+scoop = "bun"
+homebrew = "bun"
+pacman = "bun"
+
+[install.linux]
+type = "zip"
+asset_pattern = "bun-linux-*64.zip"
