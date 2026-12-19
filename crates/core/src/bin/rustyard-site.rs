@@ -51,7 +51,7 @@ struct InstallMethod {
 
 /// How to install Rustyard itself, as llms.txt states it. A test holds the
 /// README's install table to the same `ready` values, so flip one in both.
-const INSTALL: [InstallMethod; 10] = [
+const INSTALL: [InstallMethod; 11] = [
     InstallMethod {
         os: Some(Os::Macos),
         system: "macOS 11 or later",
@@ -77,6 +77,13 @@ const INSTALL: [InstallMethod; 10] = [
         os: Some(Os::Windows),
         system: "Windows 10 and 11",
         how: "the setup from https://rustyard.store/get/, or `irm https://rustyard.store/install.ps1 | iex` in PowerShell",
+        ready: true,
+        waiting_for: "",
+    },
+    InstallMethod {
+        os: Some(Os::Windows),
+        system: "Windows 10 and 11",
+        how: "through Scoop, `scoop bucket add rustyard https://github.com/rustyardorg/scoop-bucket`, then `scoop install rustyard/rustyard`",
         ready: true,
         waiting_for: "",
     },
@@ -196,8 +203,8 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
     }
     // After the API files, which keep the registry's own logo addresses.
     local_icons(&mut index, out);
-    let avatars = local_avatars(out);
-    let mut pages = site_pages(&index, &avatars);
+    let faces = local_faces(out);
+    let mut pages = pages(&index, &faces);
     let mut not_found = not_found();
     let scripts = match web {
         Some(dir) => Some([script(dir, out, "site")?, script(dir, out, "home")?]),
@@ -242,7 +249,10 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
         std::fs::create_dir_all(file.parent().expect("site files are in a folder"))?;
         std::fs::write(file, bytes)?;
     }
-    for (name, svg) in star_chart_files(&own_star_times(), unix_now()) {
+    for (name, svg) in star_chart_files(&own_star_times(), unix_now())
+        .into_iter()
+        .chain(contributor_files(&faces.thanks))
+    {
         std::fs::write(out.join(name), svg)?;
     }
     Ok(pages.len())
@@ -527,25 +537,15 @@ fn local_icons(index: &mut Index, out: &Path) {
         .filter(|u| u.starts_with("https://"))
         .collect();
     let urls: Vec<String> = urls.into_iter().collect();
-    let dir = out.join("icons");
-    let mut icons = BTreeMap::new();
-    if !urls.is_empty() && std::fs::create_dir_all(&dir).is_ok() {
-        icons.extend(fetch_each(&urls, |url| {
-            let bytes = rustyard_core::net::get_bytes(url, ICON_MAX_DOWNLOAD)
-                .map_err(|e| eprintln!("icon {url}: {e}"))
-                .ok()?;
-            let Some(png) = shrink_icon(&bytes, ICON_SIZE) else {
-                eprintln!("icon {url}: not a PNG or JPEG image this can read");
-                return None;
-            };
-            let name = format!("{}.png", rustyard_core::net::hex(&Sha256::digest(&png)[..8]));
-            std::fs::write(dir.join(&name), &png).ok()?;
-            Some((url.clone(), format!("/icons/{name}")))
-        }));
-    }
+    let icons = local_pictures(&urls, out, "icons");
     println!("fetched {} of {} logos", icons.len(), urls.len());
     for app in &mut index.apps {
-        app.meta.icon = app.meta.icon.as_ref().and_then(|u| icons.get(u)).cloned();
+        app.meta.icon = app
+            .meta
+            .icon
+            .as_ref()
+            .and_then(|u| icons.get(u))
+            .map(|p| p.path.clone());
     }
 }
 
@@ -567,61 +567,53 @@ fn features(items: &[(&str, &str, &str)]) -> String {
     format!("<ul class=\"features\">\n{cards}</ul>\n")
 }
 
-/// Runs `fetch` on every item, eight at a time, and keeps what it returns.
-fn fetch_each<T: Sync, R: Send>(items: &[T], fetch: impl Fn(&T) -> Option<R> + Sync) -> Vec<R> {
-    let mut out = Vec::new();
-    for chunk in items.chunks(8) {
+/// A picture from elsewhere, shrunk and saved on the site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Picture {
+    /// Where the site serves it, such as `/icons/0a1b2c3d4e5f6071.png`.
+    path: String,
+    png: Vec<u8>,
+}
+
+/// Fetch each picture, shrink it and write it under `out/<folder>/` with a
+/// name from its contents. The ones that cannot be fetched or read are left
+/// out of the map.
+fn local_pictures(urls: &[String], out: &Path, folder: &str) -> BTreeMap<String, Picture> {
+    let dir = out.join(folder);
+    let mut pictures = BTreeMap::new();
+    if urls.is_empty() || std::fs::create_dir_all(&dir).is_err() {
+        return pictures;
+    }
+    for chunk in urls.chunks(8) {
         std::thread::scope(|s| {
-            let jobs: Vec<_> = chunk.iter().map(|item| s.spawn(|| fetch(item))).collect();
-            out.extend(jobs.into_iter().filter_map(|j| j.join().ok().flatten()));
+            let jobs: Vec<_> = chunk
+                .iter()
+                .map(|url| {
+                    let dir = &dir;
+                    s.spawn(move || {
+                        let bytes = rustyard_core::net::get_bytes(url, ICON_MAX_DOWNLOAD)
+                            .map_err(|e| eprintln!("picture {url}: {e}"))
+                            .ok()?;
+                        let Some(png) = shrink_icon(&bytes, ICON_SIZE) else {
+                            eprintln!("picture {url}: not a PNG or JPEG image this can read");
+                            return None;
+                        };
+                        let name = format!("{}.png", rustyard_core::net::hex(&Sha256::digest(&png)[..8]));
+                        std::fs::write(dir.join(&name), &png).ok()?;
+                        Some((
+                            url.clone(),
+                            Picture {
+                                path: format!("/{folder}/{name}"),
+                                png,
+                            },
+                        ))
+                    })
+                })
+                .collect();
+            pictures.extend(jobs.into_iter().filter_map(|j| j.join().ok().flatten()));
         });
     }
-    out
-}
-
-/// Faces are shown at up to 72 CSS pixels.
-const AVATAR_SIZE: u32 = 144;
-
-/// Lower-case GitHub logins whose picture is saved in the site's `avatars` folder.
-type Avatars = BTreeSet<String>;
-
-/// Saves the team's and the contributors' GitHub pictures beside the pages,
-/// which load no image from another site.
-fn local_avatars(out: &Path) -> Avatars {
-    let list = own_contributors();
-    let logins: Vec<&str> = PEOPLE.iter().map(|p| p.login).chain(contributors(&list)).collect();
-    let dir = out.join("avatars");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return Avatars::new();
-    }
-    let saved: Avatars = fetch_each(&logins, |login| {
-        let url = format!("https://avatars.githubusercontent.com/{login}?s={AVATAR_SIZE}");
-        let bytes = rustyard_core::net::get_bytes(&url, ICON_MAX_DOWNLOAD)
-            .map_err(|e| eprintln!("avatar {login}: {e}"))
-            .ok()?;
-        let png = shrink_icon(&bytes, AVATAR_SIZE)?;
-        let name = login.to_lowercase();
-        std::fs::write(dir.join(format!("{name}.png")), png).ok()?;
-        Some(name)
-    })
-    .into_iter()
-    .collect();
-    println!("fetched {} of {} avatars", saved.len(), logins.len());
-    saved
-}
-
-/// A GitHub user's round picture, or their first letter when it was not saved.
-fn avatar(login: &str, avatars: &Avatars) -> String {
-    let name = login.to_lowercase();
-    if avatars.contains(&name) {
-        format!(r#"<img class="avatar" src="/avatars/{name}.png" width="72" height="72" alt="" loading="lazy">"#)
-    } else {
-        let letter: String = login.chars().take(1).flat_map(char::to_uppercase).collect();
-        format!(
-            r#"<span class="avatar initial" aria-hidden="true">{}</span>"#,
-            esc(&letter)
-        )
-    }
+    pictures
 }
 
 /// Text for HTML, including attribute values. Descriptions come from other
@@ -1296,7 +1288,7 @@ fn why_page(index: &Index) -> String {
     )
 }
 
-fn about_page(index: &Index, avatars: &Avatars) -> String {
+fn about_page(index: &Index, faces: &Faces) -> String {
     let summary = esc(&credits::summary()).replace(
         credits::EMPLOYER.0,
         &format!(r#"<a href="{}">{}</a>"#, credits::EMPLOYER.1, credits::EMPLOYER.0),
@@ -1317,7 +1309,10 @@ fn about_page(index: &Index, avatars: &Avatars) -> String {
             body,
             r#"<li id="{}">{}<h2>{}</h2><p>{}</p></li>"#,
             esc(&p.login.to_lowercase()),
-            avatar(p.login, avatars),
+            avatar(faces.team.iter().find(|c| c.login == p.login).unwrap_or(&Contributor {
+                login: p.login.to_string(),
+                avatar: None,
+            })),
             esc(p.name),
             links.join(" · ")
         );
@@ -1343,21 +1338,21 @@ fn about_page(index: &Index, avatars: &Avatars) -> String {
             ),
         ])
     );
-    let list = own_contributors();
-    let thanks = contributors(&list);
-    if !thanks.is_empty() {
-        let faces: String = thanks
+    if !faces.thanks.is_empty() {
+        let grid: String = faces
+            .thanks
             .iter()
-            .map(|l| {
+            .map(|c| {
                 format!(
-                    r#"<li><a {TO_REPO} href="https://github.com/{l}" title="{l}" aria-label="{l}">{}</a></li>"#,
-                    avatar(l, avatars)
+                    r#"<li><a {TO_REPO} href="https://github.com/{0}" title="{0}" aria-label="{0}">{1}</a></li>"#,
+                    c.login,
+                    avatar(c)
                 )
             })
             .collect();
         let _ = writeln!(
             body,
-            r#"<section class="block centred contributors"><h2>Contributors</h2><p class="intro">Thank you to everyone who has added an app, fixed a bug or improved Rustyard.</p><ul class="faces">{faces}</ul></section>"#
+            r#"<section class="block centred contributors"><h2>Contributors</h2><p class="intro">Thank you to everyone who has added an app, fixed a bug or improved Rustyard.</p><ul class="faces">{grid}</ul></section>"#
         );
     }
     body.push_str(ARTWORK);
@@ -1390,7 +1385,8 @@ fn own_stars() -> Option<u64> {
     std::env::var("RUSTYARD_STARS").ok()?.trim().parse().ok()
 }
 
-/// GitHub logins of Rustyard's contributors, most commits first. The Site
+/// GitHub logins of Rustyard's contributors: the authors of merged pull
+/// requests, most first, then anyone else GitHub counts commits for. The Site
 /// workflow saves them to the file `RUSTYARD_CONTRIBUTORS` names, one a line.
 fn own_contributors() -> String {
     file_named_by("RUSTYARD_CONTRIBUTORS")
@@ -1417,9 +1413,13 @@ fn outside_login(login: &str) -> bool {
         && !PEOPLE.iter().any(|p| p.login.eq_ignore_ascii_case(login))
 }
 
-/// The people outside the team to thank.
+/// The people outside the team to thank, each once.
 fn contributors(list: &str) -> Vec<&str> {
-    list.lines().map(str::trim).filter(|l| outside_login(l)).collect()
+    let mut seen = BTreeSet::new();
+    list.lines()
+        .map(str::trim)
+        .filter(|l| outside_login(l) && seen.insert(l.to_ascii_lowercase()))
+        .collect()
 }
 
 /// The apps people outside the team added, newest first, with who added each.
@@ -1429,6 +1429,150 @@ fn contributed(list: &str) -> Vec<(&str, &str)> {
         .map(|(id, login)| (id, login.trim()))
         .filter(|(_, login)| outside_login(login))
         .collect()
+}
+
+/// Someone on the team or outside it, with the site's copy of their GitHub
+/// picture when it could be fetched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Contributor {
+    login: String,
+    avatar: Option<Picture>,
+}
+
+/// The people the About page shows: the team, and the contributors to thank.
+#[derive(Debug, Default)]
+struct Faces {
+    team: Vec<Contributor>,
+    thanks: Vec<Contributor>,
+}
+
+/// The team and the people to thank, with the site's own copies of their
+/// GitHub pictures, so visitors never load one from GitHub.
+fn local_faces(out: &Path) -> Faces {
+    let list = own_contributors();
+    let team: Vec<&str> = PEOPLE.iter().map(|p| p.login).collect();
+    let thanks = contributors(&list);
+    let urls: Vec<String> = team.iter().chain(&thanks).map(|l| avatar_url(l)).collect();
+    let avatars = local_pictures(&urls, out, "avatars");
+    println!("fetched {} of {} pictures of people", avatars.len(), urls.len());
+    let with_pictures = |logins: Vec<&str>| {
+        logins
+            .into_iter()
+            .map(|login| Contributor {
+                login: login.to_string(),
+                avatar: avatars.get(&avatar_url(login)).cloned(),
+            })
+            .collect()
+    };
+    Faces {
+        team: with_pictures(team),
+        thanks: with_pictures(thanks),
+    }
+}
+
+fn avatar_url(login: &str) -> String {
+    format!("https://avatars.githubusercontent.com/{login}?size={ICON_SIZE}")
+}
+
+/// A contributor's picture, or the first letter of their login.
+fn avatar(c: &Contributor) -> String {
+    match &c.avatar {
+        Some(p) => format!(
+            r#"<img class="avatar" src="{}" width="40" height="40" alt="" loading="lazy">"#,
+            esc(&p.path)
+        ),
+        None => format!(
+            r#"<span class="avatar" aria-hidden="true">{}</span>"#,
+            initial(&c.login)
+        ),
+    }
+}
+
+fn initial(login: &str) -> String {
+    login.chars().take(1).flat_map(char::to_uppercase).collect()
+}
+
+const THANKS_W: usize = 720;
+const THANKS_COLUMNS: usize = 8;
+const THANKS_CELL_H: usize = 96;
+const THANKS_PICTURE: usize = 56;
+/// Longer logins are cut short to fit under their picture.
+const THANKS_LOGIN_CHARS: usize = 13;
+
+/// The contributors as pictures with their logins, light and dark, for the
+/// README. GitHub shows a README's SVG as an image, which loads nothing from
+/// elsewhere, so the pictures are inside it.
+fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, String)> {
+    if thanks.is_empty() {
+        return Vec::new();
+    }
+    [
+        ("contributors-light.svg", "#4a4945", "#e8e6dc"),
+        ("contributors-dark.svg", "#d6d2ca", "#3b3934"),
+    ]
+    .into_iter()
+    .map(|(file, text, edge)| (file, contributor_svg(thanks, text, edge)))
+    .collect()
+}
+
+fn contributor_svg(thanks: &[Contributor], text: &str, edge: &str) -> String {
+    use base64::Engine as _;
+    let cell_w = THANKS_W / THANKS_COLUMNS;
+    let height = thanks.len().div_ceil(THANKS_COLUMNS) * THANKS_CELL_H;
+    let logins: Vec<&str> = thanks.iter().map(|c| c.login.as_str()).collect();
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{THANKS_W}" height="{height}" viewBox="0 0 {THANKS_W} {height}" role="img" aria-label="Rustyard's contributors: {}">"#,
+        esc(&logins.join(", "))
+    );
+    let _ = write!(
+        svg,
+        r#"<style>.t{{font:12px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:{text}}}.l{{font-size:22px;font-weight:600}}</style><defs><clipPath id="round" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs>"#
+    );
+    for (row, people) in thanks.chunks(THANKS_COLUMNS).enumerate() {
+        let left = (THANKS_W - people.len() * cell_w) / 2;
+        let top = row * THANKS_CELL_H + 8;
+        for (i, c) in people.iter().enumerate() {
+            let cx = left + i * cell_w + cell_w / 2;
+            let r = THANKS_PICTURE / 2;
+            match &c.avatar {
+                Some(p) => {
+                    let _ = write!(
+                        svg,
+                        r#"<image href="data:image/png;base64,{}" x="{}" y="{top}" width="{THANKS_PICTURE}" height="{THANKS_PICTURE}" clip-path="url(#round)"/>"#,
+                        base64::engine::general_purpose::STANDARD.encode(&p.png),
+                        cx - r
+                    );
+                }
+                None => {
+                    let _ = write!(
+                        svg,
+                        r#"<circle cx="{cx}" cy="{}" r="{r}" fill="{edge}"/><text class="t l" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
+                        top + r,
+                        top + r + 8,
+                        esc(&initial(&c.login))
+                    );
+                }
+            }
+            let _ = write!(
+                svg,
+                r#"<circle cx="{cx}" cy="{}" r="{r}" fill="none" stroke="{edge}"/><text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
+                top + r,
+                top + THANKS_PICTURE + 20,
+                esc(&short_login(&c.login))
+            );
+        }
+    }
+    svg.push_str("</svg>\n");
+    svg
+}
+
+fn short_login(login: &str) -> String {
+    if login.chars().count() <= THANKS_LOGIN_CHARS {
+        return login.to_string();
+    }
+    let mut short: String = login.chars().take(THANKS_LOGIN_CHARS - 1).collect();
+    short.push('…');
+    short
 }
 
 /// When each of Rustyard's stars was given, as Unix seconds, oldest first.
@@ -3694,19 +3838,14 @@ fn get_page(index: &Index) -> String {
     )
 }
 
-#[cfg(test)]
-fn pages(index: &Index) -> Vec<(String, String)> {
-    site_pages(index, &Avatars::new())
-}
-
 /// Every page as (path, HTML). Paths end in `/` and are empty for the front page.
-fn site_pages(index: &Index, avatars: &Avatars) -> Vec<(String, String)> {
+fn pages(index: &Index, faces: &Faces) -> Vec<(String, String)> {
     let mut out = vec![
         (String::new(), home(index)),
         ("get/".into(), get_page(index)),
         ("alternatives/".into(), alternatives_index(index)),
         ("agents/".into(), agents_page(index)),
-        ("about/".into(), about_page(index, avatars)),
+        ("about/".into(), about_page(index, faces)),
         ("why/".into(), why_page(index)),
     ];
     for app in &index.apps {
@@ -3829,7 +3968,7 @@ mod tests {
     #[test]
     fn every_internal_link_has_a_page() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         let paths: BTreeSet<&str> = pages.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(paths.len(), pages.len(), "two pages share a path");
         for (path, html) in &pages {
@@ -3850,7 +3989,7 @@ mod tests {
         let url = app.meta.icon.clone().unwrap();
         // Not fetched: the letter, never the remote file.
         assert!(tile(app).starts_with("<span class=\"tile\""));
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(!html.contains(&url) && !html.contains("src=\"https:"), "{path}");
             assert!(html.contains("img-src 'self';"), "{path}");
         }
@@ -3886,7 +4025,7 @@ mod tests {
         for p in Platform::TARGETS {
             assert!(download(app, p).is_some(), "RustDesk for {p}");
         }
-        for (path, mut html) in pages(&index) {
+        for (path, mut html) in pages(&index, &Faces::default()) {
             if path.is_empty() {
                 for os in Os::ALL {
                     if let Some(cmd) = install_command(os) {
@@ -4157,7 +4296,7 @@ mod tests {
     #[test]
     fn an_alternatives_page_labels_a_card_for_its_own_program() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         let card_on = |path: &str| {
             let (_, html) = pages.iter().find(|(p, _)| p == path).unwrap();
             let end = html.split(r#"data-id="wezterm""#).nth(1).expect("WezTerm is listed");
@@ -4183,7 +4322,7 @@ mod tests {
     #[test]
     fn every_page_says_what_it_keeps_and_downloads_say_what_is_checked() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(html.contains(&format!(r#"<p class="quiet">{PRIVACY}</p>"#)), "{path}");
             assert!(html.contains(SCRIPT_SLOT), "{path} has a place for its script");
             assert!(html.contains(r#"<button class="theme-toggle" type="button""#), "{path}");
@@ -4210,7 +4349,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{url}"));
             assert_eq!(url, versioned(name, bytes), "{name}");
         }
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(html.contains("font-src 'self';"), "{path}");
             for font in ["fonts/Geist-Regular.woff2", "fonts/Geist-SemiBold.woff2"] {
                 assert!(
@@ -4226,7 +4365,8 @@ mod tests {
                 let name = src.split(['"', '?']).next().unwrap();
                 let served = FILES.iter().any(|(n, _)| *n == name)
                     || ["favicon.png", "logo.png"].contains(&name)
-                    || name.starts_with("icons/");
+                    || name.starts_with("icons/")
+                    || name.starts_with("avatars/");
                 assert!(served, "{path} shows /{name}");
             }
         }
@@ -4234,8 +4374,60 @@ mod tests {
 
     #[test]
     fn contributors_leave_out_the_team_and_bots() {
-        let list = "byggmesterPRO\nMSKRE\nsemantic-release-bot\ndependabot[bot]\nDamienDrash\n\nerkamyaman\n<script>\n";
+        let list = "byggmesterPRO\nMSKRE\nsemantic-release-bot\ndependabot[bot]\nDamienDrash\n\nerkamyaman\n<script>\ndamiendrash\n";
         assert_eq!(contributors(list), ["DamienDrash", "erkamyaman"]);
+    }
+
+    fn thanks() -> Vec<Contributor> {
+        vec![
+            Contributor {
+                login: "Squirreljetpack".into(),
+                avatar: Some(Picture {
+                    path: "/avatars/0a1b2c3d4e5f6071.png".into(),
+                    png: vec![1, 2, 3],
+                }),
+            },
+            Contributor {
+                login: "erkamyaman".into(),
+                avatar: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn the_about_page_thanks_each_contributor_with_their_picture() {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        assert!(!about_page(&index, &Faces::default()).contains("Contributors</h2>"));
+        let faces = Faces {
+            team: Vec::new(),
+            thanks: thanks(),
+        };
+        let about = about_page(&index, &faces);
+        assert!(about.contains(
+            r#"<li><a referrerpolicy="origin" href="https://github.com/Squirreljetpack" title="Squirreljetpack" aria-label="Squirreljetpack"><img class="avatar" src="/avatars/0a1b2c3d4e5f6071.png" width="40" height="40" alt="" loading="lazy"></a></li>"#
+        ));
+        assert!(about.contains(
+            r#"<li><a referrerpolicy="origin" href="https://github.com/erkamyaman" title="erkamyaman" aria-label="erkamyaman"><span class="avatar" aria-hidden="true">E</span></a></li>"#
+        ));
+    }
+
+    #[test]
+    fn contributor_files_carry_their_pictures_in_both_themes() {
+        assert!(contributor_files(&[]).is_empty());
+        let files = contributor_files(&thanks());
+        let names: Vec<_> = files.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["contributors-light.svg", "contributors-dark.svg"]);
+        for (_, svg) in &files {
+            assert!(svg.starts_with(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="96" viewBox="0 0 720 96" role="img" aria-label="Rustyard's contributors: Squirreljetpack, erkamyaman">"#
+            ));
+            assert!(svg.contains(r#"href="data:image/png;base64,AQID""#));
+            assert!(svg.contains(">Squirreljetp…</text>"));
+            assert!(svg.contains(r#"text-anchor="middle">E</text>"#));
+            assert!(!svg.replace("http://www.w3.org/2000/svg", "").contains("http"));
+        }
+        let nine = vec![thanks()[1].clone(); 9];
+        assert!(contributor_files(&nine)[0].1.contains(r#"height="192""#));
     }
 
     #[test]
@@ -4288,27 +4480,44 @@ mod tests {
         assert_eq!(get.matches(r#"class="px""#).count(), 1);
         let home = home(&index);
         assert_eq!(home.matches(&format!("<li>{}<h3>", pixel("search"))).count(), 1);
-        assert!(about_page(&index, &Avatars::new()).contains(r#"<h3>Add an app</h3>"#));
+        assert!(about_page(&index, &Faces::default()).contains(r#"<h3>Add an app</h3>"#));
     }
 
     #[test]
-    fn avatars_are_saved_pictures_or_first_letters() {
-        let saved = Avatars::from(["mskre".to_string()]);
-        assert_eq!(
-            avatar("MSKRE", &saved),
-            r#"<img class="avatar" src="/avatars/mskre.png" width="72" height="72" alt="" loading="lazy">"#
-        );
-        assert_eq!(
-            avatar("erkamyaman", &saved),
-            r#"<span class="avatar initial" aria-hidden="true">E</span>"#
-        );
+    fn team_cards_show_each_persons_picture_or_first_letter() {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        let mut faces = Faces::default();
+        faces.team.push(Contributor {
+            login: PEOPLE[0].login.to_string(),
+            avatar: thanks()[0].avatar.clone(),
+        });
+        let about = about_page(&index, &faces);
+        let card = |p: &Person| {
+            let id = format!(r#"<li id="{}">"#, p.login.to_lowercase());
+            about
+                .split(&id)
+                .nth(1)
+                .unwrap()
+                .split("</li>")
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert!(card(&PEOPLE[0]).starts_with(r#"<img class="avatar" src="/avatars/0a1b2c3d4e5f6071.png""#));
+        for p in &PEOPLE[1..] {
+            assert!(
+                card(p).starts_with(r#"<span class="avatar" aria-hidden="true">"#),
+                "{}",
+                p.login
+            );
+        }
     }
 
     #[test]
     fn every_page_credits_the_people_who_make_rustyard() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         let names = credits::names();
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(
                 html.contains(&format!(r#"<meta name="author" content="{names}">"#)),
                 "{path}"
@@ -4320,7 +4529,7 @@ mod tests {
                 "{path}"
             );
         }
-        let about = about_page(&index, &Avatars::new());
+        let about = about_page(&index, &Faces::default());
         for p in &PEOPLE {
             assert!(about.contains(&format!("<h2>{}</h2>", p.name)), "{}", p.name);
             assert!(about.contains(&format!(r#"href="{}""#, p.github)), "{}", p.name);
@@ -4456,7 +4665,7 @@ mod tests {
     #[test]
     fn app_pages_link_to_starring_their_own_repository() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         for app in &index.apps {
             let path = format!("apps/{}/", app.id());
             let (_, html) = pages.iter().find(|(p, _)| *p == path).expect(&path);
@@ -4554,7 +4763,7 @@ mod tests {
     fn link_previews_show_the_wide_picture_the_site_serves() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         assert!(FILES.iter().any(|(n, _)| *n == "art/hero.png"));
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(
                 html.contains(r#"<meta property="og:image" content="https://rustyard.store/art/hero.png">"#),
                 "{path}"
@@ -4569,7 +4778,7 @@ mod tests {
     #[test]
     fn links_to_the_repository_tell_github_only_the_site() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(
                 html.contains(r#"<meta name="referrer" content="no-referrer">"#),
                 "{path}"
@@ -4599,7 +4808,7 @@ mod tests {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
         app.manifest.description = Some("🖥 Remote </script> desktop".into());
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         let page = |p: &str| &pages.iter().find(|(path, _)| path == p).unwrap().1;
         let rustdesk = page("apps/rustdesk/");
         assert!(rustdesk.contains("alternative written in Rust</title>"));
@@ -4624,7 +4833,7 @@ mod tests {
         app.meta.new_project = true;
         app.meta.stars = 12;
         app.meta.created_at = Some("2026-11-02T10:00:00Z".into());
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         let rustdesk = &pages.iter().find(|(path, _)| path == "apps/rustdesk/").unwrap().1;
         assert!(rustdesk.contains("<span class=\"flag new\""), "{rustdesk}");
         let note = rustdesk
@@ -4639,7 +4848,7 @@ mod tests {
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
         app.meta.partial_rust = true;
         app.meta.rust_percent = 44;
-        let pages = pages(&index);
+        let pages = pages(&index, &Faces::default());
         let page = |p: &str| &pages.iter().find(|(path, _)| path == p).unwrap().1;
         let rustdesk = page("apps/rustdesk/");
         assert!(
@@ -4816,7 +5025,7 @@ mod tests {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         let id = index.apps[0].id().to_string();
         let page = |index: &Index| {
-            pages(index)
+            pages(index, &Faces::default())
                 .into_iter()
                 .find(|(p, _)| *p == format!("apps/{id}/"))
                 .unwrap()
@@ -4842,7 +5051,10 @@ mod tests {
         ));
         assert!(!html.contains("Sneaky") && !html.contains("javascript:"));
         // Not on the catalogue cards.
-        let (_, home) = pages(&index).into_iter().find(|(p, _)| p.is_empty()).unwrap();
+        let (_, home) = pages(&index, &Faces::default())
+            .into_iter()
+            .find(|(p, _)| p.is_empty())
+            .unwrap();
         assert!(!home.contains("sponsors/maker"));
     }
 
@@ -4851,7 +5063,7 @@ mod tests {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         index.apps[0].manifest.description = Some("<script>alert(1)</script> \"x' & y".into());
         index.apps[0].meta.homepage = Some("javascript:alert(1)".into());
-        for (path, html) in pages(&index) {
+        for (path, html) in pages(&index, &Faces::default()) {
             assert!(
                 !html.contains("<script>alert") && !html.contains("javascript:"),
                 "{path}"

@@ -69,6 +69,7 @@
 | System | Runs on | Command |
 |---|---|---|
 | **Windows** | 10 and 11 · x64, Arm64 | `irm https://rustyard.store/install.ps1 \| iex` in PowerShell, [no administrator rights](docs/INSTALL.md#windows). Not in WinGet yet: `winget install Rustyard.Rustyard` works once it is accepted. |
+| **Windows, Scoop** | 10 and 11 · x64, Arm64 | `scoop bucket add rustyard https://github.com/rustyardorg/scoop-bucket`, then `scoop install rustyard/rustyard` |
 | **macOS** | 11 or later · Apple silicon, Intel | `brew install --cask rustyardorg/tap/rustyard` |
 | **Command line only** | macOS and Linux · x86-64, ARM64 | `curl -fsSL https://rustyard.store/install.sh \| sh`, [the `rustyard` command without the window](docs/INSTALL.md#command-line-only) |
 | **Command line only, Homebrew** | macOS and Linux · x86-64, ARM64 | `brew install rustyardorg/tap/rustyard-cli` |
@@ -203,8 +204,12 @@ If your app is in the registry, add the badge to its README. It links to the app
 
 <p align="center">Thank you to everyone who has added an app, fixed a bug or improved Rustyard.</p>
 
-<p align="center"><a href="https://github.com/rustyardorg/rustyard/graphs/contributors">
-  <img alt="Rustyard's contributors" src="https://contrib.rocks/image?repo=rustyardorg/rustyard" />
+<p align="center"><a href="https://rustyard.store/about/#thanks">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://rustyard.store/contributors-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="https://rustyard.store/contributors-light.svg" />
+   <img alt="Rustyard's contributors" src="https://rustyard.store/contributors-light.svg" width="720" />
+ </picture>
 </a></p>
 
 <br>
