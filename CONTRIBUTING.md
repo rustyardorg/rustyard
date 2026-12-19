@@ -25,9 +25,9 @@ Any open-source app where Rust is the main language, or the second largest, can 
 
    That is all most apps need. Description, license, stars, releases and download files come from GitHub.
 
-2. **Open a pull request.** CI comments on it with the file Rustyard installs on each platform and, for a [new project](#new-projects), a VirusTotal scan of those files. Read it: that is what people will get.
+2. **Open a pull request.** CI [checks the app](#how-a-new-app-is-checked) and comments with what Rustyard installs on each platform and what each check found. Read it: that is what people will get.
 
-A maintainer reviews it. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
+When every check passes and CI is green, the pull request merges on its own. When a check cannot decide, a maintainer looks. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
 
 If the repository has a [funding file](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository) (`.github/FUNDING.yml`, `FUNDING.yml` or `docs/FUNDING.yml`, else the one in the owner's `.github` repository), the app's page also gets a **Support** box linking to those pages. The money goes straight to the project; Rustyard never handles it. The links come only from that file, which the project's makers control, so a manifest cannot add or change them. Custom links must be https.
 
@@ -51,10 +51,28 @@ GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check reg
 A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**:
 
 - CI scans its files on VirusTotal when it is submitted, so you don't have to. We don't list a file Microsoft Defender flags, even as a likely false positive, until it is cleared or signed. Later releases are not scanned.
+- Each later release is compared with the one before: if its files were made less verifiably (a person uploaded them where GitHub Actions did before, or GitHub stopped attesting them), Rustyard keeps offering the previous release until a maintainer accepts it.
 - Rustyard labels it New project. Before installing, it shows people its stars, age, publisher, when the release came out if that was this week, and a link to the file on VirusTotal.
 - The label goes away once the repository is established.
 
-Tip: attest your release files with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then tells people the file was built by GitHub Actions in your repository.
+Tip: attest your release files with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then tells people the file was built by GitHub Actions in your repository, and the provenance check passes for it.
+
+### How a new app is checked
+
+A pull request that adds an app, or points one at another repository, gets these checks. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌).
+
+| Check | What it looks at | Passes when |
+| --- | --- | --- |
+| Provenance | Where each release file came from | GitHub attests the build, or GitHub Actions uploaded the file from a tag on the default branch |
+| Publisher | The account that owns the repository (new projects) | The account is at least 90 days old and has a track record: 10+ followers, or another repository of its own (not a fork) at least 90 days old |
+| VirusTotal | Each file (new projects) | No engine flags it |
+| Dependencies | `cargo-deny` on the source at the release tag | No known vulnerability or yanked crate, and every crate is from crates.io |
+| Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches |
+| Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read |
+| Source review | Once every check above passes, Claude reads the source at the release tag: build scripts, macros, install scripts, release workflows and code that uses the network, other programs or files | Nothing needs a maintainer |
+| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder | No network, no other programs, no startup files, and the fake credentials stay untouched |
+
+The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps and passes every check merges once CI passes. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
 ### Releases
 
@@ -183,6 +201,8 @@ Releases are automatic: the version, tag, signed binaries and every package chan
 
 ## Maintainers
 
+A pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`) merges itself once every [New app check](#how-a-new-app-is-checked) and CI pass. To stop that, add the `hold` label. A check that waits runs again on its own (the New app recheck workflow, hourly). The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. The source review runs at most 5 times a day for one contributor without write access and 100 times a day in all; past that it asks for a maintainer, and a maintainer's re-run is not counted.
+
 [`registry/security.toml`](registry/security.toml) pulls releases and accepts upstream changes. A merge publishes a new index within minutes.
 
 ```toml
@@ -195,7 +215,7 @@ date = "2026-12-17"
 
 [[accept]]                   # a repository move or re-creation you have checked
 app = "example"
-repo_id = 123456789          # and/or owner_id, from the alert issue
+repo_id = 123456789          # and/or owner_id, or version, from the alert issue
 ```
 
-When an app's repository is re-created, changes owner or has a release file replaced, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, add an `[[accept]]` or a `[[block]]`, and close the issue.
+When an app's repository is re-created, changes owner, has a release file replaced, or a new project's release was made less verifiably than the one before, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, add an `[[accept]]` or a `[[block]]`, and close the issue.

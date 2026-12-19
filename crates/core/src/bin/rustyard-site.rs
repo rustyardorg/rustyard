@@ -76,7 +76,7 @@ const INSTALL: [InstallMethod; 10] = [
     InstallMethod {
         os: Some(Os::Windows),
         system: "Windows 10 and 11",
-        how: "the zip from https://rustyard.store/get/",
+        how: "the setup from https://rustyard.store/get/, or `irm https://rustyard.store/install.ps1 | iex` in PowerShell",
         ready: true,
         waiting_for: "",
     },
@@ -1086,6 +1086,61 @@ const ARTWORK: &str = r#"<section class="block doc"><h2>Artwork and fonts</h2>
 <p>The site is set in Geist and Geist Mono by Vercel, under the SIL Open Font License, which is served beside the fonts.</p></section>
 "#;
 
+fn why_page(index: &Index) -> String {
+    let mut body = format!(
+        r#"<header class="page-head"><h1>Why we built Rustyard</h1>
+<p class="intro">Three of us started Rustyard on 14 December 2026. This is why.</p></header>
+<div class="doc">
+<h2>The question we kept asking</h2>
+<p>A lot of good software is written in Rust now: Zed, RustDesk, ripgrep, uv, Typst, Helix. You find it if you already know the name. We kept coming at it from the other end: I use VS Code, or grep, or TeamViewer. Is there something written in Rust that does that job, and how close does it get?</p>
+<p>Each of these projects also ships in its own way: an archive on GitHub, a Homebrew formula, a WinGet package, <code>cargo install</code>. Use several of them and you install each one a different way, then update each one the way you installed it.</p>
+<p>Rustyard answers the question, then installs what you pick, the same way on Windows, macOS and Linux.</p>
+<h2>Search by what you already use</h2>
+<p>Type the name of a program you use. Rustyard lists the Rust apps that can replace it and says how well. A direct replacement does the same job in a similar way. A partial one overlaps, and the listing says what is missing. Zed is a partial alternative to VS Code, for example, because many VS Code extensions have no Zed version yet, and its listing says so before you download anything.</p>
+<p>The catalog has {n} apps and knows a replacement for {m} programs. <a href="/alternatives/">See them by program</a>.</p>
+<h2>Where a download comes from</h2>
+<p>Before you approve an install, Rustyard tells you how the file will be checked: against a checksum the project published, a SHA-256 pinned in the registry, or the digest GitHub recorded at upload. If the file does not match, it is deleted and nothing is installed. If no checksum exists, you are told before you approve.</p>
+<p>A match shows that you got the file the project released. It does not show that the software is safe, and being written in Rust does not make it safe either. So projects that few people use yet are labelled New project, and before you install one, Rustyard shows how old it is, its stars, who publishes it and a link to the file on VirusTotal.</p>
+<p>Each app is a few lines of TOML in the repository. A manifest is data: there is no field for scripts or commands. Anyone can add an app with a pull request. CI checks the release files, the publisher and the dependencies, Claude reads the source, and the Linux programs are run once in a sandbox. When every check passes, the app is listed. When a check cannot decide, or a listed app changes, a maintainer looks. <a {TO_REPO} href="{REPO}/blob/main/docs/HOW-IT-WORKS.md#security">How the checks work</a>.</p>
+<h2>Replacing a tool, and undoing it</h2>
+<p><code>rustyard oxidize</code> looks at the programs on your computer and lists the ones that have a Rust alternative. <code>rustyard replace ripgrep</code> installs ripgrep and makes the <code>grep</code> command run ripgrep in new terminals, through one marked line in your shell profile. That line loads only in interactive shells, so scripts keep the real grep. <code>rustyard restore ripgrep</code> takes the line out again. The original program is never touched.</p>
+<h2>What it does not do yet</h2>
+<ul>
+<li>Signature files are detected but not verified. Only checksums are.</li>
+<li>The Windows build is not code-signed yet, so SmartScreen may warn you the first time you open it.</li>
+<li>It lists only software written in Rust. If the best open-source replacement for a program is written in Go or C, you will not find it here. We keep the catalog to Rust to keep it focused, not because the Rust version is always better.</li>
+</ul>
+<h2>How we build it</h2>
+<p>Rustyard is one native program: the desktop app and the command line together, with no account and no telemetry. We build it with a lot of help from Claude Code. Every code change runs tests that install, update and remove real apps on Windows, Intel Macs and Linux.</p>
+<p>Anyone can read the catalog without a key, including scripts and AI agents, through a REST API, JSON files or two MCP servers. <a href="/agents/">Rustyard for agents</a>.</p>
+<h2>Help us get it right</h2>
+<p><a {TO_REPO} href="{REPO}/issues/new/choose">Open an issue</a> if you cannot find a Rust alternative for a program you use, or if a direct or partial label is wrong. To list an app, see <a {TO_REPO} href="{REPO}/blob/main/CONTRIBUTING.md#add-an-app">Add an app</a>. If you build something on the catalog, <a {TO_REPO} href="{REPO}/discussions/categories/show-and-tell">share it in Show and tell</a>.</p>
+<p><a class="button" href="/get/">Get Rustyard</a></p>
+</div>
+"#,
+        n = index.apps.len(),
+        m = replaced_programs(index),
+    );
+    let graph = vec![
+        json!({
+            "@type": "Article",
+            "headline": "Why we built Rustyard",
+            "url": format!("{SITE}/why/"),
+            "datePublished": "2026-12-19",
+            "author": { "@id": format!("{SITE}/#organization") },
+            "about": { "@id": format!("{SITE}/#app") },
+        }),
+        breadcrumbs(&[("Rustyard", ""), ("Why we built it", "why/")]),
+    ];
+    body.push_str(&json_ld(graph));
+    layout(
+        "Why we built Rustyard, the app store for Rust software",
+        "Why three people built Rustyard: search by the program you already use, honest direct and partial labels, checked downloads, and what it does not do yet.",
+        "why/",
+        &body,
+    )
+}
+
 fn about_page(index: &Index, thanks: &[Contributor]) -> String {
     let summary = esc(&credits::summary()).replace(
         credits::EMPLOYER.0,
@@ -1093,7 +1148,7 @@ fn about_page(index: &Index, thanks: &[Contributor]) -> String {
     );
     let mut body = format!(
         r#"<header class="page-head"><h1>Who makes Rustyard</h1>
-<p class="intro">{summary} It is free and open source under the MIT license, and <a {TO_REPO} href="{REPO}/graphs/contributors">people outside the team</a> add apps and fixes too.</p></header>
+<p class="intro">{summary} It is free and open source under the MIT license, and <a {TO_REPO} href="{REPO}/graphs/contributors">people outside the team</a> add apps and fixes too. <a href="/why/">Why we built it</a>.</p></header>
 <ul class="people">
 "#
     );
@@ -3390,8 +3445,9 @@ fn rustyard_downloads(index: &Index) -> Vec<(Platform, String)> {
 fn get_page(index: &Index) -> String {
     let releases = format!("{REPO}/releases/latest");
     let found = rustyard_downloads(index);
+    let has_setup = found.iter().any(|(_, url)| url.ends_with("-setup.exe"));
     let assets = index.rustyard.as_ref().map(|r| r.assets.as_slice()).unwrap_or_default();
-    // The Windows button is the setup; the zip runs without installing.
+    // With a setup on the Windows button, the zip is the portable option.
     let portable: Vec<String> = Platform::TARGETS
         .into_iter()
         .filter_map(|p| {
@@ -3399,12 +3455,21 @@ fn get_page(index: &Index) -> String {
             Some(format!(r#"<a href="{}">{}</a>"#, esc(&a.url), system_name(p)))
         })
         .collect();
-    let portable = if portable.is_empty() {
+    let portable = if !has_setup || portable.is_empty() {
         String::new()
     } else {
         format!(
             "<p class=\"hint center portable\" data-os=\"windows\">Or get the portable zip, which runs without installing: {}.</p>\n",
             portable.join(", ")
+        )
+    };
+    let windows = if has_setup {
+        format!(
+            "open the downloaded Rustyard setup. It installs Rustyard for your user without administrator rights, adds it to the Start menu and to Apps in Settings, then opens it. Or open PowerShell and run <code>{INSTALL_LINE}</code>. If you took the portable zip, unpack it and run <b>rustyard</b>."
+        )
+    } else {
+        format!(
+            "open PowerShell and run <code>{INSTALL_LINE}</code>. It installs Rustyard for your user, in the Start menu, without administrator rights. Or unpack the downloaded zip and run <b>rustyard</b> to try it without installing."
         )
     };
     let body = format!(
@@ -3414,7 +3479,7 @@ fn get_page(index: &Index) -> String {
 <p class="lede">Finds, installs and updates every app on this site for you. Free and open source, for Windows, Mac and Linux.</p>
 {}{portable}</section>
 <ol class="steps">
-<li data-os="windows"><strong>Windows:</strong> open the downloaded Rustyard setup. It installs Rustyard for your user without administrator rights, adds it to the Start menu and to Apps in Settings, then opens it. Or open PowerShell and run <code>{INSTALL_LINE}</code>. If Windows warns you, that is because we haven’t paid for a certificate yet: choose More info, then Run anyway.</li>
+<li data-os="windows"><strong>Windows:</strong> {windows} If Windows warns you, that is because we haven’t paid for a certificate yet: choose More info, then Run anyway.</li>
 <li data-os="macos"><strong>Mac:</strong> open the downloaded file, then open <b>Rustyard</b>. If it is blocked, go to System Settings, Privacy &amp; Security and choose Open Anyway.</li>
 <li data-os="linux"><strong>Linux:</strong> unpack the downloaded file and open <b>rustyard</b> inside it.</li>
 </ol>
@@ -3453,6 +3518,7 @@ fn pages(index: &Index, thanks: &[Contributor]) -> Vec<(String, String)> {
         ("alternatives/".into(), alternatives_index(index)),
         ("agents/".into(), agents_page(index)),
         ("about/".into(), about_page(index, thanks)),
+        ("why/".into(), why_page(index)),
     ];
     for app in &index.apps {
         out.push((format!("apps/{}/", app.id()), app_page(index, app)));
@@ -4075,7 +4141,7 @@ mod tests {
         let script = std::str::from_utf8(script).unwrap();
         assert!(INSTALL_LINE.contains(&format!("{SITE}/{name}")));
         // Run through `irm | iex`: `exit` would close the user's window.
-        assert!(script.contains(INSTALL_LINE) && script.contains("self install"));
+        assert!(script.contains(INSTALL_LINE) && script.contains("--silent"));
         assert!(!script.lines().any(|l| l.trim_start().starts_with("exit")));
         let get = get_page(&index);
         assert!(get.contains(&format!("<code>{}</code>", esc(INSTALL_LINE))), "{get}");
@@ -4084,19 +4150,42 @@ mod tests {
     }
 
     #[test]
-    fn the_get_page_downloads_the_windows_setup_and_offers_the_zip() {
+    fn the_install_script_checks_the_setup_and_leaves_the_installing_to_it() {
+        let (_, script) = FILES.iter().find(|(n, _)| *n == "install.ps1").unwrap();
+        let script = std::str::from_utf8(script).unwrap().to_lowercase();
+        let code: Vec<&str> = script.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
+        let code = code.join("\n");
+        for gone in ["invoke-restmethod", "expand-archive", "api.github.com"] {
+            assert!(!code.contains(gone), "{gone} in {code}");
+        }
+        for part in [
+            "releases/latest/download/rustyard-",
+            "-pc-windows-msvc-setup.exe",
+            ".sha256",
+            "get-filehash",
+            "--silent",
+        ] {
+            assert!(code.contains(part), "no {part} in {code}");
+        }
+        assert!(
+            code.find("get-filehash") < code.find("--silent"),
+            "the check comes first: {code}"
+        );
+    }
+
+    const RELEASE: &str = "https://github.com/rustyardorg/rustyard/releases/download/v9.0.0/";
+    const ZIP: &str = "rustyard-v9.0.0-x86_64-pc-windows-msvc.zip";
+    const SETUP: &str = "rustyard-v9.0.0-x86_64-pc-windows-msvc-setup.exe";
+    const SETUP_SHA256: &str = "rustyard-v9.0.0-x86_64-pc-windows-msvc-setup.exe.sha256";
+
+    /// The Get page when Rustyard's newest release has these files.
+    fn get_page_with(names: &[&str]) -> String {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
-        let base = "https://github.com/rustyardorg/rustyard/releases/download/v9.0.0/";
-        let names = [
-            "rustyard-v9.0.0-x86_64-pc-windows-msvc.zip",
-            "rustyard-v9.0.0-x86_64-pc-windows-msvc-setup.exe",
-            "rustyard-v9.0.0-x86_64-pc-windows-msvc-setup.exe.sha256",
-        ];
         let assets = names
             .iter()
             .map(|n| assets::Asset {
                 name: n.to_string(),
-                url: format!("{base}{n}"),
+                url: format!("{RELEASE}{n}"),
                 size: 1,
                 digest: None,
             })
@@ -4105,10 +4194,40 @@ mod tests {
             version: "v9.0.0".into(),
             assets,
         });
-        let get = get_page(&index);
-        let button = format!(r#"data-os="windows" data-arch="x86" href="{base}{}">"#, names[1]);
+        get_page(&index)
+    }
+
+    fn windows_step(get: &str) -> &str {
+        get.lines()
+            .find(|l| l.starts_with(r#"<li data-os="windows">"#))
+            .expect("a Windows step")
+    }
+
+    #[test]
+    fn without_a_setup_the_get_page_describes_the_zip() {
+        let get = get_page_with(&[ZIP]);
+        let button = format!(r#"data-os="windows" data-arch="x86" href="{RELEASE}{ZIP}">"#);
         assert!(get.contains(&button), "{get}");
-        let zip = format!(r#"<a href="{base}{}">Windows</a>"#, names[0]);
+        // The button is the zip already.
+        assert!(!get.contains(r#"class="hint center portable""#), "{get}");
+        assert!(!get.contains("Rustyard setup"), "{get}");
+        let step = windows_step(&get);
+        let command = format!("<code>{}</code>", esc(INSTALL_LINE));
+        for part in ["unpack", command.as_str(), "More info", "Run anyway"] {
+            assert!(step.contains(part), "no {part} in {step}");
+        }
+    }
+
+    #[test]
+    fn the_get_page_downloads_the_windows_setup_and_offers_the_zip() {
+        let get = get_page_with(&[ZIP, SETUP, SETUP_SHA256]);
+        let button = format!(r#"data-os="windows" data-arch="x86" href="{RELEASE}{SETUP}">"#);
+        assert!(get.contains(&button), "{get}");
+        let step = windows_step(&get);
+        for part in ["Rustyard setup", "portable zip", "unpack"] {
+            assert!(step.contains(part), "no {part} in {step}");
+        }
+        let zip = format!(r#"<a href="{RELEASE}{ZIP}">Windows</a>"#);
         let portable = get
             .lines()
             .find(|l| l.contains("portable zip"))
@@ -4536,6 +4655,9 @@ mod tests {
         let text = llms(&index);
         assert!(text.contains(&format!("Latest version: {}", rustyard_version(&index))));
         assert!(text.contains(REPLACES));
+        assert!(text.contains("the setup from https://rustyard.store/get/"), "{text}");
+        assert!(text.contains(INSTALL_LINE), "{text}");
+        assert!(!text.contains("the zip from"), "{text}");
         for m in INSTALL {
             let line = text
                 .lines()

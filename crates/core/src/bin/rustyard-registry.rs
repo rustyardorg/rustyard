@@ -53,6 +53,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
+#[path = "rustyard-registry/audit.rs"]
+mod audit;
 #[path = "rustyard-registry/review.rs"]
 mod review;
 
@@ -75,9 +77,19 @@ fn main() -> ExitCode {
         },
         ["check", dir, ids @ ..] => check(Path::new(dir), ids),
         ["review", dir, out, files @ ..] => review_files(Path::new(dir), Path::new(out), files),
+        ["sandbox", review, runs, out] => sandbox_report(Path::new(review), Path::new(runs), Path::new(out)),
+        ["bait"] => {
+            for b in audit::BAIT {
+                println!("{b}");
+            }
+            Ok(())
+        }
+        ["verdict", review, parts, out, rest @ ..] if rest.len() <= 1 && rest.iter().all(|a| *a == "--auto") => {
+            verdict(Path::new(review), Path::new(parts), Path::new(out), !rest.is_empty())
+        }
         ["partials", base, dir, ids @ ..] => partials(Path::new(base), Path::new(dir), ids, &rfc3339(now_secs())[..10]),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.md> <manifest.toml>... | partials <base-dir> <dir> [<id>...]"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | verdict <review.json> <parts-dir> <out.md> [--auto] | partials <base-dir> <dir> [<id>...]"
                 .into(),
         ]),
     };
@@ -302,6 +314,7 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         return Ok(None);
     }
     let release = picked.release;
+    let uploaded_by_actions = release.as_ref().map(by_actions).unwrap_or_default();
     let found = files(&m, release.as_ref());
     let Files {
         assets: assets_kept,
@@ -337,6 +350,7 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             created_at: info.created_at,
             new_project: !settled,
             attested: Vec::new(),
+            uploaded_by_actions: if settled { Vec::new() } else { uploaded_by_actions },
             funding,
         },
         manifest: m,
@@ -349,12 +363,120 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
     }))
 }
 
+/// The sha256 of each file of `release` that a GitHub Actions bot uploaded.
+fn by_actions(release: &github::Release) -> Vec<String> {
+    release
+        .assets
+        .iter()
+        .filter(|a| a.uploader.as_ref().is_some_and(|u| u.kind == "Bot"))
+        .filter_map(|a| a.digest.as_deref().and_then(virustotal::sha256_of))
+        .map(|sha| sha.to_ascii_lowercase())
+        .collect()
+}
+
+/// How a new project's offered files were made, weakest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Provenance {
+    /// A person uploaded at least one of them.
+    Person,
+    /// GitHub Actions uploaded every one.
+    Actions,
+    /// GitHub attests the build of every one.
+    Attested,
+}
+
+fn provenance(app: &App) -> Option<Provenance> {
+    let shas: Vec<String> = offered_files(&app.manifest, &app.meta.assets)
+        .iter()
+        .filter_map(|f| f.digest.as_deref().and_then(virustotal::sha256_of))
+        .map(|sha| sha.to_ascii_lowercase())
+        .collect();
+    if shas.is_empty() {
+        return None;
+    }
+    let all = |list: &[String]| shas.iter().all(|s| list.contains(s));
+    Some(if all(&app.meta.attested) {
+        Provenance::Attested
+    } else if all(&app.meta.uploaded_by_actions) {
+        Provenance::Actions
+    } else {
+        Provenance::Person
+    })
+}
+
+/// A new project's new release is held, and the previous one offered, when
+/// its files were made less verifiably than the release Rustyard offered
+/// before: a hijacked account most easily ships malware by uploading it by
+/// hand, outside the project's own release workflow.
+fn hold_weaker_releases(apps: &mut [App], before: &BTreeMap<String, App>, policy: &Policy, alerts: &mut Alerts) {
+    for app in apps.iter_mut() {
+        let Some(prev) = before.get(app.id()) else { continue };
+        if !app.new_project() || app.meta.latest_version == prev.meta.latest_version {
+            continue;
+        }
+        let (Some(was), Some(now)) = (provenance(prev), provenance(app)) else {
+            continue;
+        };
+        let fresh = app.meta.latest_version.clone().unwrap_or_default();
+        if now >= was || policy.accepts_version(app.id(), &fresh) {
+            continue;
+        }
+        let old = prev.meta.latest_version.clone().unwrap_or_default();
+        alerts.add(
+            app.id(),
+            format!(
+                "Held: {fresh}'s files were {}, but {old}'s were {}. If that is expected, add \
+                 `[[accept]] app = \"{}\" version = \"{fresh}\"` to security.toml",
+                describe(now),
+                describe(was),
+                app.id()
+            ),
+        );
+        alerts.add(
+            app.id(),
+            format!("Rustyard keeps offering {old} until this is resolved."),
+        );
+        *app = with_repo_facts(prev, app);
+    }
+}
+
+fn describe(p: Provenance) -> &'static str {
+    match p {
+        Provenance::Person => "uploaded by a person",
+        Provenance::Actions => "uploaded by GitHub Actions",
+        Provenance::Attested => "attested by GitHub",
+    }
+}
+
 /// The files of `release` that the index keeps, the systems they install on,
 /// and one line per target for the log.
 struct Files {
     assets: Vec<assets::Asset>,
     platforms: Vec<Os>,
     lines: Vec<String>,
+}
+
+/// The `.deb` or `.rpm` a Linux client with dpkg or rpm installs when the
+/// release has no portable build for `target`.
+fn distro_package(assets: &[assets::Asset], target: Platform, filter: Filter) -> Option<String> {
+    [(true, false, "Debian, Ubuntu"), (false, true, "Fedora, openSUSE")]
+        .into_iter()
+        .filter_map(|(allow_deb, allow_rpm, distros)| {
+            let filter = Filter {
+                allow_deb,
+                allow_rpm,
+                ..filter
+            };
+            match assets::resolve(assets, target, filter) {
+                Resolution::Selected { asset, emulated, .. } => Some(format!(
+                    "{} ({distros}){}",
+                    asset.name,
+                    if emulated { " (emulated)" } else { "" }
+                )),
+                _ => None,
+            }
+        })
+        .reduce(|a, b| format!("{a}, {b}"))
 }
 
 fn files(m: &Manifest, release: Option<&github::Release>) -> Result<Files, String> {
@@ -431,7 +553,13 @@ fn files(m: &Manifest, release: Option<&github::Release>) -> Result<Files, Strin
                                 os.key()
                             ));
                         }
-                        Resolution::NoMatch(_) => format!("{target}: no release asset"),
+                        Resolution::NoMatch(_) => match distro_package(&assets_kept, *target, filter) {
+                            Some(line) => {
+                                ok = true;
+                                format!("{target}: {line}")
+                            }
+                            None => format!("{target}: no release asset"),
+                        },
                     }
                 }
             };
@@ -666,7 +794,8 @@ fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(), Vec<String
         Err(_) => Policy::default(),
     };
     let mut vt = review::VirusTotal::from_env();
-    let sections: Vec<review::Section> = files
+    let now = now_secs();
+    let apps: Vec<audit::AppReview> = files
         .iter()
         .filter_map(|f| {
             review::review_one(
@@ -674,17 +803,139 @@ fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(), Vec<String
                 Path::new(f),
                 &policy,
                 vt.as_mut().map(|v| v as &mut dyn review::Scanner),
+                &mut review::GitHub,
+                now,
             )
         })
         .collect();
-    let text = review::comment(&sections).unwrap_or_default();
-    std::fs::write(out, &text).map_err(|e| vec![format!("{}: {e}", out.display())])?;
-    print!("{text}");
-    if sections.iter().all(|s| s.ok) {
-        Ok(())
-    } else {
-        Err(vec!["a submitted app is not ready to merge".into()])
+    for a in &apps {
+        for c in &a.checks {
+            println!("{}: {}: {:?}: {}", a.id, c.name, c.outcome, c.detail);
+        }
     }
+    write_json(out, &apps)
+}
+
+/// The sandbox's check for each reviewed app, from the runs the workflow
+/// made: `<runs>/<app>/<n>/program` names what ran, and `trace/trace.<pid>`
+/// is what `strace -ff` saw.
+fn sandbox_report(review: &Path, runs: &Path, out: &Path) -> Result<(), Vec<String>> {
+    let apps: Vec<audit::AppReview> = read_json(review)?;
+    let mut parts = Vec::new();
+    for app in &apps {
+        let Some(target) = &app.target else { continue };
+        let check = |o, d: String| audit::Check::new(audit::SANDBOX, o, d);
+        let c = if target.linux.is_none() {
+            if target.downloads {
+                check(audit::Outcome::Human, "No Linux x86-64 build to run.".into())
+            } else {
+                check(
+                    audit::Outcome::Pass,
+                    "Nothing to run: it installs through package managers.".into(),
+                )
+            }
+        } else {
+            sandbox_check(&runs.join(&app.id))
+        };
+        println!("{}: {:?}: {}", app.id, c.outcome, c.detail);
+        parts.push(audit::Part {
+            app: app.id.clone(),
+            check: c,
+        });
+    }
+    write_json(out, &parts)
+}
+
+fn sandbox_check(dir: &Path) -> audit::Check {
+    use audit::Outcome;
+    const HOME: &str = "/home/sandbox";
+    let check = |o, d: String| audit::Check::new(audit::SANDBOX, o, d);
+    let mut started = Vec::new();
+    let mut findings: Vec<String> = Vec::new();
+    let runs = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>());
+    for run in runs.unwrap_or_default() {
+        let Ok(program) = std::fs::read_to_string(run.join("program")) else {
+            continue;
+        };
+        let program = program.trim().to_string();
+        let mut traces = BTreeMap::new();
+        for f in std::fs::read_dir(run.join("trace")).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().to_string();
+            if let Some(pid) = name.strip_prefix("trace.").and_then(|p| p.parse::<u32>().ok()) {
+                traces.insert(pid, std::fs::read_to_string(f.path()).unwrap_or_default());
+            }
+        }
+        let trace = audit::program_trace(&traces, &program);
+        if audit::sandbox_started(&trace, &program) {
+            started.push(program.clone());
+        }
+        for f in audit::sandbox_findings(&trace, &program, HOME) {
+            if !findings.contains(&f) {
+                findings.push(f);
+            }
+        }
+    }
+    let name = |p: &str| audit::plain(p.rsplit('/').next().unwrap_or(p));
+    if !findings.is_empty() {
+        let shown: Vec<String> = findings.iter().take(8).map(|f| audit::plain(f)).collect();
+        return check(
+            Outcome::Human,
+            format!(
+                "With no network, run with `--help`, `--version` or no arguments, it did more than print: {}.",
+                shown.join("; ")
+            ),
+        );
+    }
+    if started.is_empty() {
+        return check(Outcome::Human, "None of its programs started in the sandbox.".into());
+    }
+    started.sort();
+    started.dedup();
+    let names: Vec<String> = started.iter().map(|p| format!("'{}'", name(p))).collect();
+    check(
+        Outcome::Pass,
+        format!(
+            "Ran {} with `--help`, `--version` and no arguments, with no network and fake credentials in its home: it did nothing a maintainer needs to see.",
+            names.join(", ")
+        ),
+    )
+}
+
+/// Combine the review with the other jobs' parts (every `*.json` in
+/// `parts`) into the comment. Prints `outcome=` and `until=` lines for
+/// `$GITHUB_OUTPUT`.
+fn verdict(review: &Path, parts: &Path, out: &Path, auto: bool) -> Result<(), Vec<String>> {
+    let apps: Vec<audit::AppReview> = read_json(review)?;
+    let mut all = Vec::new();
+    for f in std::fs::read_dir(parts).into_iter().flatten().flatten() {
+        if f.path().extension().is_some_and(|e| e == "json") {
+            all.extend(read_json::<Vec<audit::Part>>(&f.path())?);
+        }
+    }
+    let Some(v) = audit::verdict(apps, all, auto) else {
+        println!("outcome=none");
+        return Ok(());
+    };
+    std::fs::write(out, &v.comment).map_err(|e| vec![format!("{}: {e}", out.display())])?;
+    let outcome = match v.outcome {
+        audit::Outcome::Pass => "pass",
+        audit::Outcome::Wait => "wait",
+        audit::Outcome::Human => "human",
+        audit::Outcome::Fail => "fail",
+    };
+    println!("outcome={outcome}");
+    println!("until={}", v.until.unwrap_or_default());
+    Ok(())
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<String>> {
+    let text = std::fs::read_to_string(path).map_err(|e| vec![format!("{}: {e}", path.display())])?;
+    serde_json::from_str(&text).map_err(|e| vec![format!("{}: {e}", path.display())])
+}
+
+fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), Vec<String>> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| vec![e.to_string()])?;
+    std::fs::write(path, text).map_err(|e| vec![format!("{}: {e}", path.display())])
 }
 
 /// Leave out applications that are blocked as a whole.
@@ -962,6 +1213,7 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
     check_attestations(&mut apps, &before, &mut |owner, repo, sha| {
         github::attested(owner, repo, sha).map_err(|e| e.to_string())
     });
+    hold_weaker_releases(&mut apps, &before, &policy, &mut alerts);
     let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
         .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
         .map(|r| self_update::Release {
@@ -1044,6 +1296,21 @@ fn offered_files(m: &Manifest, assets: &[assets::Asset]) -> Vec<assets::Asset> {
         }
     }
     offered
+}
+
+/// The release file Linux x86-64 installs: a plain build before a .deb or .rpm.
+fn linux_file(m: &Manifest, assets: &[assets::Asset]) -> Option<assets::Asset> {
+    let target = Platform::TARGETS
+        .into_iter()
+        .find(|p| p.os == Os::Linux && p.arch == rustyard_core::platform::Arch::X86_64)?;
+    [(false, false), (true, false), (false, true)]
+        .into_iter()
+        .find_map(
+            |(deb, rpm)| match assets::resolve(assets, target, release_filter(m, Os::Linux, deb, rpm)?) {
+                Resolution::Selected { asset, .. } => Some(asset.clone()),
+                _ => None,
+            },
+        )
 }
 
 /// Record which offered files of each new project GitHub has a build
@@ -1359,6 +1626,45 @@ mod tests {
         assert_eq!(errors, ["no manifest with id `gone` (expected apps/gone.toml)"]);
     }
 
+    #[test]
+    fn linux_counts_when_its_only_builds_are_deb_and_rpm() {
+        let names = [
+            "pay-respects-0.9.0-x86_64-pc-windows-msvc.zip",
+            "pay-respects-0.9.0-x86_64-apple-darwin.tar.zst",
+            "pay-respects-0.9.0-x86_64-unknown-linux-musl.tar.zst",
+            "pay-respects_0.9.0-1_amd64.deb",
+            "pay-respects_0.9.0-1_arm64.deb",
+            "pay-respects-0.9.0-1.x86_64.rpm",
+            "pay-respects-0.9.0-1.aarch64.rpm",
+        ];
+        let release = github::Release {
+            tag_name: "v0.9.0".into(),
+            published_at: Some(OLD.into()),
+            draft: false,
+            prerelease: false,
+            assets: names
+                .iter()
+                .map(|n| github::ReleaseAsset {
+                    name: (*n).into(),
+                    browser_download_url: format!("https://example.com/{n}"),
+                    size: 1,
+                    digest: None,
+                })
+                .collect(),
+        };
+        let m = Manifest::parse(
+            "name = \"pay-respects\"\nrepository = \"https://github.com/iffse/pay-respects\"\ncategory = \"terminal\"\n",
+            "pay-respects",
+        )
+        .unwrap();
+        let found = files(&m, Some(&release)).unwrap();
+        assert_eq!(found.platforms, [Os::Windows, Os::Linux]);
+        assert!(found.lines.contains(
+            &"Linux x86-64: pay-respects_0.9.0-1_amd64.deb (Debian, Ubuntu), pay-respects-0.9.0-1.x86_64.rpm (Fedora, openSUSE)"
+                .to_string()
+        ));
+    }
+
     fn release(tag: &str, published: &str) -> github::Release {
         github::Release {
             tag_name: tag.into(),
@@ -1370,6 +1676,7 @@ mod tests {
                 browser_download_url: format!("https://example.com/{tag}.tar.gz"),
                 size: 1,
                 digest: None,
+                uploader: None,
             }],
         }
     }
@@ -1659,6 +1966,31 @@ mod tests {
         let mut again = [new_project(&[TAR])];
         assert_eq!(attest(&mut again, &before, false), 0);
         assert_eq!(again[0].meta.attested, [SHA]);
+    }
+
+    #[test]
+    fn a_release_uploaded_by_hand_after_one_from_actions_is_held() {
+        let mut prev = new_project(&[TAR]);
+        prev.meta.uploaded_by_actions = vec![SHA.into()];
+        let before = BTreeMap::from([("tool".to_string(), prev)]);
+        let mut fresh = new_project(&[TAR]);
+        fresh.meta.latest_version = Some("v2".into());
+        let mut alerts = Alerts::default();
+
+        let mut apps = [fresh.clone()];
+        hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut alerts);
+        assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v1"));
+        assert!(alerts.0["tool"][0].starts_with("Held: v2's files were uploaded by a person"));
+
+        let accepted = Policy::parse("[[accept]]\napp = \"tool\"\nversion = \"v2\"\n").unwrap();
+        let mut apps = [fresh.clone()];
+        hold_weaker_releases(&mut apps, &before, &accepted, &mut Alerts::default());
+        assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v2"));
+
+        fresh.meta.uploaded_by_actions = vec![SHA.into()];
+        let mut apps = [fresh];
+        hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut Alerts::default());
+        assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v2"));
     }
 
     #[test]
