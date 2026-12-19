@@ -100,7 +100,7 @@ jobs:
               labels.delete("enhancement");
             }
 
-            const sizeLabels = [[10000, "10k+ stars"], [1000, "1k-10k stars"], [0, "0-1k stars"]];
+            const sizeLabels = [[10000, "10k+ stars"], [1000, "1k-10k stars"], [100, "100-1k stars"], [0, "0-100 stars"]];
             const sizes = new Set();
             for (const file of files) {
               if (file.status !== "added" || !/^registry\/apps\/[^/]+\.toml$/.test(file.filename)) continue;
@@ -169,7 +169,7 @@ jobs:
             const repo = labels.has("new app") &&
               (issue.body || "").match(/https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=[/)\]\s"#?]|$)/);
             if (repo) {
-              const sizeLabels = [[10000, "10k+ stars"], [1000, "1k-10k stars"], [0, "0-1k stars"]];
+              const sizeLabels = [[10000, "10k+ stars"], [1000, "1k-10k stars"], [100, "100-1k stars"], [0, "0-100 stars"]];
               try {
                 const { data: info } = await github.rest.repos.get({ owner: repo[1], repo: repo[2] });
                 labels.add(sizeLabels.find(([min]) => info.stargazers_count >= min)[1]);
