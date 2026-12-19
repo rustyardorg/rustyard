@@ -950,6 +950,7 @@ args = ["mcp"]</code></pre>
 <h2>On the web: {api}/mcp</h2>
 <p>A read-only MCP server for agents that cannot run programs, such as claude.ai and ChatGPT. It searches the registry and returns details and alternatives. It installs nothing.</p>
 <pre><code>claude mcp add --transport http rustyard-web {api}/mcp</code></pre>
+<p>It is in the official MCP Registry as <code>io.github.rustyardorg/rustyard</code>. On <a href="https://glama.ai/mcp/connectors/io.github.rustyardorg/rustyard" rel="noopener">Glama</a> you can see its tools and try it before you add it.</p>
 <h2 id="api">Search API</h2>
 <pre><code>GET {api}/v1/search?q=postman
 GET {api}/v1/alternatives/vscode
