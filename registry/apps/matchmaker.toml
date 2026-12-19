@@ -1,0 +1,10 @@
+name = "matchmaker"
+repository = "https://github.com/Squirreljetpack/matchmaker"
+category = "terminal"
+binaries = ["mm"]
+alternatives_to = [
+  { name = "fzf", relation = "partial", notes = "Interactive fuzzy finder with previews, presets and multi-column input; options use matchmaker's own TOML-style command-line syntax instead of fzf flags, so existing fzf invocations need rewriting.", compared_on = "macos", checked = "2026-12-19" },
+]
+
+[packages]
+cargo = "matchmaker-cli"
