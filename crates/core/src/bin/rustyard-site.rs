@@ -2271,7 +2271,7 @@ fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
         os = os_keys(app),
         cat = esc(app.manifest.category.as_deref().unwrap_or_default()),
         tile = tile(app),
-        notes = card_notes(app),
+        notes = footer_labels(app),
         old = esc(&old.join(", ")),
         name = esc(&app.manifest.name),
         about = esc(app.description()),
@@ -2284,7 +2284,7 @@ const SIMILAR_LEAD: &str = r#"<span class="lead" title="Covers much of the same,
 
 /// Unofficial and New project as quiet words in a card's footer, each
 /// explained on hover.
-fn card_notes(app: &App) -> String {
+fn footer_labels(app: &App) -> String {
     [
         app.unofficial_note().map(|n| ("Unofficial", n)),
         app.new_project_note().map(|n| ("New", n)),
