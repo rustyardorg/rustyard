@@ -46,6 +46,9 @@ struct Catalog {
     cat_chips: Vec<HtmlElement>,
     os_chips: Vec<HtmlElement>,
     sort: Option<HtmlSelectElement>,
+    /// The sort's first choice: the search's own ranking while something is
+    /// typed, the page's order otherwise.
+    sort_default: Option<HtmlElement>,
     more: Option<HtmlElement>,
     input: Option<HtmlInputElement>,
     /// The search in the catalog's own bar. It always shows what `input` shows.
@@ -107,6 +110,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         cat_chips: elements(document.query_selector_all(".filters [data-category]")),
         os_chips: elements(document.query_selector_all(".filters [data-os]")),
         sort: by_id("sort").and_then(|el| el.dyn_into().ok()),
+        sort_default: html("sort-default"),
         more: html("more"),
         suggest: html("suggest"),
         grid,
@@ -290,6 +294,9 @@ impl Catalog {
         self.grid.replace_children_with_node(&page);
         let n = shown.len();
         self.count.set_text_content(Some(&total(n, &query, limit)));
+        if let Some(option) = &self.sort_default {
+            option.set_text_content(Some(if query.is_empty() { "Suggested" } else { "Best match" }));
+        }
         if let Some(more) = &self.more {
             more.set_hidden(n <= limit);
             let next = (PAGE as i64).min(n as i64 - limit as i64);
