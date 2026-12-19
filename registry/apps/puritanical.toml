@@ -1,0 +1,6 @@
+name = "Puritanical"
+repository = "https://github.com/yungSNAT/Puritanical"
+icon = "https://raw.githubusercontent.com/yungSNAT/Puritanical/HEAD/assets/logo.png"
+category = "development"
+binaries = ["puritanical-tools"]
+keywords = ["ai-agents", "coding-agent", "hooks", "mcp", "efficiency", "yagni", "code-review"]
