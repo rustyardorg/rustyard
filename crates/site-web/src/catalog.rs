@@ -19,12 +19,15 @@ use crate::dom::{data, elements, first, on};
 use crate::search::{Search, parse_os};
 
 const PAGE: usize = 24;
-const PARTIAL: &str = "Partial alternative: overlaps, but works differently.";
+const DROP_IN: (&str, &str) = ("Drop-in for ", "Same job, same way of working.");
+const SIMILAR: (&str, &str) = ("Like ", "Covers much of the same, but works its own way.");
 
 struct Card {
     el: HtmlElement,
     /// What the card says it replaces, which follows what the search matched.
     old: HtmlElement,
+    /// "Drop-in for " or "Like " before `old`.
+    lead: Option<HtmlElement>,
     names: String,
     partial: bool,
 }
@@ -86,6 +89,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
             let old: HtmlElement = first(el.query_selector(".what s"))?;
             let card = Card {
                 el: el.clone(),
+                lead: first(el.query_selector(".what .lead")),
                 names: old.text_content().unwrap_or_default(),
                 partial: old.class_list().contains("partial"),
                 old,
@@ -266,7 +270,11 @@ impl Catalog {
             };
             card.old.set_text_content(Some(names));
             let _ = card.old.class_list().toggle_with_force("partial", partial);
-            card.old.set_title(if partial { PARTIAL } else { "" });
+            if let Some(lead) = &card.lead {
+                let (words, meaning) = if partial { SIMILAR } else { DROP_IN };
+                lead.set_text_content(Some(words));
+                lead.set_title(meaning);
+            }
             shown.push(card.el.clone());
         }
         let query = js_trim(&query);

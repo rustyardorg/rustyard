@@ -1244,7 +1244,7 @@ fn why_page(index: &Index) -> String {
 <p>Each of these projects also ships in its own way: an archive on GitHub, a Homebrew formula, a WinGet package, <code>cargo install</code>. Use several of them and you install each one a different way, then update each one the way you installed it.</p>
 <p>Rustyard answers the question, then installs what you pick, the same way on Windows, macOS and Linux.</p>
 <h2>{px_search}Search by what you already use</h2>
-<p>Type the name of a program you use. Rustyard lists the Rust apps that can replace it and says how well. A direct replacement does the same job in a similar way. A partial one overlaps, and the listing says what is missing. Zed is a partial alternative to VS Code, for example, because many VS Code extensions have no Zed version yet, and its listing says so before you download anything.</p>
+<p>Type the name of a program you use. Rustyard lists the Rust apps that can replace it and says how well. A drop-in does the same job in the same way, so what you know carries over. A similar one covers much of the same but works its own way, and the listing says what is missing. Zed is like VS Code rather than a drop-in for it, for example, because many VS Code extensions have no Zed version yet, and its listing says so before you download anything.</p>
 <p>The catalog has {n} apps and knows a replacement for {m} programs. <a href="/alternatives/">See them by program</a>.</p>
 <h2>{px_verified}Where a download comes from</h2>
 <p>Before you approve an install, Rustyard tells you how the file will be checked: against a checksum the project published, a SHA-256 pinned in the registry, or the digest GitHub recorded at upload. If the file does not match, it is deleted and nothing is installed. If no checksum exists, you are told before you approve.</p>
@@ -2095,18 +2095,20 @@ fn card_version(tag: &str) -> String {
     }
 }
 
-/// A card that names `old` as what the app is for and, on the same line, how
-/// closely it replaces them: away from the share of Rust, which it says
-/// nothing about. crates/site-web swaps the names in `<s>` for the one a search
-/// matched and marks it partial or not, and the stylesheet shows the Direct
-/// or Partial badge to match.
+/// A card that says what the app is to `old` in the app's words: "Drop-in
+/// for grep." or "Like VS Code.". crates/site-web swaps the names in `<s>` for
+/// the one a search matched, and the lead with them.
 fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
-    let flag = flags(app);
-    let struck = if direct { "<s>" } else { r#"<s class="partial">"# };
+    let (struck, lead) = if direct {
+        ("<s>", DROP_IN_LEAD)
+    } else {
+        (r#"<s class="partial">"#, SIMILAR_LEAD)
+    };
     let updated = updated_at(app);
-    let rust = match app.meta.rust_percent {
-        0 => String::new(),
-        p => format!("<span>{p}% Rust</span>"),
+    let rust = match (app.meta.rust_percent, app.partial_rust_note()) {
+        (0, _) => String::new(),
+        (p, Some(note)) => format!(r#"<span title="{}">{p}% Rust</span>"#, esc(&note)),
+        (p, None) => format!("<span>{p}% Rust</span>"),
     };
     let ver = app
         .meta
@@ -2115,7 +2117,7 @@ fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
         .map(|v| format!(r#"<span class="ver">{}</span>"#, esc(&card_version(v))))
         .unwrap_or_default();
     format!(
-        r#"<a class="card {dissolve}" href="/apps/{id}/" data-id="{id}" data-stars="{n}" data-updated="{updated}" data-name="{sort}" data-os="{os}" data-category="{cat}"><span class="card-top">{tile}</span><span class="what"><strong>{name}{flag}</strong><span class="for">for {struck}{old}</s>. {fit}</span><span class="about">{about}</span></span><span class="meta">{stars}{rust}{ver}</span></a>
+        r#"<a class="card {dissolve}" href="/apps/{id}/" data-id="{id}" data-stars="{n}" data-updated="{updated}" data-name="{sort}" data-os="{os}" data-category="{cat}"><span class="card-top">{tile}</span><span class="what"><strong>{name}</strong><span class="for">{lead}{struck}{old}</s>.</span><span class="about">{about}</span></span><span class="meta">{stars}{rust}{notes}{ver}</span></a>
 "#,
         dissolve = rust_shade(app.meta.rust_percent),
         id = esc(app.id()),
@@ -2125,7 +2127,7 @@ fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
         os = os_keys(app),
         cat = esc(app.manifest.category.as_deref().unwrap_or_default()),
         tile = tile(app),
-        fit = fit_badges(),
+        notes = card_notes(app),
         old = esc(&old.join(", ")),
         name = esc(&app.manifest.name),
         about = esc(app.description()),
@@ -2133,9 +2135,20 @@ fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
     )
 }
 
-/// Both badges; the stylesheet shows the one that matches the card's `<s>`.
-fn fit_badges() -> &'static str {
-    r#"<span class="fit direct" title="Same job, same way of working."><span class="mark" aria-hidden="true"></span>Direct</span><span class="fit partial" title="Overlaps, but works differently."><span class="mark" aria-hidden="true"></span>Partial</span>"#
+const DROP_IN_LEAD: &str = r#"<span class="lead" title="Same job, same way of working.">Drop-in for </span>"#;
+const SIMILAR_LEAD: &str = r#"<span class="lead" title="Covers much of the same, but works its own way.">Like </span>"#;
+
+/// Unofficial and New project as quiet words in a card's footer, each
+/// explained on hover.
+fn card_notes(app: &App) -> String {
+    [
+        app.unofficial_note().map(|n| ("Unofficial", n)),
+        app.new_project_note().map(|n| ("New", n)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|(word, note)| format!(r#"<span class="note" title="{}">{word}</span>"#, esc(&note)))
+    .collect()
 }
 
 /// What the front page's search reads (crates/site-web): registry/index.json
@@ -2725,17 +2738,17 @@ fn home(index: &Index) -> String {
     )
 }
 
-/// How closely an alternative matches, as in the app: a filled dot for
-/// direct, a ring for partial, the name, and what it means.
-fn relation_badge(r: Relation) -> String {
-    let (class, meaning) = match r {
-        Relation::Direct => ("direct", "same job, same way of working."),
-        Relation::Partial => ("partial", "overlaps, but works differently."),
-    };
-    format!(
-        r#"<span class="rel {class}"><span class="mark" aria-hidden="true"></span><strong>{}</strong>: {meaning}</span>"#,
-        esc(r.label())
-    )
+/// How closely an alternative matches, in the app's words: a drop-in, or
+/// something similar that works its own way.
+fn relation_badge(r: Relation) -> &'static str {
+    match r {
+        Relation::Direct => {
+            r#"<span class="rel direct"><span class="mark" aria-hidden="true"></span><strong>Drop-in</strong>: same job, same way of working.</span>"#
+        }
+        Relation::Partial => {
+            r#"<span class="rel partial"><span class="mark" aria-hidden="true"></span><strong>Similar</strong>: covers much of the same, but works its own way.</span>"#
+        }
+    }
 }
 
 /// The file to hand someone on `platform`: something that opens with a
@@ -4108,8 +4121,8 @@ mod tests {
 
     #[test]
     fn a_cards_art_follows_its_rust_and_its_label_what_it_replaces() {
-        const DIRECT: &str = "for <s>Some Program</s>.";
-        const PARTIAL: &str = r#"for <s class="partial">Some Program</s>."#;
+        const DIRECT: &str = "</span><s>Some Program</s>.";
+        const PARTIAL: &str = r#"</span><s class="partial">Some Program</s>."#;
         for (percent, relation, art, label) in [
             (94, Relation::Direct, "rust-4", DIRECT),
             (99, Relation::Partial, "rust-5", PARTIAL),
@@ -4125,7 +4138,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fit_badge_stands_beside_the_program_it_is_about() {
+    fn a_card_says_drop_in_or_like_before_the_program_it_is_about() {
         let html = card_with(99, Relation::Partial);
         let part = |from: &str, to: &str| {
             let rest = html.split(from).nth(1).unwrap_or_else(|| panic!("{from}: {html}"));
@@ -4134,12 +4147,11 @@ mod tests {
         let top = part(r#"<span class="card-top">"#, r#"<span class="what">"#);
         let line = part(r#"<span class="for">"#, r#"<span class="about">"#);
         let meta = part(r#"<span class="meta">"#, "</a>");
-        assert!(
-            line.contains(r#"</s>. <span class="fit direct""#) && line.contains(r#"<span class="fit partial""#),
-            "{line}"
-        );
-        assert!(!top.contains("fit "), "{top}");
-        assert!(!meta.contains("fit "), "{meta}");
+        assert!(line.starts_with(SIMILAR_LEAD), "{line}");
+        assert!(card_with(99, Relation::Direct).contains(&format!("{DROP_IN_LEAD}<s>")));
+        assert!(!top.contains("lead "), "{top}");
+        assert!(!meta.contains("lead "), "{meta}");
+        assert!(!html.contains("Direct<") && !html.contains("Partial<"), "{html}");
     }
 
     #[test]
@@ -4151,10 +4163,10 @@ mod tests {
             let end = html.split(r#"data-id="wezterm""#).nth(1).expect("WezTerm is listed");
             end.split("</a>").next().unwrap().to_string()
         };
-        assert!(card_on("alternatives/terminal/").contains("for <s>"));
-        assert!(card_on("alternatives/tmux/").contains(r#"for <s class="partial">"#));
+        assert!(card_on("alternatives/terminal/").contains("</span><s>"));
+        assert!(card_on("alternatives/tmux/").contains(r#"</span><s class="partial">"#));
         assert!(
-            card(&index, index.app("wezterm").unwrap()).contains(r#"for <s class="partial">"#),
+            card(&index, index.app("wezterm").unwrap()).contains(r#"</span><s class="partial">"#),
             "partial overall, because it is for one of them"
         );
     }
@@ -4647,7 +4659,12 @@ mod tests {
         let teamviewer = page("alternatives/teamviewer/");
         let (main, apart) = teamviewer.split_once("<h2>Partly written in Rust</h2>").unwrap();
         assert!(!main.contains("href=\"/apps/rustdesk/\""));
-        assert!(apart.contains("href=\"/apps/rustdesk/\"") && apart.contains("Partly Rust · 44%</span>"));
+        assert!(
+            apart.contains("href=\"/apps/rustdesk/\"")
+                && apart.contains(r#"<span title="Partly written in Rust: Rust is 44% of the code"#)
+                && apart.contains(">44% Rust</span>"),
+            "{apart}"
+        );
         assert!(page("alternatives/").contains("RustDesk (partly Rust)"));
     }
 
