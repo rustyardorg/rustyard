@@ -1,0 +1,9 @@
+name = "decentdb"
+repository = "https://github.com/sphildreth/decentdb"
+category = "server"
+alternatives_to = [{ name = "sqlite", relation = "partial", notes = "Embedded relational database with more features, but with postgreSQL-like sql ."},
+    {name = "postgresql", relation = "partial", notes = "Embedded relational database with a postgreSQL-like sql. Useful for testing and for desktop apps."}]
+binaries = ["dencentdb"]
+
+[packages]
+cargo="decentdb"
