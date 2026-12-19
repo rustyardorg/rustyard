@@ -1,0 +1,20 @@
+name = "Prism Launcher (Rust)"
+repository = "https://github.com/Visagan2007/PrismLauncher-Rust"
+description = "Independent Rust reimplementation of Prism Launcher for managing Minecraft: Java Edition instances, mods and modpacks."
+alternatives_to = ["prism-launcher"]
+category = "gaming"
+gui = true
+binaries = ["PrismLauncher-Rust"]
+keywords = ["minecraft launcher", "modrinth", "curseforge", "multimc"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "PrismLauncher-Rust-windows-*64.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "PrismLauncher-Rust-macos-*-bundle.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "PrismLauncher-Rust-linux-*.AppImage"

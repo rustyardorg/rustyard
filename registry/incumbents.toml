@@ -2042,3 +2042,11 @@ commands = ["pkill"]
 id = "gobgp"
 name = "GoBGP"
 commands = ["gobgpd", "gobgp"]
+
+
+[[incumbent]]
+id = "prism-launcher"
+name = "Prism Launcher"
+aliases = ["PrismLauncher"]
+commands = ["prismlauncher"]
+apps = ["Prism Launcher", "PrismLauncher"]
