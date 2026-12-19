@@ -2042,3 +2042,9 @@ commands = ["pkill"]
 id = "gobgp"
 name = "GoBGP"
 commands = ["gobgpd", "gobgp"]
+
+[[incumbent]]
+id = "deepl"
+name = "DeepL"
+aliases = ["DeepL Translate", "DeepL for Windows"]
+apps = ["DeepL"]
