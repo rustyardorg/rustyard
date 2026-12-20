@@ -163,6 +163,17 @@ struct Searched {
     index: std::sync::Weak<Index>,
     hits: Vec<(usize, Replaces)>,
     unknown: needs::Unknown,
+    /// Whether the words alone find any app, asked only when the features
+    /// leave none.
+    words_find: bool,
+}
+
+/// The features offered as filters for a category, or for all apps, kept
+/// between frames.
+struct Offered {
+    category: Option<String>,
+    index: std::sync::Weak<Index>,
+    ids: Vec<String>,
 }
 
 /// The program a search hit replaces, and how closely.
@@ -284,6 +295,7 @@ struct Rustyard {
     detail: Option<String>,
     query: String,
     searched: std::cell::RefCell<Option<Searched>>,
+    offered: std::cell::RefCell<Option<Offered>>,
     installed_query: String,
     /// The category Discover shows, or all.
     category: Option<String>,
@@ -942,6 +954,7 @@ impl Rustyard {
             detail: None,
             query: String::new(),
             searched: std::cell::RefCell::new(None),
+            offered: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
             system_dark: None,

@@ -4,8 +4,9 @@
 
 use super::*;
 use iced::widget::{Row, column};
-use rustyard_core::api;
+use rustyard_core::api::{self, Coverage};
 use rustyard_core::features::{Feature, state_of};
+use rustyard_core::wording;
 
 /// Chips shown before "More".
 const CHIPS: usize = 8;
@@ -18,19 +19,30 @@ pub(super) struct Unknown {
     pub listed: usize,
 }
 
-fn and_list(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+/// `note`, at most `room` characters long when it can be: the `names` in it
+/// are cut, never the words around them that say how much is known.
+fn cut_names(note: &str, names: &str, room: usize) -> String {
+    if note.chars().count() <= room {
+        return note.to_string();
+    }
+    match note.split_once(names) {
+        Some((before, after)) => {
+            let keep = room
+                .saturating_sub(before.chars().count() + after.chars().count())
+                .max(4);
+            format!("{before}{}{after}", apps::clip(names, keep))
+        }
+        None => note.to_string(),
     }
 }
 
-fn or_list(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+/// The label of the button under the unknown line, and whether it lists
+/// the apps no claim speaks of or hides them.
+fn unknown_button(unknown: Unknown) -> (&'static str, bool) {
+    match unknown.left_out {
+        0 if unknown.listed == 1 => ("Hide it", false),
+        0 => ("Hide them", false),
+        n => (wording::show_unknown(n), true),
     }
 }
 
@@ -44,16 +56,43 @@ impl Rustyard {
         }
     }
 
-    /// The features offered as filters for the list on screen: those at
-    /// least one app is known to have that apply to its category, the ones
-    /// most apps are known to have first.
+    /// The ids of the features some app in `category`, or any app, is known
+    /// to have, the ones most of them have first.
+    fn offered(&self, category: Option<&str>) -> Vec<String> {
+        let mut offered = self.offered.borrow_mut();
+        let fresh = offered.as_ref().is_some_and(|o| {
+            o.category.as_deref() == category && std::ptr::eq(o.index.as_ptr(), Arc::as_ptr(&self.index))
+        });
+        if !fresh {
+            *offered = Some(Offered {
+                category: category.map(str::to_string),
+                index: Arc::downgrade(&self.index),
+                ids: api::offered_features(&self.index, category)
+                    .into_iter()
+                    .map(|f| f.id)
+                    .collect(),
+            });
+        }
+        offered.as_ref().map(|o| o.ids.clone()).unwrap_or_default()
+    }
+
+    /// The features offered as filters for the list on screen: on a
+    /// category's page those some app in it is known to have, in search
+    /// results those any app is known to have, the ones most apps have
+    /// first. Features pressed are always among them.
     pub(super) fn feature_chips(&self) -> Vec<&Feature> {
-        let mut records: Vec<_> = api::features_for(&self.index, self.list_category())
-            .into_iter()
-            .filter(|f| f.apps > 0)
-            .collect();
-        records.sort_by_key(|f| std::cmp::Reverse(f.apps));
-        records.iter().filter_map(|f| self.index.feature(&f.id)).collect()
+        let offered = self.offered(self.list_category());
+        let pressed = self.need.iter().filter(|id| !offered.contains(id));
+        pressed
+            .chain(offered.iter())
+            .filter_map(|id| self.index.feature(id))
+            .collect()
+    }
+
+    /// Whether the chip for `id` can be pressed: it is pressed already, or
+    /// fewer than [`search::MOST_FEATURES`] are.
+    pub(super) fn can_press(&self, id: &str) -> bool {
+        self.need.iter().any(|n| n == id) || self.need.len() < search::MOST_FEATURES
     }
 
     /// Requires `id` in the list on screen, or stops requiring it.
@@ -62,7 +101,7 @@ impl Rustyard {
             Some(at) => {
                 self.need.remove(at);
             }
-            None if self.need.len() < search::MOST_FEATURES => self.need.push(id),
+            None if self.can_press(&id) => self.need.push(id),
             None => {}
         }
         if self.need.is_empty() {
@@ -76,15 +115,11 @@ impl Rustyard {
         self.include_unknown = false;
     }
 
-    /// Keeps the features asked for that still apply to `category` and are
-    /// still in the index.
+    /// Keeps the features asked for that some app in `category`, or any
+    /// app, is still known to have.
     pub(super) fn keep_needs_for(&mut self, category: Option<&str>) {
-        let index = self.index.clone();
-        self.need.retain(|id| {
-            index
-                .feature(id)
-                .is_some_and(|f| category.is_none() || f.applies_to_category(category))
-        });
+        let offered = self.offered(category);
+        self.need.retain(|id| offered.contains(id));
         if self.need.is_empty() {
             self.include_unknown = false;
         }
@@ -119,74 +154,69 @@ impl Rustyard {
         }
     }
 
-    fn needed_names(&self) -> Vec<&str> {
-        self.need
-            .iter()
-            .filter_map(|id| self.index.feature(id))
-            .map(|f| f.name.as_str())
-            .collect()
-    }
-
-    /// What is known of the features pressed for `app`, in a few words:
-    /// "Split panes partly", "Split panes unknown". `None` when it is known
-    /// to have them all, or none is pressed.
-    pub(super) fn coverage_note(&self, app: &App) -> Option<String> {
-        let parts = self.coverage_parts(app);
-        (!parts.is_empty()).then(|| parts.join(", "))
-    }
-
-    /// The parts of [`Self::coverage_note`], one for each way of having.
-    pub(super) fn coverage_parts(&self, app: &App) -> Vec<String> {
-        if self.need.is_empty() {
-            return Vec::new();
-        }
+    /// What is known of the features pressed for `app`. `None` when none is
+    /// pressed.
+    fn coverage(&self, app: &App) -> Option<Coverage> {
         let needed: Vec<&Feature> = self.need.iter().filter_map(|id| self.index.feature(id)).collect();
-        let c = api::coverage(app, &needed, Some(self.host.platform.os));
-        let names = |ids: &[String]| and_list(&ids.iter().map(|id| self.index.feature_name(id)).collect::<Vec<_>>());
-        let mut parts = Vec::new();
-        if !c.partly.is_empty() {
-            parts.push(format!("{} partly", names(&c.partly)));
-        }
-        if !c.lacks.is_empty() {
-            parts.push(format!("lacks {}", names(&c.lacks)));
-        }
-        if !c.planned.is_empty() {
-            parts.push(format!("{} planned", names(&c.planned)));
-        }
-        if !c.unknown.is_empty() {
-            parts.push(format!("{} unknown", names(&c.unknown)));
-        }
-        parts
+        (!needed.is_empty()).then(|| api::coverage(app, &needed, Some(self.host.platform.os)))
+    }
+
+    /// What is known of the features pressed for `app`, in the words of
+    /// `rustyard search`: "Split panes partly, Vim keybindings unknown".
+    /// `None` when it is known to have them all, or none is pressed.
+    pub(super) fn coverage_note(&self, app: &App) -> Option<String> {
+        let note = wording::coverage_note(&self.index, &self.coverage(app)?, false);
+        (!note.is_empty()).then_some(note)
+    }
+
+    /// The parts of [`Self::coverage_note`], one for each way of having,
+    /// each cut to about `room` characters, with the whole part: the names
+    /// are cut, never "partly" or "unknown".
+    pub(super) fn coverage_parts(&self, app: &App, room: usize) -> Vec<(String, String)> {
+        let Some(c) = self.coverage(app) else {
+            return Vec::new();
+        };
+        let only = |ids: &[String], put: fn(&mut Coverage) -> &mut Vec<String>| {
+            let mut part = Coverage::default();
+            *put(&mut part) = ids.to_vec();
+            part
+        };
+        [
+            only(&c.partly, |c| &mut c.partly),
+            only(&c.lacks, |c| &mut c.lacks),
+            only(&c.planned, |c| &mut c.planned),
+            only(&c.unknown, |c| &mut c.unknown),
+        ]
+        .into_iter()
+        .map(|part| {
+            let ids = [&part.partly, &part.lacks, &part.planned, &part.unknown]
+                .into_iter()
+                .flatten()
+                .map(|id| self.index.feature_name(id));
+            (
+                wording::coverage_note(&self.index, &part, false),
+                wording::and_list(ids),
+            )
+        })
+        .filter(|(note, _)| !note.is_empty())
+        .map(|(note, names)| (cut_names(&note, &names, room), note))
+        .collect()
     }
 
     /// The line under a list about apps no claim speaks of, in the words of
     /// `rustyard search`. `known` is how many apps the list has besides.
     pub(super) fn unknown_line(&self, known: usize, unknown: Unknown) -> Option<String> {
-        let names = or_list(&self.needed_names());
-        if unknown.left_out > 0 {
-            let more = if known == 0 { "" } else { " more" };
-            let apps = match unknown.left_out {
-                1 => format!("1{more} app has"),
-                n => format!("{n}{more} apps have"),
-            };
-            return Some(format!("{apps} no claim yet for {names}: unknown, not missing."));
+        match unknown.left_out {
+            0 => wording::unknown_line(&self.index, &self.need, unknown.listed, known, true),
+            n => wording::unknown_line(&self.index, &self.need, n, known, false),
         }
-        let apps = match unknown.listed {
-            0 => return None,
-            1 => "1 of these apps has".to_string(),
-            n => format!("{n} of these apps have"),
-        };
-        Some(format!("{apps} no claim yet for {names}: unknown, not missing."))
     }
 
     /// The unknown line with a button to list those apps too, or to hide
     /// them again.
     pub(super) fn unknown_note(&self, known: usize, unknown: Unknown) -> Option<Element<'_, Message>> {
         let line = self.unknown_line(known, unknown)?;
-        let (label, show) = match unknown.left_out {
-            0 => ("Hide them", false),
-            _ => ("Show them too", true),
-        };
+        let (label, show) = unknown_button(unknown);
         Some(
             row![
                 muted(line).size(13.5).width(FILL),
@@ -201,9 +231,24 @@ impl Rustyard {
         )
     }
 
-    /// "No app here is known to have Split panes yet."
-    pub(super) fn none_known(&self) -> String {
-        format!("No app here is known to have {} yet.", and_list(&self.needed_names()))
+    /// What a list that needs features says when it lists nothing, in the
+    /// words of `rustyard search`. Search results say so when the words
+    /// alone find nothing, and a category's page when "Desktop apps only"
+    /// is what leaves nothing.
+    pub(super) fn nothing_listed(&self) -> String {
+        if !self.query.trim().is_empty() {
+            return match self.words_find() {
+                true => wording::nothing_known(&self.index, &self.need, true),
+                false => apps::nothing_found(&self.query),
+            };
+        }
+        let narrowed = self.category.is_some() || self.desktop_only;
+        let none = wording::nothing_known(&self.index, &self.need, narrowed);
+        let q = self.list_query("", self.category.as_deref(), false);
+        match self.desktop_only && !search::find(&self.index, &q).hits.is_empty() {
+            true => format!("{none} Turn off “Desktop apps only” to see the rest."),
+            false => none,
+        }
     }
 
     /// A row of toggles, one for each feature offered, the first
@@ -246,17 +291,29 @@ impl Rustyard {
         )
     }
 
+    /// A feature's toggle, with what the feature is on hover. Once
+    /// [`search::MOST_FEATURES`] are pressed, the others cannot be, and say
+    /// why on hover.
     fn feature_chip<'a>(&self, f: &'a Feature) -> Element<'a, Message> {
         let on = self.need.contains(&f.id);
+        let pressable = self.can_press(&f.id);
         let chip = button(text(f.name.as_str()).size(13).height(FILL).align_y(Alignment::Center))
             .height(30)
             .padding([0, 12])
             .style(style::filter(on))
-            .on_press(Message::Need(f.id.clone()));
-        match &f.description {
-            Some(d) => tooltip(
+            .on_press_maybe(pressable.then(|| Message::Need(f.id.clone())));
+        let hint = match (pressable, &f.description) {
+            (false, _) => Some(format!(
+                "At most {} features at a time. Release one to pick this.",
+                search::MOST_FEATURES
+            )),
+            (true, Some(d)) => Some(d.clone()),
+            (true, None) => None,
+        };
+        match hint {
+            Some(hint) => tooltip(
                 chip,
-                container(text(d.as_str()).size(12))
+                container(text(hint).size(12))
                     .padding([7, 10])
                     .max_width(320)
                     .style(style::hint),
@@ -330,6 +387,125 @@ mod tests {
         let mut app = opened();
         let _ = app.update(Message::Category(Some("terminal".into())));
         assert_eq!(chip_ids(&app), ["gpu-rendering", "splits", "terminal-images"]);
+    }
+
+    #[test]
+    fn a_category_offers_only_features_some_app_in_it_is_known_to_have() {
+        let mut app = opened();
+        let _ = app.update(Message::Category(Some("development".into())));
+        assert_eq!(
+            chip_ids(&app),
+            ["vim-keybindings"],
+            "split panes apply to development, but only terminals claim them"
+        );
+        let _ = app.update(Message::Category(Some("games".into())));
+        assert!(chip_ids(&app).is_empty());
+        assert!(app.feature_filters().is_none());
+    }
+
+    #[test]
+    fn a_pressed_feature_no_app_has_any_longer_is_released_by_a_sync() {
+        let mut app = opened();
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        let _ = app.update(Message::Need("splits".into()));
+        let _ = app.update(Message::Need("gpu-rendering".into()));
+        let mut synced = (*app.index).clone();
+        for a in &mut synced.apps {
+            a.meta.features.retain(|c| c.feature != "splits");
+        }
+        Arc::make_mut(&mut app.index).apps = synced.apps.clone();
+        assert_eq!(
+            chip_ids(&app)[0],
+            "splits",
+            "a pressed feature keeps its chip, so it can be released"
+        );
+        let _ = app.update(Message::Synced(Ok(Some(synced))));
+        assert_eq!(app.need, ["gpu-rendering"]);
+        assert!(!chip_ids(&app).contains(&"splits"));
+    }
+
+    #[test]
+    fn at_most_ten_features_can_be_pressed_and_the_rest_say_so() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("terminal".into()));
+        app.need = (0..search::MOST_FEATURES).map(|i| format!("f{i}")).collect();
+        assert!(!app.can_press("splits"));
+        assert!(app.can_press("f3"), "a pressed one can be released");
+        let _ = app.update(Message::Need("splits".into()));
+        assert_eq!(app.need.len(), search::MOST_FEATURES);
+        let _ = app.view();
+        let _ = app.update(Message::Need("f3".into()));
+        assert!(app.can_press("splits"));
+    }
+
+    #[test]
+    fn closing_the_categories_releases_the_chips() {
+        let mut app = opened();
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        let _ = app.update(Message::Need("splits".into()));
+        let _ = app.update(Message::ToggleCategories);
+        assert_eq!(app.page, Page::Discover);
+        let _ = app.update(Message::Category(Some("development".into())));
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        assert!(app.need.is_empty(), "another page starts without them");
+    }
+
+    #[test]
+    fn an_empty_list_says_what_left_it_empty() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("zzqqxxnothing".into()));
+        let _ = app.update(Message::Need("splits".into()));
+        assert!(listed(&app).is_empty());
+        assert_eq!(
+            app.nothing_listed(),
+            apps::nothing_found("zzqqxxnothing"),
+            "the words find nothing"
+        );
+
+        let _ = app.update(Message::Query("terminal".into()));
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        assert!(listed(&app).is_empty());
+        assert_eq!(
+            app.nothing_listed(),
+            "No app known to have Split panes and Vim keybindings matches this search."
+        );
+
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        for a in &mut Arc::make_mut(&mut app.index).apps {
+            a.manifest.gui = false;
+        }
+        let _ = app.update(Message::DesktopOnly(true));
+        assert_eq!(app.need, ["splits"], "no terminal is known to have Vim keybindings");
+        assert!(listed(&app).is_empty());
+        assert_eq!(
+            app.nothing_listed(),
+            "No app known to have Split panes matches this search. Turn off “Desktop apps only” to see the rest."
+        );
+        let _ = app.update(Message::DesktopOnly(false));
+        assert!(!listed(&app).is_empty());
+        let _ = app.view();
+    }
+
+    #[test]
+    fn the_unknown_line_and_its_button_speak_of_one_app_as_one() {
+        assert_eq!(
+            unknown_button(Unknown { left_out: 1, listed: 0 }),
+            ("Show it too", true)
+        );
+        assert_eq!(
+            unknown_button(Unknown { left_out: 3, listed: 0 }),
+            ("Show them too", true)
+        );
+        assert_eq!(unknown_button(Unknown { left_out: 0, listed: 1 }), ("Hide it", false));
+        assert_eq!(unknown_button(Unknown { left_out: 0, listed: 2 }), ("Hide them", false));
+        let mut app = opened();
+        let _ = app.update(Message::Query("terminal".into()));
+        let _ = app.update(Message::Need("splits".into()));
+        let one = Unknown { left_out: 0, listed: 1 };
+        assert_eq!(
+            app.unknown_line(2, one),
+            wording::unknown_line(&app.index, &app.need, 1, 2, true)
+        );
     }
 
     #[test]
@@ -447,5 +623,31 @@ mod tests {
             app.coverage_note(&rio).as_deref(),
             Some("Split panes partly, Vim keybindings unknown")
         );
+    }
+
+    #[test]
+    fn a_card_cuts_the_feature_names_and_keeps_how_much_is_known() {
+        let mut app = opened();
+        let rio = app.index.app("rio").unwrap().clone();
+        let _ = app.update(Message::Query("terminal".into()));
+        let _ = app.update(Message::Need("splits".into()));
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        let _ = app.update(Message::Need("terminal-images".into()));
+        let whole = app.coverage_parts(&rio, 100);
+        assert_eq!(
+            whole,
+            [
+                ("Split panes partly".to_string(), "Split panes partly".to_string()),
+                (
+                    "Vim keybindings and Images in the terminal unknown".to_string(),
+                    "Vim keybindings and Images in the terminal unknown".to_string()
+                ),
+            ]
+        );
+        let cut = app.coverage_parts(&rio, 26);
+        assert_eq!(cut[0].0, "Split panes partly");
+        assert_eq!(cut[1].0, "Vim keybindings a… unknown");
+        assert_eq!(cut[1].1, whole[1].1, "the whole note stays for the hover");
+        assert_eq!(cut_names("Split panes partly", "Split panes", 10), "Spl… partly");
     }
 }

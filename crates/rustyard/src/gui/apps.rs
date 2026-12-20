@@ -223,8 +223,8 @@ fn for_row<'a>(old: &str, rel: Relation, line: f32) -> Element<'a, Message> {
 }
 
 /// What a card `width` wide says: its `logo` and the marks on the app with
-/// the `notes` on the features asked for, the name, what it is for, the
-/// description and the `meta` row.
+/// the `notes` on the features asked for, each as shown and whole, the name,
+/// what it is for, the description and the `meta` row.
 fn card_body<'a>(
     app: &'a App,
     old: &str,
@@ -232,7 +232,7 @@ fn card_body<'a>(
     width: f32,
     logo: Element<'a, Message>,
     meta: Row<'a, Message>,
-    notes: Vec<String>,
+    notes: Vec<(String, String)>,
 ) -> Element<'a, Message> {
     let line = width - 44.0;
     // About how many characters of the name fit.
@@ -251,8 +251,18 @@ fn card_body<'a>(
     for mark in trust_marks(app) {
         marks = marks.push(mark);
     }
-    for note in notes {
-        marks = marks.push(pill(clip(&note, (line / 9.0) as usize), Tone::Neutral));
+    for (shown, whole) in notes {
+        let tag = pill(shown.clone(), Tone::Neutral);
+        marks = marks.push(match shown == whole {
+            true => tag,
+            false => tooltip(
+                tag,
+                container(text(whole).size(12)).padding([7, 10]).style(style::hint),
+                tooltip::Position::Bottom,
+            )
+            .gap(6)
+            .into(),
+        });
     }
     let mut what = column![card_heading(clip(&app.manifest.name, big), false)];
     if !old.is_empty() {
@@ -307,13 +317,16 @@ pub(super) fn seed(id: &str) -> u32 {
         .fold(2_166_136_261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
 }
 
-fn empty_search<'a>(query: &str) -> Element<'a, Message> {
-    muted(format!(
+/// What a search that finds nothing says.
+pub(super) fn nothing_found(query: &str) -> String {
+    format!(
         "Nothing found for “{}”. Try what the software does, like “search” or “terminal”, or a program you use now.",
         query.trim()
-    ))
-    .size(14)
-    .into()
+    )
+}
+
+fn empty_search<'a>(query: &str) -> Element<'a, Message> {
+    muted(nothing_found(query)).size(14).into()
 }
 
 impl Rustyard {
@@ -385,7 +398,8 @@ impl Rustyard {
         }
         meta = meta.push(Space::new().width(FILL)).push(self.action(app));
         let logo = self.framed(app.id(), &app.manifest.name, 46.0);
-        let body = card_body(app, &old, rel, width, logo, meta, self.coverage_parts(app));
+        let notes = self.coverage_parts(app, ((width - 44.0) / 9.0) as usize);
+        let body = card_body(app, &old, rel, width, logo, meta, notes);
         let art = pixels::dissolve(Ink::Orange, seed(app.id()))
             .cell(6.0)
             .corner(style::CARD_RADIUS)
@@ -544,20 +558,20 @@ impl Rustyard {
         if app.partial_rust() {
             name = name.push(partly_rust(app));
         }
+        let mut about = column![name].spacing(3);
         if let Some(note) = self.coverage_note(app) {
-            name = name.push(muted(note).size(13).wrapping(text::Wrapping::None));
+            about = about.push(muted(note).size(13));
         }
         let line = row![
             self.framed(app.id(), &app.manifest.name, 36.0),
-            column![
-                name,
-                muted(clip(app.description(), ((self.page_width() - 300.0) / 7.2) as usize))
-                    .size(13.5)
-                    .wrapping(text::Wrapping::None)
-            ]
-            .spacing(3)
-            .width(FILL)
-            .clip(true),
+            about
+                .push(
+                    muted(clip(app.description(), ((self.page_width() - 300.0) / 7.2) as usize))
+                        .size(13.5)
+                        .wrapping(text::Wrapping::None)
+                )
+                .width(FILL)
+                .clip(true),
             container(self.stars(app.meta.stars)).width(64).align_x(Alignment::End),
             container(self.action(app)).width(96).align_x(Alignment::End),
         ]
@@ -1086,7 +1100,7 @@ impl Rustyard {
             .map(|(app, replaces)| self.result_row(app, replaces))
             .collect();
         let body: Element<'_, Message> = match rows.is_empty() {
-            true => muted(self.none_known()).size(14).into(),
+            true => muted(self.nothing_listed()).size(14).into(),
             false => list(rows, [2, 0]),
         };
         column![
@@ -1118,6 +1132,7 @@ impl Rustyard {
         if !fresh {
             let found = search::find(&self.index, &self.list_query(&self.query, None, false));
             let unknown = self.unknowns(&found);
+            let words_find = !found.hits.is_empty() || unknown.left_out > 0 || self.words_alone_find();
             let hits = found
                 .hits
                 .into_iter()
@@ -1133,6 +1148,7 @@ impl Rustyard {
                 index: Arc::downgrade(&self.index),
                 hits,
                 unknown,
+                words_find,
             });
         }
         let searched = searched.as_ref().expect("searched just above");
@@ -1143,6 +1159,22 @@ impl Rustyard {
             .map(|(at, replaces)| (&self.index.apps[*at], replaces.clone()))
             .collect();
         (searched.hits.len(), shown, searched.unknown)
+    }
+
+    /// Whether the words of the search find any app, the features pressed
+    /// aside.
+    fn words_alone_find(&self) -> bool {
+        let mut q = self.list_query(&self.query, None, false);
+        q.need.clear();
+        q.include_unknown = false;
+        !search::find(&self.index, &q).hits.is_empty()
+    }
+
+    /// Whether the words of the search find any app, the features pressed
+    /// aside, as the last search found.
+    pub(super) fn words_find(&self) -> bool {
+        self.found(0);
+        self.searched.borrow().as_ref().is_none_or(|s| s.words_find)
     }
 
     /// The apps a category page lists, in order, and those no claim speaks
@@ -1241,7 +1273,7 @@ impl Rustyard {
         let body: Element<'_, Message> = if !cards.is_empty() {
             grid(cards, cols)
         } else if !self.need.is_empty() {
-            muted(self.none_known()).size(14).into()
+            muted(self.nothing_listed()).size(14).into()
         } else {
             muted("No desktop apps here yet. Turn off “Desktop apps only” to see the rest.")
                 .size(14)
@@ -2107,6 +2139,52 @@ mod tests {
             .as_widget_mut()
             .operate(&mut tree, Layout::new(&node), renderer, &mut texts);
         (node, texts.0)
+    }
+
+    #[test]
+    fn a_result_row_shows_what_is_known_of_the_features_whole() {
+        let dir = std::env::temp_dir().join(format!("rustyard-gui-row-test-{}", std::process::id()));
+        let mut app = Rustyard::boot_in(Paths::under(dir)).0;
+        app.index = Arc::new(crate::cli::tests::featured());
+        let _ = app.update(Message::Query("terminal".into()));
+        for f in ["splits", "vim-keybindings", "terminal-images"] {
+            let _ = app.update(Message::Need(f.into()));
+        }
+        let rio = app.index.app("rio").unwrap();
+        let note = app.coverage_note(rio).unwrap();
+        assert!(note.ends_with("unknown"), "{note}");
+        let renderer = software_renderer();
+        let width = 560.0;
+        let (_, texts) = lay_out(app.result_row(rio, None), Size::new(width, 400.0), &renderer);
+        let (_, at) = texts.iter().find(|(t, _)| *t == note).expect("the note is drawn");
+        let room = width - 8.0 - 96.0 - 14.0 - 64.0 - 14.0;
+        assert!(
+            at.x + at.width <= room,
+            "the note ends at {}, past the {room} its column has",
+            at.x + at.width
+        );
+        let needs = text_size(&note, 13.0, at.width);
+        assert!(
+            needs.width <= at.width + 0.5 && needs.height <= at.height + 0.5,
+            "the note needs {needs:?} and has {at:?}"
+        );
+    }
+
+    /// How much room `s` takes at `size`, wrapped at `width`.
+    fn text_size(s: &str, size: f32, width: f32) -> Size {
+        use iced::advanced::text::{Alignment, Paragraph, Renderer, Text};
+        let p = <iced::Renderer as Renderer>::Paragraph::with_text(Text {
+            content: s,
+            bounds: Size::new(width, f32::INFINITY),
+            size: size.into(),
+            line_height: text::LineHeight::default(),
+            font: style::UI,
+            align_x: Alignment::Default,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: text::Shaping::default(),
+            wrapping: text::Wrapping::Word,
+        });
+        Size::new(p.min_width(), p.min_bounds().height)
     }
 
     #[test]

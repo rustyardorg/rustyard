@@ -279,6 +279,7 @@ impl Rustyard {
                 if self.page == Page::Browse && self.detail.is_none() && self.query.is_empty() {
                     self.categories_open = false;
                     self.page = Page::Discover;
+                    self.clear_needs();
                 } else {
                     self.categories_open = !self.categories_open;
                     if self.categories_open {
