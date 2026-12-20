@@ -225,16 +225,10 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("index.html"), html)?;
     }
-    let mut map = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
-    );
-    for (path, _) in &pages {
-        let _ = writeln!(map, "<url><loc>{SITE}/{path}</loc></url>");
-    }
-    map.push_str("</urlset>\n");
+    let map = sitemap(&pages);
     let summary = llms(&index);
     let apps_badge = apps_badge(&index);
-    let files: [(&str, &[u8]); 11] = [
+    let files: [(&str, &[u8]); 13] = [
         ("llms.txt", summary.as_bytes()),
         ("sitemap.xml", map.as_bytes()),
         ("404.html", not_found.as_bytes()),
@@ -247,6 +241,13 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
         GOOGLE_VERIFICATION,
         ("logo.png", include_bytes!("../../../rustyard/assets/logo-256.png")),
         ("favicon.png", include_bytes!("../../../rustyard/assets/logo-64.png")),
+        // Asked for by address, without reading the page: browsers, bookmarks
+        // and search engines want /favicon.ico, iPhones /apple-touch-icon.png.
+        ("favicon.ico", include_bytes!("../../../../site/favicon.ico")),
+        (
+            "apple-touch-icon.png",
+            include_bytes!("../../../../site/apple-touch-icon.png"),
+        ),
         ("fonts/OFL.txt", include_bytes!("../../../../site/fonts/OFL.txt")),
         (LOGO_NOTICES.0, LOGO_NOTICES.1.as_bytes()),
     ];
@@ -263,6 +264,17 @@ fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_core::Result<
         std::fs::write(out.join(name), svg)?;
     }
     Ok(pages.len())
+}
+
+fn sitemap(pages: &[(String, String)]) -> String {
+    let mut map = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+    );
+    for (path, _) in pages {
+        let _ = writeln!(map, "<url><loc>{SITE}/{path}</loc></url>");
+    }
+    map.push_str("</urlset>\n");
+    map
 }
 
 const STYLE: &str = include_str!("../../../../site/style.css");
@@ -1432,6 +1444,70 @@ fn why_page(index: &Index) -> String {
     )
 }
 
+/// Where signing with SignPath stands. Once they have accepted Rustyard and
+/// the Windows files are signed, replace all of it with `<p>` and SignPath's
+/// sentence alone; the rest of the page stays true.
+const SIGNING_STATUS: &str = r#"<p><strong>The Windows files are not code-signed yet</strong>, so Windows may show a warning the first time you open one. We have applied to <a href="https://signpath.org">SignPath Foundation</a>, which signs open-source software for free. They have not accepted us yet.</p>
+<p>Once they accept us and signing starts, this will apply to the Windows files: “Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>”.</p>"#;
+
+/// The policy SignPath Foundation asks a project to publish before it applies.
+fn signing_page() -> String {
+    let people: Vec<String> = PEOPLE
+        .iter()
+        .map(|p| format!(r#"{} (<a href="{}">{}</a>)"#, esc(p.name), esc(p.github), esc(p.login)))
+        .collect();
+    let mut body = format!(
+        r#"<header class="page-head"><h1>Code signing policy</h1>
+<p class="intro">Who signs Rustyard’s files, who has to approve it, and what Rustyard sends over the network.</p></header>
+<div class="doc">
+<h2>Windows</h2>
+{SIGNING_STATUS}
+<h2>macOS and Linux</h2>
+<p>The macOS app is signed with an Apple Developer ID certificate and notarized by Apple. The Linux .deb and .rpm are not signed with a package key.</p>
+<h2>Who does what</h2>
+<p>The same three people, the owners of the <a href="https://github.com/rustyardorg">rustyardorg</a> organization on GitHub, have all three roles: {people}.</p>
+<ul>
+<li><strong>Committers</strong> can change the code. They may merge their own changes without a second review.</li>
+<li><strong>Reviewers</strong> check and merge pull requests from everyone else. There is one exception: a pull request that only adds apps to the list merges by itself when it passes every automatic check. Such a listing is data: it has no field for scripts or commands. <a {TO_REPO} href="{REPO}/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked">How a new app is checked</a>.</li>
+<li><strong>Approvers</strong> decide what SignPath signs: one of them must approve every signing request by hand.</li>
+</ul>
+<h2>How a release is built</h2>
+<p>Every release is built by GitHub Actions from the <a {TO_REPO} href="{REPO}">public repository</a>, never on our own computers. The <a {TO_REPO} href="{REPO}/blob/main/.github/workflows/release.yml">release workflow</a> checks out the tag of that version, builds it with the dependency versions in <code>Cargo.lock</code>, and publishes a SHA-256 checksum next to each download. GitHub also records where each download was built. To check one, run:</p>
+<pre><code>gh attestation verify &lt;file&gt; --repo rustyardorg/rustyard</code></pre>
+<h2>Privacy</h2>
+<p>Rustyard has no account, no telemetry and no background service. It does go online by itself, nearly always to GitHub:</p>
+<ul>
+<li><strong>The list of apps</strong>, from github.com: when the window opens, and every hour while it is open. In a terminal, when you install, replace, update or sync. As an MCP server, when an agent uses it, and then at most once an hour, plus before each install or update. The list also says which version of Rustyard is the newest, so this is the check for updates too.</li>
+<li><strong>App logos</strong>, from avatars.githubusercontent.com and raw.githubusercontent.com: the window downloads the ones it does not have yet and keeps them on your computer.</li>
+<li><strong>Release details</strong>, from api.github.com: only when the list has none for an app you look at, install or update, also when the update is automatic. If you have set <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, this request uses it.</li>
+<li><strong>Updates</strong>, only for the apps you chose to update automatically, or for Rustyard itself if you chose that. They come from the address in the app’s listing, usually on GitHub; Rustyard’s own always come from GitHub.</li>
+</ul>
+<p>Everything else it downloads is something you asked for: an app comes from the address in its listing, usually on GitHub. If you let Rustyard use a package manager you already have, such as WinGet or Homebrew, that program makes its own requests.</p>
+<p>Like any download, a request shows the server your IP address and which file you want. Rustyard adds its own name and version, and for the list of apps a tag that says which copy you already have. It never sends your searches or the programs it finds on your computer. What GitHub does with requests is in <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.</p>
+<h2>Removing Rustyard</h2>
+<p>On Windows, remove it under Installed apps in Settings, or run <code>rustyard self uninstall</code>. If you installed it with a package manager, remove it there. Otherwise delete the app or the program file. The apps you installed with Rustyard stay. On Windows, <code>rustyard self uninstall --apps</code> removes them too, except those that came with an installer of their own: remove these under Installed apps.</p>
+</div>
+"#,
+        people = listed(&people),
+    );
+    let graph = vec![
+        json!({
+            "@type": "WebPage",
+            "name": "Code signing policy",
+            "url": format!("{SITE}/code-signing/"),
+            "about": { "@id": format!("{SITE}/#app") },
+        }),
+        breadcrumbs(&[("Rustyard", ""), ("Code signing policy", "code-signing/")]),
+    ];
+    body.push_str(&json_ld(graph));
+    layout(
+        "Code signing policy for Rustyard, the app store for Rust software",
+        "Who can change Rustyard, who has to approve code signing, how its releases are built, and what the app sends over the network.",
+        "code-signing/",
+        &body,
+    )
+}
+
 fn about_page(index: &Index, faces: &Faces) -> String {
     let summary = esc(&credits::summary()).replace(
         credits::EMPLOYER.0,
@@ -2269,6 +2345,7 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
 <meta property="og:image:alt" content="The Rustyard logo. There's a Rust alternative for that.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="{regular}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{semibold}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{style}">
@@ -2287,7 +2364,7 @@ fn layout(title: &str, description: &str, path: &str, body: &str) -> String {
 <footer class="bottom">
 <div class="yard"><img class="wordmark" src="{wordmark}" width="474" height="94" alt=""></div>
 <div class="bottom-in">
-<div class="row"><p>A team effort by <a href="/about/">{authors}</a>. Not affiliated with the Rust Foundation.</p><nav aria-label="Footer"><a href="/#apps">Apps</a><a href="/alternatives/">Alternatives</a>{links}</nav></div>
+<div class="row"><p>A team effort by <a href="/about/">{authors}</a>. Not affiliated with the Rust Foundation.</p><nav aria-label="Footer"><a href="/#apps">Apps</a><a href="/alternatives/">Alternatives</a>{links}<a href="/code-signing/">Code signing policy</a></nav></div>
 <div class="row"><p class="quiet">{PRIVACY}</p><div class="repo"><a class="pill" {TO_REPO} href="{REPO}">{footer_count}MIT licensed, open source</a><a class="gh-button" {TO_REPO} href="{REPO}" aria-label="Rustyard on GitHub">{gh}</a></div></div>
 </div>
 </footer>
@@ -2330,8 +2407,8 @@ fn replaces(index: &Index, app: &App) -> Vec<String> {
 
 fn flags(app: &App) -> String {
     let mut flag = String::new();
-    if app.unofficial().is_some() {
-        flag.push_str(r#" <span class="flag">Unofficial</span>"#);
+    if let Some(note) = app.unofficial_note() {
+        let _ = write!(flag, r#" <span class="flag" title="{}">Unofficial</span>"#, esc(&note));
     }
     if let Some(note) = app.partial_rust_note() {
         let _ = write!(
@@ -3539,7 +3616,13 @@ fn app_page(index: &Index, app: &App) -> String {
             .collect();
         fact("Works on", systems.join(", "));
         if let Some(tested) = app.tested_summary() {
-            fact("Tested by Rustyard", esc(&tested));
+            fact(
+                "Install check",
+                format!(
+                    r#"{}. <a {TO_REPO} href="{REPO}/blob/main/docs/HOW-IT-WORKS.md#install-checks" rel="noopener">What this checks</a>"#,
+                    esc(&tested)
+                ),
+            );
         }
         let managers: Vec<&str> = m.managers().iter().map(|m| m.label()).collect();
         if !managers.is_empty() {
@@ -3992,7 +4075,7 @@ fn get_page(index: &Index) -> String {
     let step = |url: &str| {
         if is_setup(url) {
             format!(
-                "open the downloaded Rustyard setup. It installs Rustyard for your user without administrator rights, adds it to the Start menu and to Apps in Settings, then opens it. Or open PowerShell and run <code>{INSTALL_LINE}</code>. If you took the portable zip, unpack it and run <b>rustyard</b>."
+                "open the downloaded Rustyard setup. It installs Rustyard for your user without administrator rights and adds it to the Start menu and to Apps in Settings. Or open PowerShell and run <code>{INSTALL_LINE}</code>. If you took the portable zip, unpack it and run <b>rustyard</b>."
             )
         } else if url.ends_with(".zip") {
             "unpack the downloaded zip and run <b>rustyard</b>.".to_string()
@@ -4035,6 +4118,7 @@ fn get_page(index: &Index) -> String {
 <pre><code>curl -fsSL {SITE}/install.sh | sh</code></pre>
 <p>It puts <code>rustyard</code> in <code>~/.local/bin</code>, checks the download against its published checksum, and adds the folder to your PATH. <a href="/install.sh">Read the script</a> before you run it, or <a {TO_REPO} href="{REPO}#install">install it with Homebrew</a>. The app above includes the same command.</p>
 </section>
+<p class="hint center">The Windows files are not code-signed yet. We have applied to <a href="https://signpath.org">SignPath Foundation</a> for free code signing: <a href="/code-signing/">Code signing policy</a>.</p>
 <p class="hint center"><a {TO_REPO} href="{}">All files and checksums</a></p>
 <p class="hint center safe">{SAFETY}</p>
 "#,
@@ -4062,6 +4146,7 @@ fn pages(index: &Index, faces: &Faces) -> Vec<(String, String)> {
         ("agents/".into(), agents_page(index)),
         ("about/".into(), about_page(index, faces)),
         ("why/".into(), why_page(index)),
+        ("code-signing/".into(), signing_page()),
     ];
     for app in &index.apps {
         out.push((format!("apps/{}/", app.id()), app_page(index, app)));
@@ -4190,7 +4275,7 @@ mod tests {
             for link in html.split("href=\"/").skip(1) {
                 let link = link.split('"').next().unwrap().split(['#', '?']).next().unwrap();
                 let known = paths.contains(link)
-                    || ["style.css", "favicon.png", LOGO_NOTICES.0].contains(&link)
+                    || ["style.css", "favicon.png", "apple-touch-icon.png", LOGO_NOTICES.0].contains(&link)
                     || FILES.iter().any(|(name, _)| *name == link);
                 assert!(known, "{path} links to /{link}");
             }
@@ -5322,6 +5407,20 @@ statement = "https://a.example/statement"
     }
 
     #[test]
+    fn the_unofficial_label_says_what_it_means_on_hover() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        let app = index.apps.iter_mut().find(|a| a.id() == "ripgrep").unwrap();
+        app.meta.unofficial = Some("Example".into());
+        let flags = flags(app);
+        assert!(
+            flags.contains(
+                r#"<span class="flag" title="Unofficial Example client: not made or approved by Example.">Unofficial</span>"#
+            ),
+            "{flags}"
+        );
+    }
+
+    #[test]
     fn words() {
         assert_eq!(listed(&["a", "b", "c"]), "a, b and c");
         assert_eq!(listed(&["a"]), "a");
@@ -5545,6 +5644,125 @@ statement = "https://a.example/statement"
             assert_eq!(line.contains("yet"), !m.ready, "{line}");
         }
         assert!(readme.contains(REPLACES));
+    }
+
+    const SIGNING_LINK: &str = r#"<a href="/code-signing/">Code signing policy</a>"#;
+
+    /// One page as [`pages`] has it.
+    fn page_at(path: &str) -> String {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        pages(&index, &Faces::default())
+            .into_iter()
+            .find(|(p, _)| p == path)
+            .unwrap_or_else(|| panic!("no page at /{path}"))
+            .1
+    }
+
+    /// What is inside `<main>`, so without the header and the footer.
+    fn main_of(html: &str) -> &str {
+        let (_, main) = html.split_once(r#"<main id="main">"#).unwrap();
+        main.split_once("</main>").unwrap().0
+    }
+
+    fn without_tags(html: &str) -> String {
+        html.split('<')
+            .map(|s| s.split_once('>').map_or(s, |(_, text)| text))
+            .collect()
+    }
+
+    #[test]
+    fn the_home_page_links_to_the_code_signing_policy() {
+        assert!(page_at("").contains(SIGNING_LINK));
+    }
+
+    #[test]
+    fn the_get_page_says_who_we_asked_to_sign_the_windows_files() {
+        let get = page_at("get/");
+        let main = main_of(&get);
+        assert!(main.contains(SIGNING_LINK), "{main}");
+        assert!(without_tags(main).contains("SignPath Foundation"), "{main}");
+    }
+
+    #[test]
+    fn the_readme_links_to_the_code_signing_policy() {
+        let readme = include_str!("../../../../README.md");
+        assert!(readme.contains(&format!(r#"<a href="{SITE}/code-signing/">Code signing policy</a>"#)));
+    }
+
+    #[test]
+    fn the_sitemap_has_every_page_and_the_code_signing_policy() {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        let pages = pages(&index, &Faces::default());
+        let map = sitemap(&pages);
+        assert_eq!(map.matches("<url>").count(), pages.len());
+        assert!(map.contains("<loc>https://rustyard.store/code-signing/</loc>"));
+    }
+
+    /// Change this test together with [`SIGNING_STATUS`] when signing starts.
+    #[test]
+    fn no_page_says_the_windows_files_are_signed_before_they_are() {
+        let policy = page_at("code-signing/");
+        let text = without_tags(main_of(&policy));
+        assert!(text.contains("not code-signed yet"), "{text}");
+        assert!(text.contains("have not accepted us yet"), "{text}");
+
+        // The sentence SignPath asks for is a promise so far, not a fact.
+        let sentence = "Free code signing provided by SignPath.io, certificate by SignPath Foundation";
+        assert_eq!(text.matches(sentence).count(), 1, "{text}");
+        let paragraph = text.lines().find(|l| l.contains(sentence)).unwrap();
+        assert!(
+            paragraph.find("Once they accept us") < paragraph.find(sentence)
+                && paragraph.contains("Once they accept us"),
+            "{paragraph}"
+        );
+
+        for path in ["code-signing/", "get/", "why/", ""] {
+            let html = page_at(path);
+            // With the tags too, for the description in the page's head.
+            let seen = format!("{html}\n{}", without_tags(&html)).to_lowercase();
+            for claim in [
+                "windows files are signed",
+                "windows files are code-signed",
+                "windows build is signed",
+                "windows build is code-signed",
+                "signed by signpath",
+            ] {
+                assert!(!seen.contains(claim), "/{path} says “{claim}”");
+            }
+        }
+    }
+
+    #[test]
+    fn the_code_signing_policy_names_the_exceptions() {
+        let policy = page_at("code-signing/");
+        let text = without_tags(main_of(&policy));
+        let missing: Vec<&str> = [
+            // pgrust's macOS file is on pgrust.com.
+            "nearly always to GitHub",
+            "They come from the address in the app’s listing",
+            // An automatic update asks for release details too.
+            "an app you look at, install or update",
+            // `install::remove` runs no uninstaller for `Method::Assisted`.
+            "except those that came with an installer of their own",
+        ]
+        .into_iter()
+        .filter(|exception| !text.contains(exception))
+        .collect();
+        assert!(missing.is_empty(), "not on the page: {missing:?}");
+    }
+
+    #[test]
+    fn the_code_signing_policy_names_everyone_who_has_a_role() {
+        let policy = page_at("code-signing/");
+        assert!(policy.contains("<h1>Code signing policy</h1>"));
+        let main = main_of(&policy);
+        for p in &PEOPLE {
+            let person = format!(r#"{} (<a href="{}">{}</a>)"#, p.name, p.github, p.login);
+            assert!(main.contains(&person), "no {person}");
+        }
+        for role in ["Committers", "Reviewers", "Approvers"] {
+            assert!(main.contains(&format!("<li><strong>{role}</strong>")), "no {role}");
+        }
     }
 
     #[test]

@@ -42,7 +42,7 @@
 //! Set GITHUB_TOKEN to avoid the anonymous API rate limit.
 
 use rustyard_core::assets::{self, Filter, Resolution};
-use rustyard_core::manifest::{Kind, Manifest, Source};
+use rustyard_core::manifest::{Kind, Manifest, Source, is_valid_icon};
 use rustyard_core::pkgmgr::Manager;
 use rustyard_core::platform::{Os, Platform};
 use rustyard_core::policy::{Policy, established, now_secs, rfc3339};
@@ -56,6 +56,8 @@ use std::process::ExitCode;
 
 #[path = "rustyard-registry/audit.rs"]
 mod audit;
+#[path = "rustyard-registry/icon.rs"]
+mod icon;
 #[path = "rustyard-registry/review.rs"]
 mod review;
 
@@ -324,6 +326,22 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
     } = found?;
     report.extend(lines);
 
+    let icon = m
+        .icon
+        .clone()
+        .or_else(|| {
+            (info.owner.kind == "Organization")
+                .then(|| format!("https://avatars.githubusercontent.com/u/{}?s=128&v=4", info.owner.id))
+        })
+        .or_else(|| {
+            let found = repo_icon(owner, repo, &info.default_branch, &m);
+            report.push(match &found {
+                Some(url) => format!("icon from the repository: {url}"),
+                None => "no icon: set `icon` in the manifest to show one".into(),
+            });
+            found
+        });
+
     let app = App {
         meta: Meta {
             description: info.description.unwrap_or_default(),
@@ -339,10 +357,7 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             assets: assets_kept,
             tested: Vec::new(),
             platforms,
-            icon: m.icon.clone().or_else(|| {
-                (info.owner.kind == "Organization")
-                    .then(|| format!("https://avatars.githubusercontent.com/u/{}?s=128&v=4", info.owner.id))
-            }),
+            icon,
             unofficial: m.unofficial.clone(),
             keywords: m.keywords.clone(),
             partial_rust: share == RustShare::Partial,
@@ -447,6 +462,23 @@ fn describe(p: Provenance) -> &'static str {
         Provenance::Actions => "uploaded by GitHub Actions",
         Provenance::Attested => "attested by GitHub",
     }
+}
+
+/// An icon among the repository's own files, for an application with no
+/// `icon` and no organisation avatar.
+fn repo_icon(owner: &str, repo: &str, branch: &str, m: &Manifest) -> Option<String> {
+    let paths = github::file_paths(owner, repo, branch)
+        .map_err(|e| eprintln!("{}: listing files for an icon: {e}", m.id))
+        .ok()?;
+    let mut names = vec![m.id.as_str(), m.name.as_str(), repo];
+    names.extend(m.binaries.iter().map(String::as_str));
+    icon::find(
+        &paths,
+        &names,
+        |path| format!("https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{path}"),
+        |url| net::get_bytes(url, icon::MAX_BYTES).ok(),
+    )
+    .filter(|url| is_valid_icon(url))
 }
 
 /// The files of `release` that the index keeps, the systems they install on,
@@ -797,7 +829,11 @@ fn partials(base: &Path, dir: &Path, ids: &[&str], today: &str) -> Result<(), Ve
 /// not ready to merge. With `RUSTYARD_RECHECK=true`, set by the workflow for
 /// a pull request with the `recheck` label, listed apps are reviewed too.
 fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(), Vec<String>> {
-    let recheck = std::env::var("RUSTYARD_RECHECK").is_ok_and(|v| v == "true");
+    let author = std::env::var("PR_AUTHOR").ok().filter(|a| !a.is_empty());
+    let pr = review::PullRequest {
+        recheck: std::env::var("RUSTYARD_RECHECK").is_ok_and(|v| v == "true"),
+        author: author.as_deref(),
+    };
     let policy = match std::fs::read_to_string(dir.join("security.toml")) {
         Ok(t) => Policy::parse(&t).map_err(|e| vec![format!("security.toml: {e}")])?,
         Err(_) => Policy::default(),
@@ -814,7 +850,7 @@ fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(), Vec<String
                 vt.as_mut().map(|v| v as &mut dyn review::Scanner),
                 &mut review::GitHub,
                 now,
-                recheck,
+                pr,
             )
         })
         .collect();

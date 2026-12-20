@@ -54,6 +54,17 @@ pub struct Account {
     pub followers: Option<u64>,
 }
 
+/// An organisation an account shows publicly as a member of.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Org {
+    pub login: String,
+}
+
+/// The organisations `login` is a public member of.
+pub fn public_orgs(login: &str) -> Result<Vec<Org>> {
+    Ok(api(&format!("/users/{}/orgs?per_page=100", path_segment(login)))?.unwrap_or_default())
+}
+
 /// One of an account's own public repositories.
 #[derive(Debug, Clone, Deserialize)]
 pub struct OwnedRepo {
@@ -198,6 +209,32 @@ struct Entry {
 pub fn root_names(owner: &str, name: &str) -> Result<Vec<String>> {
     let entries: Option<Vec<Entry>> = api(&format!("/repos/{owner}/{name}/contents"))?;
     Ok(entries.unwrap_or_default().into_iter().map(|e| e.name).collect())
+}
+
+#[derive(Deserialize)]
+struct Tree {
+    #[serde(default)]
+    tree: Vec<TreeEntry>,
+}
+
+#[derive(Deserialize)]
+struct TreeEntry {
+    path: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// Paths of the files on `branch`, as many as GitHub lists in one answer
+/// (it stops at 100,000).
+pub fn file_paths(owner: &str, name: &str, branch: &str) -> Result<Vec<String>> {
+    let tree: Option<Tree> = api(&format!("/repos/{owner}/{name}/git/trees/{branch}?recursive=1"))?;
+    Ok(tree
+        .map(|t| t.tree)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind == "blob")
+        .map(|e| e.path)
+        .collect())
 }
 
 pub fn repo(owner: &str, name: &str) -> Result<Option<Repo>> {

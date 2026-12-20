@@ -70,6 +70,18 @@ impl Home {
         }
     }
 
+    /// Has the stub for Cargo do `more` before it succeeds.
+    fn extend_stub(&self, more: &str) {
+        let (file, end) = if cfg!(windows) {
+            ("stubs/cargo.cmd", "exit /b 0\r\n")
+        } else {
+            ("stubs/cargo", "exit 0\n")
+        };
+        let rest = self.read(file);
+        let rest = rest.strip_suffix(end).expect("the stub succeeds");
+        self.write(file, &format!("{rest}{more}{end}"));
+    }
+
     fn stubs(&self) -> PathBuf {
         self.0.join("stubs")
     }
@@ -295,6 +307,75 @@ fn an_unattended_update_leaves_a_package_managers_app_to_the_user() {
     assert_eq!(home.read("receipts/eza.toml"), before);
 }
 
+/// Homebrew is not on PATH, so bat and fd cannot be updated. eza can, in
+/// between, unless nobody is there to approve it.
+#[test]
+fn an_update_that_fails_still_tries_every_app_and_ends_with_1() {
+    for (args, calls, failed) in [
+        (
+            &["update", "--all", "--yes"][..],
+            &["install --locked eza", "install --list"][..],
+            2,
+        ),
+        (&["update", "--all"], &[], 3),
+        (&["update", "--auto"], &[], 2),
+        (&["update", "bat", "--yes"], &[], 1),
+    ] {
+        let home = Home::new("update-fails", "cargo");
+        for (id, manager) in [("bat", "homebrew"), ("eza", "cargo"), ("fd", "homebrew")] {
+            home.write(&format!("receipts/{id}.toml"), &receipt(id, manager));
+        }
+        home.write(
+            "config.toml",
+            &format!("{OFFLINE}auto_update = [\"bat\", \"eza\", \"fd\"]\n"),
+        );
+
+        let out = home.run(args);
+
+        let case = format!("{args:?}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(1), "{case}");
+        assert_eq!(home.calls(), calls, "{case}");
+        let missing = stderr(&out).matches("which is not available on this computer").count();
+        assert_eq!(missing, failed.min(2), "{case}");
+        if failed > 1 {
+            let summary = format!("error: {failed} app(s) could not be updated; see above.");
+            assert!(stderr(&out).contains(&summary), "{case}");
+        }
+    }
+}
+
+/// A script would take 0 for done, and nothing was.
+#[test]
+fn a_question_nobody_can_answer_ends_with_1() {
+    for (args, installed) in [
+        (&["install", "eza"][..], false),
+        (&["replace", "eza"], false),
+        (&["replace", "eza"], true),
+        (&["update", "eza"], true),
+        (&["uninstall", "eza"], true),
+    ] {
+        let home = Home::new("no-answer", "cargo");
+        home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+        std::fs::create_dir_all(home.0.join("cache")).unwrap();
+        home.write("cache/index.json", &registry_with_a_cargo_package());
+        home.add_stub("ls");
+        if installed {
+            home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+        }
+
+        let out = home.run(args);
+
+        let case = format!("{args:?}, installed: {installed}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(1), "{case}");
+        assert!(
+            stderr(&out).contains("Refusing without confirmation; pass --yes."),
+            "{case}"
+        );
+        assert!(home.calls().is_empty(), "{case}");
+        assert_eq!(home.0.join("receipts/eza.toml").exists(), installed, "{case}");
+    }
+}
+
 /// The app and its receipt are gone, so an uninstall worked, and it says what
 /// it could not clean up. The next start does that once the script is free.
 #[test]
@@ -345,22 +426,11 @@ fn uninstalling_rustyard_with_its_apps_clears_the_names_last() {
     std::fs::remove_file(&script).unwrap();
     std::fs::create_dir(&script).unwrap();
     std::fs::write(script.join("keep"), "").unwrap();
-    let stub = if cfg!(windows) {
-        "stubs/cargo.cmd"
+    home.extend_stub(if cfg!(windows) {
+        "if \"%~2\"==\"ripgrep\" rmdir /s /q \"%~dp0..\\replace.ps1\"\r\n"
     } else {
-        "stubs/cargo"
-    };
-    let free = if cfg!(windows) {
-        "if \"%~2\"==\"ripgrep\" rmdir /s /q \"%~dp0..\\replace.ps1\"\r\nexit /b 0\r\n"
-    } else {
-        "if [ \"$2\" = ripgrep ]; then /bin/rm -r \"${0%/*}/../replace.sh\"; fi\nexit 0\n"
-    };
-    let rest = home.read(stub);
-    let rest = rest
-        .trim_end()
-        .strip_suffix("exit /b 0")
-        .or(rest.trim_end().strip_suffix("exit 0"));
-    home.write(stub, &format!("{}{free}", rest.unwrap()));
+        "if [ \"$2\" = ripgrep ]; then /bin/rm -r \"${0%/*}/../replace.sh\"; fi\n"
+    });
 
     let out = home.run(&["self", "uninstall", "--apps"]);
 
@@ -373,9 +443,9 @@ fn uninstalling_rustyard_with_its_apps_clears_the_names_last() {
 }
 
 /// `rustyard self uninstall --apps | head -1`: a closed output ends Rustyard at
-/// the next line it prints, which must not be between an app and its names.
+/// the next `println!`, which must not be before the apps, names and Rustyard go.
 #[test]
-fn uninstalling_every_app_gives_the_names_back_before_it_prints() {
+fn a_closed_output_does_not_stop_the_uninstall_of_everything() {
     for damaged in [false, true] {
         let home = Home::new("self-closed", "cargo");
         home.takeover("cargo");
@@ -383,6 +453,13 @@ fn uninstalling_every_app_gives_the_names_back_before_it_prints() {
         if damaged {
             home.write("receipts/other.toml", GARBAGE);
         }
+        // Not running, so it goes at once.
+        let own = home
+            .0
+            .join("Programs/Rustyard")
+            .join(format!("rustyard{}", std::env::consts::EXE_SUFFIX));
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "").unwrap();
         let mut child = home
             .command(&["self", "uninstall", "--apps"])
             .stdin(Stdio::null())
@@ -391,7 +468,7 @@ fn uninstalling_every_app_gives_the_names_back_before_it_prints() {
             .spawn()
             .unwrap();
         drop(child.stdout.take());
-        child.wait().unwrap();
+        let status = child.wait().unwrap();
 
         assert_eq!(
             home.calls(),
@@ -399,6 +476,338 @@ fn uninstalling_every_app_gives_the_names_back_before_it_prints() {
             "damaged: {damaged}"
         );
         assert!(!home.script_file().exists(), "damaged: {damaged}: {}", home.script());
+        assert!(!own.exists(), "damaged: {damaged}");
+        assert_eq!(status.code(), Some(0), "damaged: {damaged}");
+    }
+}
+
+/// The first app has every kind of line to print, and one app stays.
+fn home_with_every_kind_of_line(tag: &str) -> Home {
+    let home = Home::new(tag, "cargo");
+    home.takeover("cargo");
+    // Its own installer put it there, with a file that is not Rustyard's.
+    let method = "[method]\ntype = \"assisted\"\nformat = \"pkg\"\n";
+    let outside = if cfg!(windows) {
+        "C:/nowhere/aaa"
+    } else {
+        "/nowhere/aaa"
+    };
+    let aaa = receipt("aaa", "cargo");
+    let aaa = aaa.split("[method]").next().unwrap();
+    home.write("receipts/aaa.toml", &format!("{aaa}files = [\"{outside}\"]\n{method}"));
+    // Only Cargo is on PATH.
+    home.write("receipts/bat.toml", &receipt("bat", "homebrew"));
+    home
+}
+
+#[test]
+fn uninstalling_every_app_says_what_stays() {
+    let home = home_with_every_kind_of_line("self-lines");
+
+    let out = home.run(&["self", "uninstall", "--apps"]);
+
+    let case = said(&out);
+    assert_eq!(out.status.code(), Some(1), "{case}");
+    assert!(stdout(&out).contains("aaa uninstalled"), "{case}");
+    assert!(
+        stdout(&out).contains("left in place, because it is not Rustyard's: "),
+        "{case}"
+    );
+    assert!(stdout(&out).contains("nowhere/aaa"), "{case}");
+    assert!(
+        stdout(&out).contains("aaa was installed by the system installer"),
+        "{case}"
+    );
+    assert!(stderr(&out).lines().any(|l| l.starts_with("bat: ")), "{case}");
+}
+
+#[test]
+fn a_closed_output_keeps_the_exit_code_of_an_uninstall_of_everything() {
+    let home = home_with_every_kind_of_line("self-closed-code");
+    let mut child = home
+        .command(&["self", "uninstall", "--apps"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let status = child.wait().unwrap();
+
+    assert!(!home.0.join("receipts/aaa.toml").exists());
+    assert_eq!(home.calls(), ["uninstall eza"]);
+    assert_eq!(status.code(), Some(1));
+}
+
+/// Ended (Ctrl+C, a closed terminal) while it uninstalls the second app.
+#[test]
+fn uninstalling_every_app_says_at_once_what_is_gone() {
+    let home = Home::new("self-midway", "cargo");
+    home.takeover("cargo");
+    home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
+    // Waits with ripgrep until the test says go.
+    home.extend_stub(if cfg!(windows) {
+        ":w\r\nif \"%~2\"==\"ripgrep\" if not exist \"%~dp0go\" goto w\r\n"
+    } else {
+        "while [ \"$2\" = ripgrep ] && [ ! -e \"${0%/*}/go\" ]; do :; done\n"
+    });
+    let mut child = home
+        .command(&["self", "uninstall", "--apps"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !home.calls().contains(&"uninstall ripgrep".to_string()) {
+        assert!(start.elapsed() < DEADLINE);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let names_left = home.script_file().exists();
+    child.kill().unwrap();
+    home.write("stubs/go", "");
+    let out = child.wait_with_output().unwrap();
+
+    assert!(!names_left, "{}", said(&out));
+    assert!(!home.0.join("receipts/eza.toml").exists());
+    assert!(stdout(&out).contains("eza uninstalled"), "{}", said(&out));
+}
+
+/// The first app cannot be uninstalled, and nobody reads why.
+#[test]
+fn uninstalling_every_app_goes_on_when_its_errors_are_not_read() {
+    let home = Home::new("self-no-stderr", "cargo");
+    home.takeover("cargo");
+    // Only Cargo is on PATH.
+    home.write("receipts/bat.toml", &receipt("bat", "homebrew"));
+    home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
+    let mut child = home
+        .command(&["self", "uninstall", "--apps"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    child.wait().unwrap();
+
+    assert!(home.0.join("receipts/bat.toml").exists());
+    assert_eq!(home.calls(), ["uninstall eza", "uninstall ripgrep"]);
+    assert!(!home.script_file().exists(), "{}", home.script());
+}
+
+/// The first try takes the names out of one script and cannot read the other.
+/// The second finds nothing left to take out, but the receipt is still damaged.
+#[test]
+fn a_second_try_still_tells_of_a_damaged_receipt() {
+    // Whether eza's receipt knows that `ls` opens it.
+    for known in [true, false] {
+        let home = Home::new("self-again-damaged", "cargo");
+        home.takeover_by("eza", "cargo", "redirect", "eza");
+        if !known {
+            home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+        }
+        // Also tried again, but it never had an old name.
+        home.write("receipts/fd.toml", &receipt("fd", "cargo"));
+        home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
+        home.write("receipts/other.toml", GARBAGE);
+        let other = if cfg!(windows) { "replace.sh" } else { "replace.ps1" };
+        std::fs::create_dir(home.0.join(other)).unwrap();
+        home.extend_stub(if cfg!(windows) {
+            "if \"%~2\"==\"ripgrep\" rmdir \"%~dp0..\\replace.sh\"\r\n"
+        } else {
+            "if [ \"$2\" = ripgrep ]; then /bin/rmdir \"${0%/*}/../replace.ps1\"; fi\n"
+        });
+
+        let out = home.run(&["self", "uninstall", "--apps"]);
+
+        let case = format!("known: {known}: {}", said(&out));
+        let text = stdout(&out);
+        assert_eq!(out.status.code(), Some(0), "{case}");
+        assert!(!home.script_file().exists() && !home.0.join(other).exists(), "{case}");
+        assert!(text.contains("other.toml"), "{case}");
+        assert!(text.contains("only the old names of eza were given back"), "{case}");
+        assert!(!text.contains("names of fd"), "{case}");
+    }
+}
+
+/// bat's uninstall cannot write the missing script that eza's names need.
+/// Once eza is gone too, no script is needed and nothing is left to say.
+#[test]
+fn uninstalling_every_app_says_only_what_still_holds_at_the_end() {
+    let home = Home::new("self-outdated", "cargo");
+    home.takeover("cargo");
+    home.write("receipts/bat.toml", &receipt("bat", "cargo"));
+    let script = home.script_file();
+    std::fs::remove_file(&script).unwrap();
+    // Waits with bat until the test has blocked the script.
+    home.extend_stub(if cfg!(windows) {
+        ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
+    } else {
+        "while [ \"$2\" = bat ] && [ ! -e \"${0%/*}/go\" ]; do :; done\n"
+    });
+    let child = home
+        .command(&["self", "uninstall", "--apps"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A folder where Rustyard puts the new script first.
+    let blocked = script.with_extension(format!("tmp{}", child.id()));
+    std::fs::create_dir(&blocked).unwrap();
+    home.write("stubs/go", "");
+    let out = child.wait_with_output().unwrap();
+
+    assert_eq!(home.calls(), ["uninstall bat", "uninstall eza"]);
+    assert!(!script.exists());
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(!said(&out).contains("could not"), "{}", said(&out));
+}
+
+/// eza stays, as Homebrew is not on PATH, and its script is missing and cannot
+/// be written. That holds for bat and fd alike, so it is said once.
+#[test]
+fn uninstalling_every_app_tells_of_one_file_once() {
+    let home = Home::new("self-one-file", "cargo");
+    home.takeover("homebrew");
+    for id in ["bat", "fd"] {
+        home.write(&format!("receipts/{id}.toml"), &receipt(id, "cargo"));
+    }
+    std::fs::remove_file(home.script_file()).unwrap();
+    // Waits with bat until the test has blocked the script.
+    home.extend_stub(if cfg!(windows) {
+        ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
+    } else {
+        "while [ \"$2\" = bat ] && [ ! -e \"${0%/*}/go\" ]; do :; done\n"
+    });
+    let child = home
+        .command(&["self", "uninstall", "--apps"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::fs::create_dir(home.script_file().with_extension(format!("tmp{}", child.id()))).unwrap();
+    home.write("stubs/go", "");
+    let out = child.wait_with_output().unwrap();
+
+    assert_eq!(home.calls(), ["uninstall bat", "uninstall fd"]);
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    let notes = stdout(&out).matches("a file could not be changed").count();
+    assert_eq!(notes, 1, "{}", said(&out));
+}
+
+/// eza and fd each have a name. The script cannot be written at first; beside a
+/// damaged receipt each app then has news of its own, whether that ends or not.
+#[test]
+fn uninstalling_every_app_tells_of_each_apps_own_names() {
+    for freed in [true, false] {
+        let home = Home::new("self-own-names", "cargo");
+        let named = |id: &str, command: &str| {
+            let receipt = receipt(id, "cargo");
+            format!("{receipt}\n[[replaces]]\ncommand = \"{command}\"\nmode = \"redirect\"\nprogram = \"{id}\"\n")
+        };
+        home.write("receipts/fd.toml", &named("fd", "find"));
+        home.takeover_by("eza", "cargo", "redirect", "eza");
+        home.write("receipts/bat.toml", &receipt("bat", "cargo"));
+        home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
+        home.write("receipts/other.toml", GARBAGE);
+        // Waits with bat until the test has blocked the script.
+        home.extend_stub(if cfg!(windows) {
+            ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
+        } else {
+            "while [ \"$2\" = bat ] && [ ! -e \"${0%/*}/go\" ]; do :; done\n"
+        });
+        if freed {
+            home.extend_stub(if cfg!(windows) {
+                "if \"%~2\"==\"ripgrep\" for /d %%d in (\"%~dp0..\\replace.tmp*\") do rmdir \"%%d\"\r\n"
+            } else {
+                "if [ \"$2\" = ripgrep ]; then /bin/rmdir \"${0%/*}\"/../replace.tmp*; fi\n"
+            });
+        }
+        let child = home
+            .command(&["self", "uninstall", "--apps"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::fs::create_dir(home.script_file().with_extension(format!("tmp{}", child.id()))).unwrap();
+        home.write("stubs/go", "");
+        let out = child.wait_with_output().unwrap();
+
+        let case = format!("freed: {freed}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(if freed { 0 } else { 1 }), "{case}");
+        for id in ["eza", "fd"] {
+            let news = if freed {
+                format!("only the old names of {id} were given back")
+            } else {
+                format!("remove Rustyard's lines for {id} from")
+            };
+            assert!(stdout(&out).contains(&news), "{case}");
+        }
+    }
+}
+
+/// The whole program with a home and a .bashrc of its own. Elsewhere the tests
+/// set RUSTYARD_HOME, with which Rustyard looks at no profile, and Windows
+/// gives no program another documents folder.
+#[cfg(unix)]
+#[test]
+fn uninstalling_every_app_ends_with_the_profiles_also_with_a_closed_output() {
+    for (freed, closed) in [(false, false), (false, true), (true, true)] {
+        let home = Home::new("self-bashrc", "cargo");
+        home.takeover("cargo");
+        home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
+        home.write("receipts/other.toml", GARBAGE);
+        let dirs = if cfg!(target_os = "macos") {
+            &["Library/Application Support"][..]
+        } else {
+            &[".local/share", ".config"]
+        };
+        for dir in dirs {
+            let dir = home.0.join("user").join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::os::unix::fs::symlink(&home.0, dir.join("rustyard")).unwrap();
+        }
+        let bashrc = home.0.join("user/.bashrc");
+        let line = format!(". '{}' # Rustyard: replaced program names\n", path(&home.script_file()));
+        std::fs::write(&bashrc, [line.as_bytes(), b"# bl\xe5b\xe6r\n"].concat()).unwrap();
+        if freed {
+            home.write("stubs/utf8", &format!("{line}# mine"));
+            home.extend_stub(
+                "if [ \"$2\" = ripgrep ]; then read -r l < \"${0%/*}/utf8\"; echo \"$l\" > \"${0%/*}/../user/.bashrc\"; fi\n",
+            );
+        }
+        let mut child = home
+            .command(&["self", "uninstall", "--apps"])
+            .env_remove("RUSTYARD_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env("XDG_CACHE_HOME", home.0.join("user/cache"))
+            .env("HOME", home.0.join("user"))
+            .env("SHELL", "/bin/bash")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if closed {
+            drop(child.stdout.take());
+        }
+        let out = child.wait_with_output().unwrap();
+
+        let case = format!("freed: {freed}, closed: {closed}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(0), "{case}");
+        assert_eq!(home.calls(), ["uninstall eza", "uninstall ripgrep"], "{case}");
+        assert!(!home.script_file().exists(), "{case}");
+        let left = std::fs::read(&bashrc).unwrap();
+        let left = String::from_utf8_lossy(&left).contains("# Rustyard: replaced program names");
+        assert_eq!(left, !freed, "{case}");
+        if !closed {
+            assert_eq!(stdout(&out).matches("is not UTF-8 text").count(), 1, "{case}");
+        }
     }
 }
 

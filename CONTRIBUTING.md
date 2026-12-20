@@ -27,7 +27,7 @@ Any open-source app where Rust is the main language, or the second largest, can 
 
 2. **Open a pull request.** CI [checks the app](#how-a-new-app-is-checked) and comments with what Rustyard installs on each platform and what each check found. Read it: that is what people will get.
 
-When every check passes and CI is green, the pull request merges on its own. When a check cannot decide, a maintainer looks. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
+When every check passes and CI is green, the pull request merges on its own. If you make the app (you own its repository, are a public member of the organisation that does, or uploaded its release files) and a check needs work, the comment mentions you with what would help it pass. When a check cannot decide, a maintainer looks. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
 
 If the repository has a [funding file](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository) (`.github/FUNDING.yml`, `FUNDING.yml` or `docs/FUNDING.yml`, else the one in the owner's `.github` repository), the app's page also gets a **Support** box linking to those pages. The money goes straight to the project; Rustyard never handles it. The links come only from that file, which the project's makers control, so a manifest cannot add or change them. Custom links must be https.
 
@@ -86,8 +86,9 @@ Rustyard offers your latest stable release, the one GitHub marks as Latest, with
 id = "jj"                    # when it should differ from the file name
 description = "..."          # replaces the GitHub description
 icon = "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/logo.png"
-                             # square PNG or JPEG; only personal repos need it,
-                             # organisations get their avatar automatically
+                             # square PNG or JPEG; organisations get their avatar,
+                             # and personal repos get an icon found in the repo
+                             # (an `icons/` folder, `icon.png`, `<app>-icon.png`)
 binaries = ["rg"]            # programs to put on PATH (detected when left out)
 gui = true                   # a windowed app
 kind = "application"         # or "library" / "framework": searchable, never installed
@@ -166,6 +167,8 @@ package = "gitui"
 
 Without `arches`, a pattern counts for every CPU of that system, which is right for universal macOS builds.
 
+An override is the only source Rustyard uses on that system: if the release has no matching file, the install stops instead of trying package managers. Leave the override out when a package manager should be the fallback.
+
 ## Work on Rustyard
 
 ```
@@ -201,7 +204,18 @@ Releases are automatic: the version, tag, signed binaries and every package chan
 
 ## Maintainers
 
-A pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`) merges itself once every [New app check](#how-a-new-app-is-checked) and CI pass. To stop that, add the `hold` label. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. A check that waits runs again on its own (the New app recheck workflow, hourly). The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. The source review runs at most 5 times a day for one contributor without write access and 100 times a day in all; past that it asks for a maintainer, and a maintainer's re-run is not counted.
+Every pull request that adds an app carries one label that says whose turn it is:
+
+| Label | Whose turn |
+| --- | --- |
+| `checking` | No one yet: the New app check is running or waiting for VirusTotal. |
+| `waiting on author` | The contributor's: the check found something to fix, or a maintainer asked for changes. |
+| `waiting on maintainer` | A maintainer's: the check could not decide, or the contributor answered. |
+| `ready to merge` | No one: every check passed, and it merges itself once CI passes. |
+
+A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place and the pull request does not merge itself.
+
+A pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`) merges itself once every [New app check](#how-a-new-app-is-checked) and CI pass. To stop that, add the `hold` label. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request that only adds apps, add the `recheck` label: the check takes it off when it finishes, so it can be added again. A check that waits runs again on its own (the New app recheck workflow, hourly). The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. The source review runs at most 5 times a day for one contributor without write access and 100 times a day in all; past that it asks for a maintainer, and a maintainer's re-run is not counted.
 
 [`registry/security.toml`](registry/security.toml) pulls releases and accepts upstream changes. A merge publishes a new index within minutes.
 

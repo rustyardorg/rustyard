@@ -223,42 +223,92 @@ pub fn unreadable_note(paths: &Paths) -> Option<String> {
 
 /// What uninstalling `app_name` says when [`release`] did the work because
 /// some other receipt does not read.
-pub(crate) fn uninstall_note(paths: &Paths, app_name: &str) -> Option<String> {
+pub fn uninstall_note(paths: &Paths, app_name: &str) -> Option<String> {
     unreadable_names(paths).map(|what| format!("{what}, so only the old names of {app_name} were given back."))
+}
+
+/// Whether a script has an old name that goes with the uninstalled `r`.
+pub fn has_names(paths: &Paths, r: &Receipt) -> bool {
+    let (gone, others) = (gone(paths, r), takeovers(paths));
+    [Family::Sh, Family::Fish, Family::PowerShell]
+        .into_iter()
+        .any(|f| fs::read_to_string(generated(paths, f)).is_ok_and(|s| without(f, &s, &gone, &others) != s))
+}
+
+/// `script` without the names that go with `gone`.
+fn without(family: Family, script: &str, gone: &[Takeover], others: &[Takeover]) -> String {
+    edited(family, script, |name, text| {
+        (!goes(gone, others, family, name, text)).then(|| text.to_string())
+    })
 }
 
 /// What uninstalling `r` says when a script or a profile could not be changed.
 /// Rustyard itself `stays` or not: its next start tries again, but only when it
 /// sees a difference. With whether an old name may be left.
 pub(crate) fn left_note(paths: &Paths, r: &Receipt, why: &Error, stays: bool) -> (bool, String) {
+    let profiles = (!paths.isolated).then(|| profiles_to_check(dirs::document_dir()));
+    left_note_in(paths, r, why, stays, profiles.as_deref())
+}
+
+/// Every profile that may load a script, also of a PowerShell that is no longer
+/// on PATH. `docs` is the user's documents folder.
+fn profiles_to_check(docs: Option<PathBuf>) -> Vec<Profile> {
+    let mut all: Vec<Profile> = profiles_here().into_iter().map(|(p, _)| p).collect();
+    if let (true, Some(docs)) = (cfg!(windows), docs) {
+        all.extend(powershells(&docs).map(|(_, file)| Profile {
+            family: Family::PowerShell,
+            file,
+        }));
+    }
+    all
+}
+
+/// Both PowerShells and their profiles.
+fn powershells(docs: &Path) -> [(&'static str, PathBuf); 2] {
+    [("powershell", "WindowsPowerShell"), ("pwsh", "PowerShell")]
+        .map(|(exe, dir)| (exe, docs.join(dir).join("profile.ps1")))
+}
+
+/// [`left_note`] with these `profiles`. Without any, every script may be loaded.
+fn left_note_in(paths: &Paths, r: &Receipt, why: &Error, stays: bool, profiles: Option<&[Profile]>) -> (bool, String) {
     let unreadable = unreadable_names(paths);
     let (gone, others) = (gone(paths, r), takeovers(paths));
     let (mut with_names, mut unknown) = (Vec::new(), Vec::new());
-    let mut scripts = 0;
+    let (mut scripts, mut outdated, mut locked) = (0, false, false);
     for family in [Family::Sh, Family::Fish, Family::PowerShell] {
         let file = generated(paths, family);
+        // Nothing in a script that no profile loads reaches a terminal.
+        let loaded = || profiles.is_none_or(|all| all.iter().any(|p| p.family == family && loads(p)));
         match fs::read_to_string(&file) {
             Ok(s) => {
-                let without = edited(family, &s, |name, text| {
-                    (!goes(&gone, &others, family, name, text)).then(|| text.to_string())
-                });
-                if without != s {
-                    with_names.push(file);
+                let named = without(family, &s, &gone, &others) != s;
+                let differs = unreadable.is_none() && (others.is_empty() || s != script(family, &others));
+                if (differs || named) && loaded() {
+                    outdated |= differs;
+                    if named {
+                        with_names.push(file);
+                    }
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => unknown.push(file),
+            Err(_) => {
+                locked |= file.is_file();
+                if loaded() {
+                    unknown.push(file);
+                }
+            }
         }
         scripts += 1;
     }
+    let behind = behind(paths);
     // A script that does not open now is out of date once it does.
-    let differs = behind(paths) || (unreadable.is_none() && unknown.iter().any(|f| f.is_file()));
-    let left = differs || !with_names.is_empty() || !unknown.is_empty();
+    let differs = behind || (unreadable.is_none() && locked);
+    let left = outdated || !with_names.is_empty() || !unknown.is_empty();
     let mut note = if left {
         format!("An old name may be left in new terminals: {why}.")
     } else {
         format!(
-            "No old name of {} is left, but a shell profile could not be changed: {why}.",
+            "No old name of {} is left in new terminals, but a file could not be changed: {why}.",
             r.name
         )
     };
@@ -278,12 +328,10 @@ pub(crate) fn left_note(paths: &Paths, r: &Receipt, why: &Error, stays: bool) ->
             format!("remove any line that opens {} from {files} yourself", r.name)
         })
     } else {
-        // While a script is left, the line in the profile loads it.
-        (scripts == 0).then(|| "remove Rustyard's line from it yourself".to_string())
+        // While a script is left, the line in the profile loads it. One that is
+        // missing for other apps failed itself, and has no line.
+        (scripts == 0 && !behind).then(|| "remove Rustyard's line from it yourself".to_string())
     };
-    if let Some(what) = unreadable {
-        note += &format!(" {what}.");
-    }
     if let Some(todo) = [again, by_hand]
         .into_iter()
         .flatten()
@@ -291,7 +339,28 @@ pub(crate) fn left_note(paths: &Paths, r: &Receipt, why: &Error, stays: bool) ->
     {
         note += &format!(" When nothing blocks that file, {todo}.");
     }
+    if let Some(what) = unreadable {
+        note += &format!(" {what}.");
+    }
     (left, note)
+}
+
+/// Whether the profile has the line that loads its script, or may have it.
+fn loads(p: &Profile) -> bool {
+    has_line(p).unwrap_or(true)
+}
+
+/// Whether the profile has Rustyard's line. Fails when it does not read.
+fn has_line(p: &Profile) -> std::io::Result<bool> {
+    match fs::read(&p.file) {
+        // PowerShell also reads UTF-16, which has a NUL beside each of these.
+        Ok(mut text) => {
+            text.retain(|b| *b != 0);
+            Ok(String::from_utf8_lossy(&text).contains(MARKER))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The start of a sentence on which receipts could not be read, if any.
@@ -414,6 +483,53 @@ fn release_in(paths: &Paths, gone: &[Takeover], profiles: &[Profile]) -> Result<
     edit_scripts(paths, profiles, |family, name, old| {
         (!goes(gone, &others, family, name, old)).then(|| old.to_string())
     })
+}
+
+/// The end of `self uninstall --apps`. A try that removes a script but cannot
+/// change the profile that loads it finds nothing to do the next time, so this
+/// takes Rustyard's line out of each profile whose script is gone. `first` is
+/// what the first tries said and `said` what the user will read. What to add
+/// to that: one note for each profile that cannot be changed.
+pub fn clear_lines(paths: &Paths, first: &[String], said: &[String]) -> Vec<String> {
+    if paths.isolated {
+        return Vec::new();
+    }
+    let profiles: Vec<Profile> = profiles_here().into_iter().map(|(p, _)| p).collect();
+    clear_lines_in(paths, first, said, &profiles)
+}
+
+/// Safe beside a damaged receipt: its app's names need the script, not only the
+/// line, and `sync` writes both again once the receipt reads.
+fn clear_lines_in(paths: &Paths, first: &[String], said: &[String], profiles: &[Profile]) -> Vec<String> {
+    if !takeovers(paths).is_empty() {
+        return Vec::new();
+    }
+    let tells = |notes: &[String], why: &str| notes.iter().any(|n| n.contains(why));
+    let mut out = Vec::new();
+    for p in profiles.iter().filter(|p| !generated(paths, p.family).exists()) {
+        let line = has_line(p);
+        if matches!(line, Ok(false)) {
+            continue;
+        }
+        let Err(why) = edit_profile(&p.file, None) else {
+            continue;
+        };
+        let why = why.to_string();
+        // Nobody knows what a profile that does not read has. A first try only
+        // needed to change it when Rustyard had a script for it, and may have
+        // failed for another reason.
+        let file = p.file.display();
+        let tried = tells(first, &format!("{file}:")) || tells(first, &format!("{file} "));
+        if tells(said, &why) || (line.is_err() && !tried) {
+            continue;
+        }
+        let is = if line.is_ok() { "is" } else { "may be" };
+        out.push(format!(
+            "Rustyard's line {is} left in a shell profile, where it loads nothing now: {why}. \
+             When nothing blocks that file, remove the line yourself."
+        ));
+    }
+    out
 }
 
 /// Whether the entry `text` for `name` goes with `gone`, where one without a
@@ -540,13 +656,9 @@ fn profiles_here() -> Vec<(Profile, Allowed)> {
     let mut add = |family, file, allowed: Allowed| out.push((Profile { family, file }, allowed));
     if cfg!(windows) {
         if let Some(docs) = dirs::document_dir() {
-            for (exe, dir) in [("powershell", "WindowsPowerShell"), ("pwsh", "PowerShell")] {
+            for (exe, file) in powershells(&docs) {
                 if which(exe).is_some() {
-                    add(
-                        Family::PowerShell,
-                        docs.join(dir).join("profile.ps1"),
-                        Box::new(move || scripts_allowed(exe)),
-                    );
+                    add(Family::PowerShell, file, Box::new(move || scripts_allowed(exe)));
                 }
             }
         }

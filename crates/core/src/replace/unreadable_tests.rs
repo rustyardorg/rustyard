@@ -585,6 +585,403 @@ fn a_note_on_a_profile_alone_says_no_name_is_left() {
     }
 }
 
+/// The last app goes and its script cannot be removed. Without the line in a
+/// profile that loads it, no terminal has the name.
+#[test]
+fn a_script_that_no_profile_loads_leaves_no_name() {
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    for loaded in [false, true] {
+        let (dir, paths) = paths_in("note-unloaded");
+        let eza = receipt("eza", "ls", Mode::Redirect);
+        let profiles = [Profile {
+            family,
+            file: dir.join("profile"),
+        }];
+        write(&paths, &eza.replaces, &profiles).unwrap();
+        let loads = fs::read(&profiles[0].file).unwrap();
+        let script = block(&paths, family);
+        let why = write(&paths, &[], &profiles).expect_err("the script is blocked");
+        assert!(!profiles[0].file.exists());
+        if loaded {
+            fs::write(&profiles[0].file, &loads).unwrap();
+        }
+
+        let (left, note) = left_note_in(&paths, &eza, &why, false, Some(&profiles));
+
+        let case = format!("loaded: {loaded}: {note}");
+        assert_eq!(left, loaded, "{case}");
+        assert_eq!(note.contains("An old name may be left"), loaded, "{case}");
+        assert_eq!(note.contains("No old name of eza is left"), !loaded, "{case}");
+        assert_eq!(note.contains("yourself"), loaded, "{case}");
+        assert!(note.contains(&script.display().to_string()), "{case}");
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// bat's name is missing then, and there is no line to remove from any file.
+#[test]
+fn a_script_that_is_missing_leaves_no_name() {
+    for stays in [false, true] {
+        let (dir, paths) = paths_in("note-missing");
+        receipts::save(&paths, &receipt("bat", "cat", Mode::Redirect)).unwrap();
+        let mut rg = receipt("ripgrep", "x", Mode::Redirect);
+        rg.replaces.clear();
+        let script = native(&paths);
+        fs::create_dir_all(script.with_extension(format!("tmp{}", std::process::id()))).unwrap();
+
+        let (left, note) = crate::install::give_back_names(&rg, &paths, stays);
+
+        let note = note.expect("the script could not be written");
+        assert!(!script.exists());
+        assert!(!left, "{note}");
+        assert!(note.contains("No old name of ripgrep is left"), "{note}");
+        assert!(note.contains(&script.display().to_string()), "{note}");
+        assert!(!note.contains("yourself"), "{note}");
+        assert_eq!(note.contains("open Rustyard again"), stays, "{note}");
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// Neither eza's name after its uninstall nor an installed eza's old program
+/// reaches a terminal from a script that no profile loads.
+#[test]
+fn an_outdated_script_counts_only_when_a_profile_loads_it() {
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    let why = Error::new("in use");
+    for (stale, profile) in [
+        (true, "loads it"),
+        (true, "gone"),
+        (true, "unreadable"),
+        (true, "UTF-16"),
+        (true, "another shell's"),
+        (false, "loads it"),
+        (false, "gone"),
+    ] {
+        let loaded = !["gone", "another shell's"].contains(&profile);
+        let (dir, paths) = paths_in("note-outdated");
+        let mut eza = receipt("eza", "ls", Mode::Redirect);
+        let mut profiles = [Profile {
+            family,
+            file: dir.join("profile"),
+        }];
+        write(&paths, &eza.replaces, &profiles).unwrap();
+        let loads = fs::read_to_string(&profiles[0].file).unwrap();
+        let removed = if stale {
+            eza.clone()
+        } else {
+            eza.replaces[0].program = "new-eza".into();
+            receipts::save(&paths, &eza).unwrap();
+            let mut rg = receipt("ripgrep", "x", Mode::Redirect);
+            rg.replaces.clear();
+            rg
+        };
+        if profile != "loads it" {
+            fs::remove_file(&profiles[0].file).unwrap();
+        }
+        if profile == "unreadable" {
+            fs::create_dir(&profiles[0].file).unwrap();
+        }
+        if profile == "UTF-16" {
+            // As Out-File of Windows PowerShell writes it.
+            let wide = format!("\u{feff}{loads}");
+            let wide: Vec<u8> = wide.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            fs::write(&profiles[0].file, wide).unwrap();
+        }
+        if profile == "another shell's" {
+            fs::write(&profiles[0].file, &loads).unwrap();
+            // One without a script here: fish gets one everywhere but on Windows.
+            profiles[0].family = if cfg!(windows) {
+                Family::Fish
+            } else {
+                Family::PowerShell
+            };
+        }
+
+        let (left, note) = left_note_in(&paths, &removed, &why, false, Some(&profiles));
+
+        let case = format!("stale: {stale}, profile {profile}: {note}");
+        assert_eq!(left, loaded, "{case}");
+        assert_eq!(note.contains("An old name may be left"), loaded, "{case}");
+        assert_eq!(note.contains("lines for eza"), stale && loaded, "{case}");
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// The only app's uninstall removes the script, but cannot change the profile
+/// that loads it. The end of `self uninstall --apps` takes the line out, or
+/// says once that it may be left.
+#[test]
+fn the_end_of_an_uninstall_of_everything_comes_back_to_a_profile() {
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    for (damaged, freed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (dir, paths) = paths_in("forgotten-profile");
+        let eza = receipt("eza", "ls", Mode::Redirect);
+        let profiles = [Profile {
+            family,
+            file: dir.join("profile"),
+        }];
+        write(&paths, &eza.replaces, &profiles).unwrap();
+        if damaged {
+            fs::create_dir_all(&paths.receipts).unwrap();
+            fs::write(paths.receipts.join("other.toml"), "id = [not toml").unwrap();
+        }
+        let loads = fs::read(&profiles[0].file).unwrap();
+        fs::write(&profiles[0].file, [&loads[..], b"# bl\xe5b\xe6r\n"].concat()).unwrap();
+        let first = if damaged {
+            release_in(&paths, &gone(&paths, &eza), &profiles).map(|_| ())
+        } else {
+            write(&paths, &[], &profiles)
+        };
+        let first = first.unwrap_err().to_string();
+        assert!(first.contains("is not UTF-8 text"), "{first}");
+        if freed {
+            fs::write(&profiles[0].file, &loads).unwrap();
+        }
+
+        let notes = clear_lines_in(&paths, &[], &[], &profiles);
+
+        let case = format!("damaged: {damaged}, freed: {freed}: {notes:?}");
+        assert_eq!(notes.len(), usize::from(!freed), "{case}");
+        assert_eq!(profiles[0].file.exists(), !freed, "{case}");
+        if !freed {
+            assert!(notes[0].contains(&first), "{case}");
+            // An app's own note may have said it already.
+            assert!(clear_lines_in(&paths, &[], &notes, &profiles).is_empty(), "{case}");
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// A line is left alone while its script is there, or while an installed app
+/// has an old name, and a profile without the line is never touched.
+#[test]
+fn the_end_of_an_uninstall_of_everything_changes_no_other_profile() {
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    for case in ["no line", "a script", "an app with a name"] {
+        let (dir, paths) = paths_in("other-profiles");
+        let bat = receipt("bat", "cat", Mode::Redirect);
+        let profiles = [Profile {
+            family,
+            file: dir.join("profile"),
+        }];
+        write(&paths, &bat.replaces, &profiles).unwrap();
+        if case == "an app with a name" {
+            receipts::save(&paths, &bat).unwrap();
+        }
+        if case != "a script" {
+            fs::remove_file(generated(&paths, family)).unwrap();
+        }
+        if case == "no line" {
+            fs::write(&profiles[0].file, b"# bl\xe5b\xe6r\n").unwrap();
+        }
+        let before = fs::read(&profiles[0].file).unwrap();
+
+        let notes = clear_lines_in(&paths, &[], &[], &profiles);
+
+        assert!(notes.is_empty(), "{case}: {notes:?}");
+        assert_eq!(fs::read(&profiles[0].file).ok(), Some(before), "{case}");
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// Nobody knows whether a profile that cannot be read has the line, so it is
+/// only told of when a first try needed to change it.
+#[test]
+fn the_end_of_an_uninstall_of_everything_tells_of_an_unreadable_profile_only_after_a_try() {
+    let (dir, paths) = paths_in("unreadable-profile");
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    let file = dir.join("profile");
+    fs::create_dir(&file).unwrap();
+    let why = edit_profile(&file, None).unwrap_err().to_string();
+    let name = file.display().to_string();
+    let profiles = [Profile { family, file }];
+    // Another program may have blocked the file in another way by now, and one
+    // profile's name can be the start of another's.
+    for (first, tried) in [
+        (None, false),
+        (Some(why.clone()), true),
+        (Some(format!("could not write {name}: Access is denied.")), true),
+        (
+            Some(format!("{name} is not UTF-8 text, so Rustyard left it alone")),
+            true,
+        ),
+        (Some(format!("could not write {name}.ps1: Access is denied.")), false),
+    ] {
+        let first: Vec<String> = first
+            .map(|why| format!("No old name of eza is left, but a file could not be changed: {why}."))
+            .into_iter()
+            .collect();
+
+        let notes = clear_lines_in(&paths, &first, &[], &profiles);
+
+        assert_eq!(notes.len(), usize::from(tried), "{first:?}: {notes:?}");
+        assert!(
+            notes.iter().all(|n| n.contains("may be left") && n.contains(&why)),
+            "{notes:?}"
+        );
+    }
+    fs::remove_dir_all(dir).ok();
+}
+
+/// The app of a damaged receipt may have names, but nothing loads them without
+/// the script. Once its receipt reads, the script and the line come back.
+#[test]
+fn a_cleared_line_comes_back_with_the_names_of_a_repaired_receipt() {
+    let (dir, paths) = paths_in("cleared-line");
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    let bat = receipt("bat", "cat", Mode::Redirect);
+    let profiles = [Profile {
+        family,
+        file: dir.join("profile"),
+    }];
+    write(&paths, &bat.replaces, &profiles).unwrap();
+    let before = fs::read(&profiles[0].file).unwrap();
+    fs::remove_file(generated(&paths, family)).unwrap();
+    fs::create_dir_all(&paths.receipts).unwrap();
+    fs::write(paths.receipts.join("bat.toml"), "id = [not toml").unwrap();
+
+    assert!(clear_lines_in(&paths, &[], &[], &profiles).is_empty());
+
+    assert!(!profiles[0].file.exists());
+    receipts::save(&paths, &bat).unwrap();
+    assert!(behind(&paths), "the next start of Rustyard must see work");
+    write(&paths, &takeovers(&paths), &profiles).unwrap();
+    assert_eq!(fs::read(&profiles[0].file).ok(), Some(before));
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Beside a damaged receipt, one app's uninstall says nothing of a profile
+/// when there is no script: the app has no name there to give back.
+#[test]
+fn an_uninstall_without_a_script_says_nothing_of_a_profile() {
+    let family = if cfg!(windows) { Family::PowerShell } else { Family::Sh };
+    for case in ["unreadable", "not UTF-8, with the line"] {
+        let (dir, paths) = paths_in("no-script");
+        let file = dir.join("profile");
+        if case == "unreadable" {
+            fs::create_dir(&file).unwrap();
+        } else {
+            fs::write(&file, [MARKER.as_bytes(), b" bl\xe5b\xe6r\n"].concat()).unwrap();
+        }
+        let eza = receipt("eza", "ls", Mode::Redirect);
+
+        let changed = release_in(&paths, &gone(&paths, &eza), &[Profile { family, file }]);
+
+        assert!(!changed.expect(case));
+        fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// No profile on this computer can load a script of this shell: Windows has no
+/// fish, and elsewhere Rustyard leaves PowerShell alone.
+#[test]
+fn a_note_goes_by_the_profiles_of_this_computer() {
+    let (dir, mut paths) = paths_in("note-real-profiles");
+    let family = if cfg!(windows) {
+        Family::Fish
+    } else {
+        Family::PowerShell
+    };
+    let eza = receipt("eza", "ls", Mode::Redirect);
+    fs::write(generated(&paths, family), script(family, &eza.replaces)).unwrap();
+    for isolated in [true, false] {
+        paths.isolated = isolated;
+
+        let (left, note) = left_note(&paths, &eza, &Error::new("in use"), false);
+
+        assert_eq!(left, isolated, "{note}");
+    }
+    fs::remove_dir_all(dir).ok();
+}
+
+/// bat's own receipt is damaged, so its name in the script is not left behind,
+/// and no start of Rustyard changes the script before that receipt reads.
+#[test]
+fn names_of_a_damaged_receipt_are_not_left_behind() {
+    let (dir, paths) = paths_in("note-damaged-names");
+    synced(&paths, &receipt("bat", "cat", Mode::Redirect));
+    fs::write(paths.receipts.join("bat.toml"), "id = [not toml").unwrap();
+    let mut rg = receipt("ripgrep", "x", Mode::Redirect);
+    rg.replaces.clear();
+
+    let (left, note) = left_note(&paths, &rg, &Error::new("in use"), true);
+
+    assert!(!left, "{note}");
+    assert!(!note.contains("open Rustyard again"), "{note}");
+    fs::remove_dir_all(dir).ok();
+}
+
+/// PowerShell may be off the PATH now and its profile still load the script.
+#[cfg(windows)]
+#[test]
+fn a_note_looks_at_the_profile_of_a_powershell_that_is_not_on_path() {
+    let docs = PathBuf::from(r"C:\nowhere\Documents");
+    let files: Vec<PathBuf> = profiles_to_check(Some(docs.clone()))
+        .into_iter()
+        .map(|p| p.file)
+        .collect();
+    for dir in ["WindowsPowerShell", "PowerShell"] {
+        let file = docs.join(dir).join("profile.ps1");
+        assert!(files.contains(&file), "{files:?}");
+    }
+}
+
+/// The script cannot even be read. Once it can, the next start repairs it.
+#[test]
+fn a_locked_script_is_repaired_at_the_next_start() {
+    let (dir, paths) = paths_in("note-locked");
+    let eza = receipt("eza", "ls", Mode::Redirect);
+    synced(&paths, &eza);
+    receipts::delete(&paths, "eza").unwrap();
+    let script = native(&paths);
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new().read(true).share_mode(0).open(&script).unwrap()
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Two scripts here: only the locked one may say it.
+        fs::remove_file(generated(&paths, Family::Fish)).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&script).is_ok() {
+            fs::remove_dir_all(dir).ok();
+            return; // root reads it anyway
+        }
+    }
+
+    let (left, note) = left_note(&paths, &eza, &Error::new("in use"), true);
+    // No start changes the script while a receipt is damaged.
+    fs::write(paths.receipts.join("other.toml"), "id = [not toml").unwrap();
+    let (_, damaged) = left_note(&paths, &eza, &Error::new("in use"), true);
+
+    #[cfg(windows)]
+    drop(held);
+    assert!(left, "{note}");
+    assert!(note.contains("open Rustyard again"), "{note}");
+    assert!(!damaged.contains("open Rustyard again"), "{damaged}");
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Beside a damaged receipt, "that file" must not read as the receipt.
+#[test]
+fn that_file_in_a_note_is_the_one_that_could_not_be_changed() {
+    let (dir, paths) = paths_in("note-that-file");
+    fs::create_dir_all(&paths.receipts).unwrap();
+    fs::write(paths.receipts.join("other.toml"), "id = [not toml").unwrap();
+    let eza = receipt("eza", "ls", Mode::Redirect);
+    let why = Error::new("could not write profile.ps1: in use");
+
+    let (left, note) = left_note(&paths, &eza, &why, false);
+
+    assert!(!left, "{note}");
+    let after = note.split("profile.ps1: in use.").nth(1).expect(&note);
+    assert!(after.starts_with(" When nothing blocks that file, "), "{note}");
+    assert!(after.contains("other.toml"), "{note}");
+    fs::remove_dir_all(dir).ok();
+}
+
 /// `self uninstall --apps` has no next start to promise.
 #[test]
 fn only_a_rustyard_that_stays_is_to_be_opened_again() {

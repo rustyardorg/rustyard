@@ -171,7 +171,7 @@ impl Run {
 
 /// A bar that sweeps across its track: something is happening, nobody
 /// knows how much is left.
-pub(super) fn sweep<'a>(phase: f32) -> Element<'a, Message> {
+pub(super) fn sweep<'a, M: 'a>(phase: f32) -> Element<'a, M> {
     // A third of the track slides in from the left and out at the right.
     let start = phase * 130.0 - 30.0;
     let (left, right) = (start.max(0.0), (start + 30.0).min(100.0));
@@ -229,7 +229,7 @@ impl Rustyard {
             let words = text(r.step.words()).size(12).style(move |t: &Theme| text::Style {
                 color: Some(match tone {
                     Some(tone) => style::tone(t, tone),
-                    None if r.step == Step::Waiting => style::faint(t),
+                    None if r.step == Step::Waiting => style::pending(t),
                     None => style::muted(t),
                 }),
             });
@@ -260,7 +260,9 @@ impl Rustyard {
             );
         }
         let list: Element<'_, Message> = if n > 5 {
-            container(scrollable(list).width(FILL)).max_height(340).into()
+            container(scrollable(list).spacing(style::SCROLLBAR_GAP).width(FILL))
+                .max_height(340)
+                .into()
         } else {
             list.into()
         };

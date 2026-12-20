@@ -124,7 +124,8 @@ pub enum SelfCommand {
     /// Remove Rustyard installed with `self install`. The apps it installed
     /// stay unless you pass --apps.
     Uninstall {
-        /// Also uninstall every app Rustyard installed.
+        /// Also uninstall the apps Rustyard installed, except those that came
+        /// with an installer of their own: remove these under Installed apps.
         #[arg(long)]
         apps: bool,
     },
@@ -150,49 +151,60 @@ fn run_self(cmd: SelfCommand) -> Result<()> {
             println!("Open Rustyard from the Start menu, or run `rustyard` in a new terminal.");
         }
         SelfCommand::Uninstall { apps } => {
+            // `println!` ends Rustyard when the output is closed, which must not
+            // be before everything is gone.
+            let say = |line: String| drop(writeln!(std::io::stdout(), "{line}"));
             let mut failed = 0;
             let mut names_left = false;
             if apps {
-                // Printed last: a closed output ends Rustyard, which must not
-                // be before the names are given back.
-                let (mut lines, mut notes, mut again) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut notes, mut again, mut first) = (Vec::new(), Vec::new(), Vec::new());
                 for r in receipts::load_all(&paths) {
                     match install::remove(&r, &paths, true) {
                         Ok(out) => {
-                            lines.push(format!("{} uninstalled ({} items removed).", r.name, out.removed.len()));
+                            let had_names = replace::has_names(&paths, &r);
+                            if let (_, Some(note)) = install::give_back_names(&r, &paths, false) {
+                                again.push((r.clone(), had_names));
+                                first.push(note);
+                            }
+                            say(format!("{} uninstalled ({} items removed).", r.name, out.removed.len()));
                             for k in out.kept {
                                 let k = k.display();
-                                lines.push(format!("  left in place, because it is not Rustyard's: {k}"));
+                                say(format!("  left in place, because it is not Rustyard's: {k}"));
                             }
-                            lines.extend(out.message.map(|m| format!("  {m}")));
-                            match install::give_back_names(&r, &paths, false) {
-                                (true, _) => again.push(r),
-                                (false, note) => notes.extend(note),
+                            if let Some(m) = out.message {
+                                say(format!("  {m}"));
                             }
                         }
                         Err(e) => {
                             failed += 1;
-                            eprintln!("{}: {e}", r.name);
+                            let _ = writeln!(std::io::stderr(), "{}: {e}", r.name);
                         }
                     }
                 }
-                // Once more, as no later start of Rustyard repairs what is left.
-                for r in again {
+                // Once more, as no later start of Rustyard repairs what is left,
+                // and a later app may have made the first note untrue.
+                let mut told = false;
+                for (r, had_names) in again {
                     let (left, note) = install::give_back_names(&r, &paths, false);
                     names_left |= left;
-                    notes.extend(note);
+                    let given_back = replace::uninstall_note(&paths, &r.name);
+                    // With no name left, what still fails is the same for every
+                    // app by now.
+                    if !left && note.is_some() && note != given_back && std::mem::replace(&mut told, true) {
+                        continue;
+                    }
+                    // The first try may have taken out all it could.
+                    notes.extend(note.or(given_back.filter(|_| had_names)));
                 }
+                notes.extend(replace::clear_lines(&paths, &first, &notes));
                 for (i, note) in notes.iter().enumerate() {
                     if !notes[..i].contains(note) {
-                        lines.push(note.clone());
+                        say(note.clone());
                     }
-                }
-                for line in lines {
-                    println!("{line}");
                 }
             }
             for s in self_install::uninstall(&paths)? {
-                println!("{s}");
+                say(s);
             }
             let apps = (failed > 0).then(|| format!("{failed} app(s) could not be uninstalled"));
             let names = names_left.then(|| "some old names may be left".to_string());
@@ -307,18 +319,38 @@ fn installed_id(paths: &Paths, index: &Index, name: &str, os: Os) -> String {
     resolve(index, name, os).map_or_else(|_| name.to_string(), |a| a.id().to_string())
 }
 
-fn confirm(question: &str, yes: bool) -> bool {
+/// The user's answer. Fails when nobody can give one, as a script would take
+/// "no" for done.
+fn confirm(question: &str, yes: bool) -> Result<bool> {
     if yes {
-        return true;
+        return Ok(true);
     }
     if !std::io::stdin().is_terminal() {
-        eprintln!("{question} Refusing without confirmation; pass --yes.");
-        return false;
+        bail!("{question} Refusing without confirmation; pass --yes.");
     }
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
     let mut s = String::new();
-    std::io::stdin().read_line(&mut s).is_ok() && matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
+    Ok(std::io::stdin().read_line(&mut s).is_ok() && matches!(s.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+/// Counts the updates that failed, after saying why, so that the rest still run.
+#[derive(Default)]
+struct Failed(usize);
+
+impl Failed {
+    fn add(&mut self, name: &str, why: &rustyard_core::Error) {
+        self.0 += 1;
+        // `eprintln!` would end Rustyard when nobody reads its errors.
+        let _ = writeln!(std::io::stderr(), "{name}: {why}");
+    }
+
+    fn check(self) -> Result<()> {
+        if self.0 > 0 {
+            bail!("{} app(s) could not be updated; see above.", self.0);
+        }
+        Ok(())
+    }
 }
 
 fn progress(p: Progress) {
@@ -371,7 +403,7 @@ fn update_self(ctx: &Ctx, yes: bool, auto: bool) -> Result<()> {
         bail!("Rustyard {VERSION} → {new}. {}", m.sentence());
     }
     println!("Rustyard {VERSION} → {new}");
-    if !confirm("Update Rustyard?", yes) {
+    if !confirm("Update Rustyard?", yes)? {
         return Ok(());
     }
     let Some(exe) = exe else {
@@ -417,7 +449,7 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, verb: &str) -> Result<bool> {
     if plan.elevated {
         println!("  The system will ask for an administrator password.");
     }
-    if !confirm(&format!("{verb} {}?", app.manifest.name), yes) {
+    if !confirm(&format!("{verb} {}?", app.manifest.name), yes)? {
         return Ok(false);
     }
     let Installed { receipt: r, note } = install::execute(&plan, app, &ctx.host, &ctx.paths, true, &mut progress)?;
@@ -573,7 +605,7 @@ pub fn run(cmd: Command) -> Result<()> {
             let p: Vec<_> = a.meta.platforms.iter().map(|o| o.label()).collect();
             println!("  Platforms:  {}", if p.is_empty() { "–".into() } else { p.join(", ") });
             if let Some(tested) = a.tested_summary() {
-                println!("  Tested:     {tested}");
+                println!("  Checked:    {tested}");
             }
             for alt in &a.manifest.alternatives_to {
                 println!(
@@ -673,7 +705,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 "  The old program stays installed. Undo with `rustyard restore {}`.",
                 app.id()
             );
-            if confirm(&question, yes) {
+            if confirm(&question, yes)? {
                 println!("{}", replace::apply(&ctx.paths, app, &names, mode)?);
             }
         }
@@ -747,6 +779,7 @@ pub fn run(cmd: Command) -> Result<()> {
         Command::Update { auto: true, .. } => {
             ctx.sync(true);
             let installed = receipts::load_all(&ctx.paths);
+            let mut failed = Failed::default();
             for u in install::updates(&ctx.index, &installed) {
                 if !ctx.config.auto_update.contains(&u.id) {
                     continue;
@@ -760,7 +793,7 @@ pub fn run(cmd: Command) -> Result<()> {
                                 println!("{} updated to {}.", r.name, version::display(&r.version));
                                 warn_of(note);
                             }
-                            Err(e) => eprintln!("{}: {e}", u.name),
+                            Err(e) => failed.add(&u.name, &e),
                         }
                     }
                     Ok(_) => println!(
@@ -769,13 +802,14 @@ pub fn run(cmd: Command) -> Result<()> {
                         version::display(&u.latest),
                         u.id
                     ),
-                    Err(e) => eprintln!("{}: {e}", u.name),
+                    Err(e) => failed.add(&u.name, &e),
                 }
             }
             if ctx.config.auto_update.contains(self_update::ID) && self_update::available(&ctx.index, VERSION).is_some()
             {
                 update_self(&ctx, true, true)?;
             }
+            failed.check()?;
         }
         Command::Update { app, all, yes, .. } => {
             ctx.sync(true);
@@ -826,11 +860,13 @@ pub fn run(cmd: Command) -> Result<()> {
             if selected.is_empty() {
                 println!("Nothing to update.");
             }
+            let mut failed = Failed::default();
             for u in selected {
                 if let Err(e) = install_one(&ctx, &u.id, yes, "Update") {
-                    eprintln!("{}: {e}", u.name);
+                    failed.add(&u.name, &e);
                 }
             }
+            failed.check()?;
         }
         Command::Uninstall { app, yes } => {
             let id = ctx.installed_id(&app);
@@ -840,7 +876,7 @@ pub fn run(cmd: Command) -> Result<()> {
             if let Method::Package { manager, package } = &r.method {
                 println!("  Command: {}", manager.command(Task::Remove, package)?.display());
             }
-            if !confirm(&format!("Uninstall {}?", version::titled(&r.name, &r.version)), yes) {
+            if !confirm(&format!("Uninstall {}?", version::titled(&r.name, &r.version)), yes)? {
                 return Ok(());
             }
             let out = install::uninstall(&r, &ctx.paths, true)?;
@@ -953,6 +989,23 @@ fn truncate(s: &str, n: usize) -> String {
 mod tests {
     use super::*;
     use rustyard_core::registry::bundled;
+
+    /// `install::remove` runs no uninstaller for `Method::Assisted`.
+    #[test]
+    fn the_help_says_which_apps_self_uninstall_leaves() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let uninstall = cli
+            .find_subcommand("self")
+            .and_then(|s| s.find_subcommand("uninstall"))
+            .unwrap();
+        let apps = uninstall.get_arguments().find(|a| a.get_id() == "apps").unwrap();
+        let help = apps.get_help().unwrap().to_string();
+        assert!(
+            help.contains("except those that came with an installer of their own"),
+            "{help}"
+        );
+    }
 
     #[test]
     fn installed_id_accepts_what_install_accepts() {

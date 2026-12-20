@@ -13,7 +13,7 @@ The quick commands for each system are in the [README](../README.md#install). Th
 
 No package manager? Download Rustyard from [rustyard.store](https://rustyard.store/get/). On macOS and Linux, unpack it and run it.
 
-On Windows the download is the Rustyard setup: open it, choose OK, and it installs Rustyard as the [script](#windows) does, then opens it. If SmartScreen warns you, choose More info, then Run anyway. `rustyard-...-setup.exe --silent` installs with no questions, for scripts. The zip is the portable option: run `rustyard` from it to try Rustyard without installing.
+On Windows the download is the Rustyard setup: open it and choose Install. It installs Rustyard as the [script](#windows) does, and Open Rustyard then starts it. If SmartScreen warns you, choose More info, then Run anyway. `rustyard-...-setup.exe --silent` installs with no questions, for scripts. The zip is the portable option: run `rustyard` from it to try Rustyard without installing.
 
 Or take the file for your system from the [latest release](https://github.com/rustyardorg/rustyard/releases/latest):
 
@@ -103,6 +103,6 @@ Ask me before running anything with sudo or administrator rights.
 
 ## Updates
 
-Rustyard tells you when a new version is out. A downloaded copy, or one from `install.sh`, [updates itself](HOW-IT-WORKS.md#updates). A copy from the Homebrew cask updates with one click: Rustyard runs `brew upgrade --cask rustyardorg/tap/rustyard` for you and shows its progress.
+Rustyard tells you when a new version is out. A copy you downloaded for Windows or Linux, or one from `install.sh`, [updates itself](HOW-IT-WORKS.md#updates). On macOS, download the new `Rustyard.app` and put it in place of the old one. A copy from the Homebrew cask updates with one click: Rustyard runs `brew upgrade --cask rustyardorg/tap/rustyard` for you and shows its progress.
 
 The `rustyard-cli` formula updates with `brew upgrade rustyardorg/tap/rustyard-cli`. Other package managers update there, and the Updates page gives the command to copy: `scoop update rustyard`, `winget upgrade --exact --id Rustyard.Rustyard`, `yay -Syu`, `nix profile upgrade rustyard`, or the new `.deb` or `.rpm`.
