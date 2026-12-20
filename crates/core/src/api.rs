@@ -434,14 +434,35 @@ pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord>
 /// part, most such apps first. `apps` counts only apps in the category, and
 /// with `os` only claims that hold on that system.
 pub fn offered_features(index: &Index, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
-    let in_category = |a: &&App| category.is_none_or(|c| a.manifest.category.as_deref() == Some(c));
+    let apps: Vec<&App> = index.apps.iter().filter(|a| in_category(a, category)).collect();
+    offered_among(index, category, &apps, os)
+}
+
+/// Like [`offered_features`], but for the apps the words `text` find in
+/// the category: what is worth pressing next is what those apps have.
+/// With no words, the same as [`offered_features`].
+pub fn offered_for_search(index: &Index, text: &str, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
+    if text.trim().is_empty() {
+        return offered_features(index, category, os);
+    }
+    let apps: Vec<&App> = crate::search::search(index, text, os)
+        .into_iter()
+        .map(|h| h.app)
+        .filter(|a| in_category(a, category))
+        .collect();
+    offered_among(index, category, &apps, os)
+}
+
+fn in_category(app: &App, category: Option<&str>) -> bool {
+    category.is_none_or(|c| app.manifest.category.as_deref() == Some(c))
+}
+
+fn offered_among(index: &Index, category: Option<&str>, apps: &[&App], os: Option<Os>) -> Vec<FeatureRecord> {
     let mut offered: Vec<FeatureRecord> = features_for(index, category)
         .into_iter()
         .map(|mut f| {
-            f.apps = index
-                .apps
+            f.apps = apps
                 .iter()
-                .filter(in_category)
                 .filter(|a| {
                     a.meta
                         .features
@@ -913,6 +934,27 @@ mod tests {
         assert!(offered_features(&index, Some("games"), None).is_empty());
         let all = offered_features(&index, None, None);
         assert!(all.len() >= terminal.len() && all.iter().all(|f| f.apps > 0));
+    }
+
+    #[test]
+    fn search_results_offer_what_the_apps_found_are_known_to_have() {
+        let index = crate::search::feature_tests::index();
+        let ids =
+            |list: Vec<FeatureRecord>| -> Vec<(String, usize)> { list.into_iter().map(|f| (f.id, f.apps)).collect() };
+        let found = crate::search::search(&index, "editor", None);
+        let offered = ids(offered_for_search(&index, "editor", None, None));
+        assert!(!offered.is_empty());
+        for (id, apps) in &offered {
+            let known = found
+                .iter()
+                .filter(|h| h.app.meta.features.iter().any(|c| &c.feature == id && c.state.has()))
+                .count();
+            assert_eq!(*apps, known, "{id} is counted over the apps \"editor\" finds");
+        }
+        let everywhere = ids(offered_features(&index, None, None));
+        assert_ne!(offered, everywhere, "the words narrow what is offered");
+        assert_eq!(ids(offered_for_search(&index, "  ", None, None)), everywhere);
+        assert!(offered_for_search(&index, "zzzz-no-such-app", None, None).is_empty());
     }
 
     #[test]

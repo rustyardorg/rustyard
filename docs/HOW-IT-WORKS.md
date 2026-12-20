@@ -60,7 +60,7 @@ Search also reads features from the words, such as GPU rendering in "terminal wi
 - `--without` keeps apps with no claim. A feature cannot be both needed and left out.
 - A name that is not a feature is refused with the closest ids.
 - A claim limited to some systems counts only there: the app, the website and the CLI read claims for your system (or the one picked under "Works on"), the API and remote MCP server for `os`.
-- The app and the website offer only features some app in the category is known to have, most such apps first. The website keeps the pressed features in its address (`need=splits`), so a filtered list can be shared.
+- The app and the website offer only features some app in the list is known to have, most such apps first: on a category's page the apps in it, in search results the apps the words find. The website keeps the pressed features in its address (`need=splits`), so a filtered list can be shared.
 
 Every surface runs the same search code on your device, and CI checks that the website lists the same apps as the CLI.
 

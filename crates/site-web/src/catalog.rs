@@ -737,7 +737,7 @@ impl Catalog {
             return;
         };
         let os = parse_os(&self.os.borrow()).or(parse_os(self.system));
-        let offered = search.offered(&self.category.borrow(), os);
+        let offered = search.offered(&self.query(), &self.category.borrow(), os);
         let all: Vec<String> = self.feature_chips.iter().filter_map(|c| data(c, "feature")).collect();
         let open = self.features_open.get();
         let need = self.need.borrow();
@@ -815,6 +815,7 @@ impl Catalog {
             let (c, from) = (self.clone(), field.clone());
             on(field, "input", move |_| {
                 c.mirror(&from);
+                c.arrange_features();
                 c.remember();
                 c.fresh();
             });

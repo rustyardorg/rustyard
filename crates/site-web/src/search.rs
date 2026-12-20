@@ -160,12 +160,12 @@ impl Search {
         Some(wording::nothing_known(&self.index, &q.need, narrowed))
     }
 
-    /// The features to offer as chips for `category`, or for every app when
-    /// it is empty: those some app there is known to have, most such apps
-    /// first.
-    pub fn offered(&self, category: &str, os: Option<Os>) -> Vec<String> {
+    /// The features to offer as chips for the apps the words `text` find in
+    /// `category`, or in every category when it is empty: those some of
+    /// these apps are known to have, most such apps first.
+    pub fn offered(&self, text: &str, category: &str, os: Option<Os>) -> Vec<String> {
         let category = Some(category).filter(|c| !c.is_empty());
-        api::offered_features(&self.index, category, os)
+        api::offered_for_search(&self.index, text, category, os)
             .into_iter()
             .map(|f| f.id)
             .collect()
@@ -396,15 +396,15 @@ mod tests {
                 .into_iter()
                 .map(|f| f.id)
                 .collect();
-            assert_eq!(site.offered(category, None), want, "{category}");
+            assert_eq!(site.offered("", category, None), want, "{category}");
         }
-        let terminal = site.offered("terminal", None);
+        let terminal = site.offered("", "terminal", None);
         assert!(terminal.contains(&"vim-keybindings".to_string()), "{terminal:?}");
         assert!(
             !terminal.contains(&"lsp".to_string()),
             "no terminal is known to have it"
         );
-        assert!(site.offered("productivity", None).is_empty());
+        assert!(site.offered("", "productivity", None).is_empty());
         assert!(site.applies("lsp", "terminal") && site.applies("lsp", ""));
         assert!(!site.applies("lsp", "media"));
         assert!(!site.applies("no-such-feature", ""));

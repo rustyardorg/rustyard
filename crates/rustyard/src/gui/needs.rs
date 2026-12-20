@@ -55,18 +55,23 @@ impl Rustyard {
         }
     }
 
-    /// The ids of the features some app in `category`, or any app, is known
-    /// to have, the ones most of them have first.
-    fn offered(&self, category: Option<&str>) -> Vec<String> {
+    /// The ids of the features some app the words `text` find in
+    /// `category`, or any app, is known to have, the ones most of them have
+    /// first.
+    fn offered(&self, text: &str, category: Option<&str>) -> Vec<String> {
+        let text = text.trim();
         let mut offered = self.offered.borrow_mut();
         let fresh = offered.as_ref().is_some_and(|o| {
-            o.category.as_deref() == category && std::ptr::eq(o.index.as_ptr(), Arc::as_ptr(&self.index))
+            o.text == text
+                && o.category.as_deref() == category
+                && std::ptr::eq(o.index.as_ptr(), Arc::as_ptr(&self.index))
         });
         if !fresh {
             *offered = Some(Offered {
+                text: text.to_string(),
                 category: category.map(str::to_string),
                 index: Arc::downgrade(&self.index),
-                ids: api::offered_features(&self.index, category, Some(self.host.platform.os))
+                ids: api::offered_for_search(&self.index, text, category, Some(self.host.platform.os))
                     .into_iter()
                     .map(|f| f.id)
                     .collect(),
@@ -77,10 +82,10 @@ impl Rustyard {
 
     /// The features offered as filters for the list on screen: on a
     /// category's page those some app in it is known to have, in search
-    /// results those any app is known to have, the ones most apps have
-    /// first. Features pressed are always among them.
+    /// results those some app the words find is known to have, the ones
+    /// most of them have first. Features pressed are always among them.
     pub(super) fn feature_chips(&self) -> Vec<&Feature> {
-        let offered = self.offered(self.list_category());
+        let offered = self.offered(&self.query, self.list_category());
         let pressed = self.need.iter().filter(|id| !offered.contains(id));
         pressed
             .chain(offered.iter())
@@ -117,7 +122,7 @@ impl Rustyard {
     /// Keeps the features asked for that some app in `category`, or any
     /// app, is still known to have.
     pub(super) fn keep_needs_for(&mut self, category: Option<&str>) {
-        let offered = self.offered(category);
+        let offered = self.offered("", category);
         self.need.retain(|id| offered.contains(id));
         if self.need.is_empty() {
             self.include_unknown = false;
@@ -367,7 +372,7 @@ mod tests {
         let _ = app.update(Message::Query("terminal".into()));
         assert_eq!(
             chip_ids(&app),
-            ["gpu-rendering", "splits", "vim-keybindings", "terminal-images"],
+            ["gpu-rendering", "splits", "terminal-images"],
             "the most known first, and none for tabs, which no app claims"
         );
         assert!(app.feature_filters().is_some());
@@ -376,6 +381,26 @@ mod tests {
         assert!(chip_ids(&app).is_empty());
         assert!(app.feature_filters().is_none(), "no row at all");
         let _ = app.view();
+    }
+
+    #[test]
+    fn search_results_offer_what_the_apps_found_are_known_to_have() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("editor".into()));
+        let editor: Vec<String> = chip_ids(&app).into_iter().map(str::to_string).collect();
+        assert!(editor.contains(&"vim-keybindings".to_string()), "{editor:?}");
+        assert!(
+            !editor.contains(&"gpu-rendering".to_string()),
+            "no editor found claims it: {editor:?}"
+        );
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        let _ = app.update(Message::Query("terminal".into()));
+        assert_eq!(
+            chip_ids(&app)[0],
+            "vim-keybindings",
+            "a pressed chip stays while the words change"
+        );
+        assert!(chip_ids(&app).contains(&"gpu-rendering"));
     }
 
     #[test]

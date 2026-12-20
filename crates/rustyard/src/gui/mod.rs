@@ -171,6 +171,7 @@ struct Searched {
 /// The features offered as filters for a category, or for all apps, kept
 /// between frames.
 struct Offered {
+    text: String,
     category: Option<String>,
     index: std::sync::Weak<Index>,
     ids: Vec<String>,
