@@ -222,8 +222,9 @@ fn for_row<'a>(old: &str, rel: Relation, line: f32) -> Element<'a, Message> {
         .into()
 }
 
-/// What a card `width` wide says: its `logo` and the marks on the app, the
-/// name, what it is for, the description and the `meta` row.
+/// What a card `width` wide says: its `logo` and the marks on the app with
+/// the `notes` on the features asked for, the name, what it is for, the
+/// description and the `meta` row.
 fn card_body<'a>(
     app: &'a App,
     old: &str,
@@ -231,6 +232,7 @@ fn card_body<'a>(
     width: f32,
     logo: Element<'a, Message>,
     meta: Row<'a, Message>,
+    notes: Vec<String>,
 ) -> Element<'a, Message> {
     let line = width - 44.0;
     // About how many characters of the name fit.
@@ -248,6 +250,9 @@ fn card_body<'a>(
     }
     for mark in trust_marks(app) {
         marks = marks.push(mark);
+    }
+    for note in notes {
+        marks = marks.push(pill(clip(&note, (line / 9.0) as usize), Tone::Neutral));
     }
     let mut what = column![card_heading(clip(&app.manifest.name, big), false)];
     if !old.is_empty() {
@@ -380,7 +385,7 @@ impl Rustyard {
         }
         meta = meta.push(Space::new().width(FILL)).push(self.action(app));
         let logo = self.framed(app.id(), &app.manifest.name, 46.0);
-        let body = card_body(app, &old, rel, width, logo, meta);
+        let body = card_body(app, &old, rel, width, logo, meta, self.coverage_parts(app));
         let art = pixels::dissolve(Ink::Orange, seed(app.id()))
             .cell(6.0)
             .corner(style::CARD_RADIUS)
@@ -538,6 +543,9 @@ impl Rustyard {
         }
         if app.partial_rust() {
             name = name.push(partly_rust(app));
+        }
+        if let Some(note) = self.coverage_note(app) {
+            name = name.push(muted(note).size(13).wrapping(text::Wrapping::None));
         }
         let line = row![
             self.framed(app.id(), &app.manifest.name, 36.0),
@@ -1069,35 +1077,49 @@ impl Rustyard {
 
     /// What a search found, the closest first.
     fn results(&self) -> Element<'_, Message> {
-        let (count, hits) = self.found(self.shown);
-        if count == 0 {
+        let (count, hits, unknown) = self.found(self.shown);
+        if count == 0 && self.need.is_empty() {
             return empty_search(&self.query);
         }
         let rows: Vec<Element<'_, Message>> = hits
             .into_iter()
             .map(|(app, replaces)| self.result_row(app, replaces))
             .collect();
+        let body: Element<'_, Message> = match rows.is_empty() {
+            true => muted(self.none_known()).size(14).into(),
+            false => list(rows, [2, 0]),
+        };
         column![
             group_title(&match count {
+                0 => format!("No results for “{}”", self.query.trim()),
                 1 => format!("1 result for “{}”", self.query.trim()),
                 n => format!("{n} results for “{}”", self.query.trim()),
             }),
-            list(rows, [2, 0]),
+            self.feature_filters(),
+            body,
             self.more_button(count),
+            self.unknown_note(count - unknown.listed, unknown),
         ]
         .spacing(16)
         .into()
     }
 
-    /// How many apps the query finds, and the first `limit` of them. Searches
-    /// only when the query or the index changed since the last frame.
-    fn found(&self, limit: usize) -> (usize, Vec<(&App, Replaces)>) {
+    /// How many apps the query finds with the features pressed, the first
+    /// `limit` of them, and the apps no claim speaks of. Searches only when
+    /// the query, the features or the index changed since the last frame.
+    pub(super) fn found(&self, limit: usize) -> (usize, Vec<(&App, Replaces)>, needs::Unknown) {
         let mut searched = self.searched.borrow_mut();
-        let fresh = searched
-            .as_ref()
-            .is_some_and(|s| s.query == self.query && std::ptr::eq(s.index.as_ptr(), Arc::as_ptr(&self.index)));
+        let fresh = searched.as_ref().is_some_and(|s| {
+            s.query == self.query
+                && s.need == self.need
+                && s.include_unknown == self.include_unknown
+                && std::ptr::eq(s.index.as_ptr(), Arc::as_ptr(&self.index))
+        });
         if !fresh {
-            let hits = search::search(&self.index, &self.query, Some(self.host.platform.os))
+            let found = search::find(&self.index, &self.list_query(&self.query, None, false));
+            let unknown = self.unknowns(&found);
+            let hits = found
+                .hits
                 .into_iter()
                 .filter_map(|h| {
                     let at = self.index.apps.iter().position(|a| std::ptr::eq(a, h.app))?;
@@ -1106,21 +1128,33 @@ impl Rustyard {
                 .collect();
             *searched = Some(Searched {
                 query: self.query.clone(),
+                need: self.need.clone(),
+                include_unknown: self.include_unknown,
                 index: Arc::downgrade(&self.index),
                 hits,
+                unknown,
             });
         }
-        let hits = &searched.as_ref().expect("searched just above").hits;
-        let shown = hits
+        let searched = searched.as_ref().expect("searched just above");
+        let shown = searched
+            .hits
             .iter()
             .take(limit)
             .map(|(at, replaces)| (&self.index.apps[*at], replaces.clone()))
             .collect();
-        (hits.len(), shown)
+        (searched.hits.len(), shown, searched.unknown)
     }
 
-    /// Every app, or a category's, in the order picked.
-    pub(super) fn browse(&self) -> Element<'_, Message> {
+    /// The apps a category page lists, in order, and those no claim speaks
+    /// of. With features pressed they come as search finds them, the apps
+    /// known to have them all fully first; without, in the order picked.
+    pub(super) fn browsed(&self) -> (Vec<&App>, needs::Unknown) {
+        if !self.need.is_empty() {
+            let q = self.list_query("", self.category.as_deref(), self.desktop_only);
+            let found = search::find(&self.index, &q);
+            let unknown = self.unknowns(&found);
+            return (found.hits.into_iter().map(|h| h.app).collect(), unknown);
+        }
         let mut apps: Vec<&App> = self
             .index
             .apps
@@ -1132,6 +1166,12 @@ impl Rustyard {
             Sort::Recent => apps.sort_by(|a, b| b.meta.released_at.cmp(&a.meta.released_at)),
             Sort::Name => apps.sort_by_key(|a| a.manifest.name.to_lowercase()),
         }
+        (apps, needs::Unknown::default())
+    }
+
+    /// Every app, or a category's, in the order picked.
+    pub(super) fn browse(&self) -> Element<'_, Message> {
+        let (apps, unknown) = self.browsed();
         let count = apps.len();
         let title = self
             .category
@@ -1171,13 +1211,25 @@ impl Rustyard {
                     .style(|t: &Theme| text::Style {
                         color: Some(style::heading(t)),
                     }),
-                faint(format!("{count} apps")).size(16),
+                faint(match count {
+                    1 => "1 app".to_string(),
+                    n => format!("{n} apps"),
+                })
+                .size(16),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
-            row![sorts, desktop, Space::new().width(FILL)]
-                .spacing(10)
-                .align_y(Alignment::Center),
+            row![
+                match self.need.is_empty() {
+                    true => Element::from(sorts),
+                    false => faint("Apps known to have them fully come first").size(13).into(),
+                },
+                desktop,
+                Space::new().width(FILL)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+            self.feature_filters(),
         ]
         .spacing(14);
         let (cols, width) = self.columns();
@@ -1186,14 +1238,23 @@ impl Rustyard {
             .take(self.shown)
             .map(|a| self.card(a, None, width))
             .collect();
-        let body: Element<'_, Message> = if cards.is_empty() {
+        let body: Element<'_, Message> = if !cards.is_empty() {
+            grid(cards, cols)
+        } else if !self.need.is_empty() {
+            muted(self.none_known()).size(14).into()
+        } else {
             muted("No desktop apps here yet. Turn off “Desktop apps only” to see the rest.")
                 .size(14)
                 .into()
-        } else {
-            grid(cards, cols)
         };
-        column![head, body, self.more_button(count)].spacing(22).into()
+        column![
+            head,
+            body,
+            self.more_button(count),
+            self.unknown_note(count - unknown.listed, unknown),
+        ]
+        .spacing(22)
+        .into()
     }
 
     fn back_label(&self) -> &'static str {
@@ -2250,7 +2311,15 @@ mod tests {
         let old: Vec<&str> = alts.iter().map(|a| index.incumbent_name(a.name())).collect();
         let logo = Space::new().width(46).height(46).into();
         let meta = row![Space::new().width(FILL)];
-        card_body(app, &old.join(", "), app.manifest.overall_relation(), width, logo, meta)
+        card_body(
+            app,
+            &old.join(", "),
+            app.manifest.overall_relation(),
+            width,
+            logo,
+            meta,
+            Vec::new(),
+        )
     }
 
     #[test]

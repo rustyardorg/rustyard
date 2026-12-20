@@ -7,6 +7,7 @@ mod chrome;
 mod dialog;
 mod icons;
 mod library;
+mod needs;
 mod onboard;
 mod own;
 mod pixels;
@@ -153,12 +154,15 @@ struct Found {
     partial: Vec<String>,
 }
 
-/// Discover's results for `query` against `index`, as positions in its app
-/// list, so a frame does not search again.
+/// Discover's results for `query` and the features asked for against
+/// `index`, as positions in its app list, so a frame does not search again.
 struct Searched {
     query: String,
+    need: Vec<String>,
+    include_unknown: bool,
     index: std::sync::Weak<Index>,
     hits: Vec<(usize, Replaces)>,
+    unknown: needs::Unknown,
 }
 
 /// The program a search hit replaces, and how closely.
@@ -182,6 +186,13 @@ enum Message {
     FilterInstalled(String),
     /// Show only one category on Discover, or all of them.
     Category(Option<String>),
+    /// Require this feature, by id, in the list shown, or stop requiring it.
+    Need(String),
+    ClearNeeds,
+    /// Also list apps no claim speaks of for a feature required.
+    IncludeUnknown(bool),
+    /// Show every feature filter, or only the first few.
+    MoreFeatures,
     Open(String),
     Back,
     ToggleTech,
@@ -330,6 +341,11 @@ struct Rustyard {
     walk: Option<onboard::Walk>,
     sort: Sort,
     desktop_only: bool,
+    /// Ids of the features every app listed must be known to have.
+    need: Vec<String>,
+    include_unknown: bool,
+    /// Every feature filter is shown, not only the first few.
+    all_features: bool,
     categories_open: bool,
     featured: usize,
 }
@@ -953,6 +969,9 @@ impl Rustyard {
             walk: None,
             sort: Sort::Popular,
             desktop_only: false,
+            need: Vec::new(),
+            include_unknown: false,
+            all_features: false,
             categories_open: false,
             featured: 0,
         };
