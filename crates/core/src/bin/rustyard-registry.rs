@@ -55,8 +55,10 @@
 //!
 //!   rustyard-registry quotes <registry-dir> [<id>...]
 //!       Fetches the evidence of every claim with a quote and checks that the
-//!       quote is on the page, or for a claim drawn from GitHub topics, that
-//!       it is one of the repository's topics. A missing quote or a page that
+//!       quote is on the page, or for an upstream claim on the repository
+//!       itself, that it is one of its topics or in its description. A page
+//!       is read as HTML when it starts as one or its link is not a Markdown
+//!       file. A missing quote or a page that
 //!       is gone (HTTP 404 or 410) fails the check; pages that cannot be
 //!       fetched for another reason are listed apart and do not.
 //!
@@ -1373,9 +1375,10 @@ fn append_claims(
 }
 
 /// Every quote in the claims of the named applications, or of all, must be
-/// on its evidence page, or among the repository's topics for a claim drawn
-/// from them. A page that is gone fails the check; one that cannot be
-/// fetched for another reason is reported apart and does not.
+/// on its evidence page, or for an upstream claim on the repository itself
+/// one of its topics or in its description. A page that is gone fails the
+/// check; one that cannot be fetched for another reason is reported apart
+/// and does not.
 fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
     let (manifests, incumbents, _) = validate(dir)?;
     let (_, claims) = features(dir, &manifests, &incumbents)?;
@@ -1390,14 +1393,17 @@ fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
             let Some(quote) = &claim.quote else {
                 continue;
             };
-            let topics = topics_evidence(claim);
-            let key = match topics {
-                Some((owner, repo)) => format!("topics of {owner}/{repo}"),
+            let repository = repository_evidence(claim);
+            let key = match repository {
+                Some((owner, repo)) => format!("repository {owner}/{repo}"),
                 None => suggest::raw_url(&claim.evidence),
             };
-            let evidence = pages.entry(key).or_insert_with(|| match topics {
+            let evidence = pages.entry(key).or_insert_with(|| match repository {
                 Some((owner, repo)) => match github::repo(owner, repo) {
-                    Ok(Some(r)) => Evidence::Topics(r.topics),
+                    Ok(Some(r)) => Evidence::Repository {
+                        topics: r.topics,
+                        description: r.description.unwrap_or_default(),
+                    },
                     Ok(None) => Evidence::Gone,
                     Err(e) => Evidence::Unfetched(e.to_string()),
                 },
@@ -1407,7 +1413,7 @@ fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
                     Err(e) => Evidence::Unfetched(e.to_string()),
                 },
             });
-            match quote_check(quote, evidence) {
+            match quote_check(quote, &claim.evidence, evidence) {
                 QuoteCheck::Found => found += 1,
                 QuoteCheck::Missing(why) => {
                     missing.push(format!("{id}/{}: {quote:?} {why} {}", claim.feature, claim.evidence))
@@ -1436,8 +1442,11 @@ fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
 /// What a quote is checked against.
 enum Evidence {
     Text(String),
-    /// A repository's GitHub topics.
-    Topics(Vec<String>),
+    /// A repository's GitHub topics and description.
+    Repository {
+        topics: Vec<String>,
+        description: String,
+    },
     /// The page or repository is gone: HTTP 404 or 410.
     Gone,
     /// The page could not be fetched, for this reason.
@@ -1452,20 +1461,26 @@ enum QuoteCheck {
     Unchecked(String),
 }
 
-fn quote_check(quote: &str, evidence: &Evidence) -> QuoteCheck {
+/// Whether `quote` is in `evidence`, fetched from the link `url`.
+fn quote_check(quote: &str, url: &str, evidence: &Evidence) -> QuoteCheck {
     match evidence {
-        Evidence::Text(text) if suggest::quote_on_page(quote, text) => QuoteCheck::Found,
+        Evidence::Text(text) if suggest::quote_on_page(quote, text, url) => QuoteCheck::Found,
         Evidence::Text(_) => QuoteCheck::Missing("is not on"),
-        Evidence::Topics(topics) if suggest::quote_in_topics(quote, topics) => QuoteCheck::Found,
-        Evidence::Topics(_) => QuoteCheck::Missing("is not a topic of"),
+        Evidence::Repository { topics, description }
+            if suggest::quote_in_topics(quote, topics) || suggest::quote_in_description(quote, description) =>
+        {
+            QuoteCheck::Found
+        }
+        Evidence::Repository { .. } => QuoteCheck::Missing("is neither a topic of nor in the description of"),
         Evidence::Gone => QuoteCheck::Missing("is quoted from a page that is gone:"),
         Evidence::Unfetched(e) => QuoteCheck::Unchecked(e.clone()),
     }
 }
 
-/// The repository whose topics a claim was drawn from: an upstream claim
-/// whose evidence is the repository itself, as topic drafts have.
-fn topics_evidence(claim: &Claim) -> Option<(&str, &str)> {
+/// The repository whose topics or description a claim was drawn from: an
+/// upstream claim whose evidence is the repository itself, as topic drafts
+/// have.
+fn repository_evidence(claim: &Claim) -> Option<(&str, &str)> {
     if claim.source != ClaimSource::Upstream {
         return None;
     }
@@ -2175,21 +2190,52 @@ mod tests {
 
     #[test]
     fn a_gone_page_or_a_missing_topic_fails_the_quote_check() {
+        let readme = "https://github.com/o/r/blob/abc/README.md";
         let page = Evidence::Text("It has a TUI.".into());
-        assert_eq!(quote_check("It has a TUI.", &page), QuoteCheck::Found);
+        assert_eq!(quote_check("It has a TUI.", readme, &page), QuoteCheck::Found);
         assert!(matches!(
-            quote_check("tui", &Evidence::Text("intuitive".into())),
+            quote_check("tui", readme, &Evidence::Text("intuitive".into())),
             QuoteCheck::Missing(_)
         ));
         assert!(matches!(
-            quote_check("It has a TUI.", &Evidence::Gone),
+            quote_check("It has a TUI.", readme, &Evidence::Gone),
             QuoteCheck::Missing(_)
         ));
-        let topics = Evidence::Topics(vec!["cli".into(), "tui".into()]);
-        assert_eq!(quote_check("tui", &topics), QuoteCheck::Found);
-        assert!(matches!(quote_check("mcp", &topics), QuoteCheck::Missing(_)));
+        let root = "https://github.com/o/r";
+        let repository = Evidence::Repository {
+            topics: vec!["cli".into(), "tui".into()],
+            description: "A cat(1) clone with wings.".into(),
+        };
+        assert_eq!(quote_check("tui", root, &repository), QuoteCheck::Found);
+        assert_eq!(
+            quote_check("A cat(1) clone with wings.", root, &repository),
+            QuoteCheck::Found
+        );
+        assert!(matches!(quote_check("mcp", root, &repository), QuoteCheck::Missing(_)));
+        assert!(matches!(
+            quote_check("clone with win", root, &repository),
+            QuoteCheck::Missing(_)
+        ));
         let offline = Evidence::Unfetched("timed out".into());
-        assert_eq!(quote_check("tui", &offline), QuoteCheck::Unchecked("timed out".into()));
+        assert_eq!(
+            quote_check("tui", root, &offline),
+            QuoteCheck::Unchecked("timed out".into())
+        );
+    }
+
+    #[test]
+    fn a_markdown_readme_that_shows_html_is_read_as_markdown() {
+        let page = Evidence::Text("# Tpl\n\nIt writes `<html>` and has [themes][t].\n\n[t]: https://x/themes\n".into());
+        let readme = "https://github.com/o/r/blob/abc/README.md";
+        assert_eq!(
+            quote_check("It writes <html> and has themes.", readme, &page),
+            QuoteCheck::Found
+        );
+        let html = Evidence::Text("<!-- built -->\n<head></head><p>It has <b>themes</b>.</p>".into());
+        assert_eq!(
+            quote_check("It has themes.", "https://example.org/docs/", &html),
+            QuoteCheck::Found
+        );
     }
 
     #[test]
@@ -2205,15 +2251,15 @@ mod tests {
             os: Vec::new(),
         };
         let root = claim(ClaimSource::Upstream, "https://github.com/o/r");
-        assert_eq!(topics_evidence(&root), Some(("o", "r")));
+        assert_eq!(repository_evidence(&root), Some(("o", "r")));
         assert_eq!(
-            topics_evidence(&claim(ClaimSource::Upstream, "https://github.com/o/r/")),
+            repository_evidence(&claim(ClaimSource::Upstream, "https://github.com/o/r/")),
             Some(("o", "r"))
         );
         let file = claim(ClaimSource::Upstream, "https://github.com/o/r/blob/abc/README.md");
-        assert_eq!(topics_evidence(&file), None);
+        assert_eq!(repository_evidence(&file), None);
         assert_eq!(
-            topics_evidence(&claim(ClaimSource::Extracted, "https://github.com/o/r")),
+            repository_evidence(&claim(ClaimSource::Extracted, "https://github.com/o/r")),
             None
         );
     }

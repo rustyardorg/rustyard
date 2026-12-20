@@ -41,7 +41,7 @@ pub fn suggest(features: &[Feature], app: &Sources) -> Vec<Suggestion> {
     };
     let mut found: Vec<Suggestion> = Vec::new();
     if let Some((evidence, text)) = app.readme {
-        let page = Page::new(text);
+        let page = Page::new(text, starts_as_html(text));
         for block in blocks(text).into_iter().filter(|b| !is_not_prose(&b.text)) {
             for sentence in sentences(&block.text) {
                 for (feature, state) in mentions(&vocabulary, &block, sentence) {
@@ -118,11 +118,34 @@ pub fn raw_url(evidence: &str) -> String {
     }
 }
 
-/// Whether `quote` is on `page` as a reader sees it (see [`readable`]),
-/// word for word and starting and ending at word edges, with whitespace
-/// collapsed in both.
-pub fn quote_on_page(quote: &str, page: &str) -> bool {
-    Page::new(page).has(quote)
+/// Whether `quote` is on `page`, fetched from `evidence`, as a reader sees
+/// it (see [`readable`]), word for word and starting and ending at word
+/// edges, with whitespace collapsed in both. The page is read as HTML when
+/// it starts as an HTML document or `evidence` is not a Markdown file.
+pub fn quote_on_page(quote: &str, page: &str, evidence: &str) -> bool {
+    Page::new(page, starts_as_html(page) || !is_markdown_file(evidence)).has(quote)
+}
+
+/// Whether `quote` is in a repository's GitHub description, word for word
+/// and at word edges.
+pub fn quote_in_description(quote: &str, description: &str) -> bool {
+    let quote = squash(quote);
+    !quote.is_empty() && contains_at_word_edges(&squash(description), &quote)
+}
+
+/// Whether `evidence` links a Markdown file: a file in a GitHub repository
+/// that [`is_markdown`], or any page whose name ends in a Markdown
+/// extension. A web page such as `https://example.org/docs/` is not one.
+fn is_markdown_file(evidence: &str) -> bool {
+    let url = raw_url(evidence);
+    let url = url.split('?').next().unwrap_or_default();
+    match url.strip_prefix("https://raw.githubusercontent.com/") {
+        Some(rest) => rest.splitn(4, '/').nth(3).is_some_and(is_markdown),
+        None => {
+            let name = url.rsplit('/').next().unwrap_or_default();
+            name.contains('.') && is_markdown(name)
+        }
+    }
 }
 
 /// Whether `quote` is one of a repository's GitHub topics, word for word:
@@ -138,9 +161,9 @@ struct Page {
 }
 
 impl Page {
-    fn new(text: &str) -> Self {
+    fn new(text: &str, html: bool) -> Self {
         Page {
-            seen: squash(&readable(text)),
+            seen: squash(&readable_as(text, html)),
         }
     }
 
@@ -178,9 +201,14 @@ pub fn squash(text: &str) -> String {
 /// per line: no tags (nor scripts and styles), comments, images, link
 /// reference definitions or emoji shortcodes, entities decoded, links as
 /// their text, and no emphasis marks, code ticks, heading hashes, list
-/// markers, task boxes or table pipes.
+/// markers, task boxes or table pipes. The page is read as HTML only when
+/// it starts as an HTML document.
 pub fn readable(page: &str) -> String {
-    let text = without_escapes(&without_markup(page));
+    readable_as(page, starts_as_html(page))
+}
+
+fn readable_as(page: &str, html: bool) -> String {
+    let text = without_escapes(&without_markup(page, html));
     let text = text.replace("**", "").replace("__", "").replace('`', "");
     let lines: Vec<String> = text.lines().map(without_line_marks).collect();
     without_emphasis(&lines.join("\n"))
@@ -188,8 +216,8 @@ pub fn readable(page: &str) -> String {
 
 /// The page with tags, entities, images and link targets gone, lines kept.
 /// Code in a Markdown page stays as it is written.
-fn without_markup(page: &str) -> String {
-    if looks_like_html(page) {
+fn without_markup(page: &str, html: bool) -> String {
+    if html {
         return unescape(&html_text(page));
     }
     let (text, code) = code_hidden(page);
@@ -198,9 +226,12 @@ fn without_markup(page: &str) -> String {
     code_shown(&without_shortcodes(&text), &code)
 }
 
-fn looks_like_html(page: &str) -> bool {
-    let start: String = page.chars().take(2000).collect::<String>().to_lowercase();
-    start.contains("<html") || start.contains("<!doctype html")
+/// Whether a page starts, after whitespace and a byte order mark, as an
+/// HTML document. A Markdown page can hold `<html>` further down.
+fn starts_as_html(page: &str) -> bool {
+    let start = page.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let start: String = start.chars().take(14).collect::<String>().to_lowercase();
+    start.starts_with("<!doctype html") || start.starts_with("<html")
 }
 
 /// Marks where a piece of code was taken out of a page, around its number.
@@ -840,7 +871,7 @@ enum Kind {
 /// Code blocks and tables are left out: they are not sentences.
 fn blocks(page: &str) -> Vec<Block> {
     let mut reader = Blocks::default();
-    for line in without_markup(page).lines() {
+    for line in without_markup(page, starts_as_html(page)).lines() {
         reader.line(line);
     }
     reader.flush();
@@ -896,9 +927,9 @@ impl Blocks {
     }
 
     fn heading(&mut self, level: usize, title: &str) {
-        let first = level == 1 && !self.done.iter().any(|b| b.kind == Kind::Heading);
-        self.headings.retain(|(l, _, _)| *l < level);
         let title = inline(title);
+        let first = level == 1 && !self.done.iter().any(|b| b.kind == Kind::Heading) && !names_plans(&title);
+        self.headings.retain(|(l, _, _)| *l < level);
         self.headings.push((level, title.clone(), first));
         self.push(Kind::Heading, title);
     }
@@ -1031,6 +1062,7 @@ const NOT_FEATURES: &[&[&str]] = &[
     &["policy"],
     &["architecture"],
     &["other", "tools"],
+    &["tools", "compatible"],
     &["other", "programs"],
     &["other", "projects"],
     &["sister", "projects"],
@@ -1101,9 +1133,17 @@ const NOT_FEATURES: &[&[&str]] = &[
     &["ideas"],
     &["benchmark"],
     &["benchmarks"],
-    &["table", "of", "contents"],
-    &["contents"],
+    &["unsupported"],
+    &["not", "supported"],
+    &["unavailable"],
+    &["deprecated"],
+    &["removed"],
 ];
+
+/// Words in a heading that say the text right under it, and not the
+/// sections below it, is no part of what the app does: a table of contents
+/// can hold every other section.
+const NOT_FEATURES_RIGHT_UNDER: &[&[&str]] = &[&["table", "of", "contents"], &["contents"]];
 
 /// Words that, in a heading, say what is under it is not what the app does:
 /// "What this is, and isn't". A lead line can say "but is not limited to".
@@ -1152,6 +1192,15 @@ const PLANNED: &[&[&str]] = &[
     &["upcoming"],
     &["eventually"],
     &["someday"],
+    &["tbd"],
+    &["tba"],
+    &["is", "coming"],
+    &["are", "coming"],
+    &["is", "working", "on"],
+    &["are", "working", "on"],
+    &["re", "working", "on"],
+    &["am", "working", "on"],
+    &["currently", "working", "on"],
     &["in", "the", "works"],
     &["in", "the", "future"],
     &["future", "release"],
@@ -1161,17 +1210,47 @@ const PLANNED: &[&[&str]] = &[
     &["future", "update"],
     &["future", "updates"],
     &["would", "like", "to"],
-    &["will", "add"],
-    &["will", "support"],
     &["will", "be", "added"],
     &["will", "be", "supported"],
     &["will", "be", "available"],
     &["will", "be", "implemented"],
 ];
 
+/// Words that say what follows them is still to come: "we will support
+/// themes", but not "themes you add will support dark mode".
+const PLANNED_BEFORE: &[&[&str]] = &[&["will", "add"], &["will", "support"]];
+
+/// Words after "upcoming" or "eventually" that make it about what the app
+/// shows or does now: "upcoming events", "eventually consistent".
+const NOT_PLANNED_AFTER: &[&str] = &[
+    "consistent",
+    "consistency",
+    "event",
+    "events",
+    "task",
+    "tasks",
+    "meeting",
+    "meetings",
+    "appointments",
+    "deadlines",
+    "reminders",
+    "releases",
+    "episodes",
+    "birthdays",
+    "bills",
+    "payments",
+];
+
 /// Words that say a feature is still to come in a heading, besides
 /// [`PLANNED`]. In a sentence, "a todo app" is about to-do lists.
 const PLANNED_IN_HEADINGS: &[&[&str]] = &[&["todo"], &["future"], &["next", "steps"]];
+
+/// Whether a heading is about plans: it says so, or starts with "todo",
+/// "future" or "next steps". "Tick: a todo app" names an app.
+fn names_plans(heading: &str) -> bool {
+    let words: Vec<String> = words_of(heading).collect();
+    says_planned(&words) || PLANNED_IN_HEADINGS.iter().any(|p| starts_with(&words, p))
+}
 
 /// Words that say a feature is there only in part: experimental, off until
 /// you turn it on, or only in a paid edition. Those need a person.
@@ -1192,12 +1271,116 @@ const CAVEATS: &[&[&str]] = &[
     &["premium"],
     &["paid", "plan"],
     &["paid", "version"],
+    &["is", "disabled"],
+    &["are", "disabled"],
+    &["temporarily", "disabled"],
+    &["currently", "disabled"],
+    &["temporarily", "unavailable"],
 ];
 
 /// Words that say what the sentence names comes from a plugin or an
 /// extension: "themes are available as a plugin". Only the plugins feature
 /// itself is named then.
 const ADD_ONS: &[&str] = &["plugin", "plugins", "extension", "extensions", "addon", "addons"];
+
+/// Words that tie a feature to an add-on named after it: "themes are
+/// available via a plugin".
+const ADD_ON_LINKS: &[&str] = &["via", "as", "through", "using", "from", "with", "by", "in"];
+
+/// How many words may stand between a feature's name and an add-on that
+/// brings it: "themes and split panes are available as plugins".
+const ADD_ON_REACH: usize = 6;
+
+/// Words after a plugin or an extension that make what follows in the
+/// clause come from it: "plugins can add themes", "Lua plugins for keys and
+/// themes". Words in [`ADD_ON_FILLERS`] may stand between.
+const ADD_ON_VERBS: &[&str] = &[
+    "add",
+    "adds",
+    "adding",
+    "provide",
+    "provides",
+    "bring",
+    "brings",
+    "for",
+    "offer",
+    "offers",
+    "enable",
+    "enables",
+    "extend",
+    "extends",
+    "give",
+    "gives",
+    "are",
+    "is",
+    "implement",
+    "implements",
+    "support",
+    "supports",
+];
+
+const ADD_ON_FILLERS: &[&str] = &[
+    "can", "that", "which", "to", "may", "will", "also", "let", "lets", "you",
+];
+
+/// Apps and tools a plugin or an extension can be made for. "A Neovim
+/// plugin" or "a VS Code extension" is one the project ships for another
+/// app, not a plugin system of its own.
+const ADD_ON_HOSTS: &[&str] = &[
+    "vscode",
+    "code",
+    "neovim",
+    "nvim",
+    "vim",
+    "emacs",
+    "intellij",
+    "jetbrains",
+    "chrome",
+    "chromium",
+    "firefox",
+    "browser",
+    "safari",
+    "obsidian",
+    "zed",
+    "sublime",
+    "helix",
+    "cargo",
+    "git",
+    "kubectl",
+    "docker",
+    "grafana",
+    "wordpress",
+    "raycast",
+    "eclipse",
+    "ide",
+    "editor",
+    "gradle",
+    "npm",
+    "vite",
+    "webpack",
+    "tmux",
+    "zsh",
+    "fish",
+    "bash",
+    "shell",
+    "kubernetes",
+    "figma",
+    "mpv",
+    "obs",
+    "nushell",
+];
+
+/// Words before a verb that make it say something of another thing than
+/// the feature named earlier: "the filter input, which does not", "those
+/// that don't", "there is no native dependency".
+const NOT_THE_SUBJECT: &[&str] = &["which", "that", "who", "those", "there"];
+
+/// Words in a clause after a feature's name that, before a negation, make
+/// it say the feature is missing: "split panes, tabs and themes are not
+/// supported".
+const NEGATED_AFTER: &[&str] = &[
+    "is", "are", "was", "were", "be", "been", "do", "does", "did", "can", "will", "would", "should",
+];
 
 /// Words that start a new clause: "split panes are planned but themes are
 /// done".
@@ -1206,21 +1389,22 @@ const CLAUSE_STARTS: &[&str] = &["but", "while", "whereas", "although", "though"
 /// The features a sentence says the app has or plans, with their state.
 fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> Vec<(&'f Feature, State)> {
     let heading_words: Vec<String> = block.headings.iter().flat_map(|h| words_of(h)).collect();
+    let right_under: Vec<String> = block.headings.last().iter().flat_map(|h| words_of(h)).collect();
     let off_topic = NOT_FEATURES
         .iter()
         .chain(NOT_FEATURES_IN_HEADINGS)
         .any(|p| contains(&heading_words, p))
+        || NOT_FEATURES_RIGHT_UNDER.iter().any(|p| contains(&right_under, p))
         || block
             .headings
             .iter()
             .any(|h| NOT_FEATURE_HEADINGS.contains(&h.to_lowercase().as_str()));
     let lead: Vec<String> = block.lead.iter().flat_map(|l| words_of(l)).collect();
-    let lead_off_topic = NOT_FEATURES.iter().any(|p| contains(&lead, p));
-    if off_topic || lead_off_topic || sentence.ends_with('?') {
+    if off_topic || lead_says_not(&lead) || sentence.ends_with('?') {
         return Vec::new();
     }
-    let (words, clause) = clauses(&prose(sentence));
-    if CAVEATS.iter().any(|p| contains(&words, p)) {
+    let words = Words::of(&prose(sentence));
+    if CAVEATS.iter().any(|p| contains(&words.words, p)) {
         return Vec::new();
     }
     let sections: Vec<String> = block
@@ -1239,15 +1423,18 @@ fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> V
     };
     let mut found = Vec::new();
     let mut i = 0;
-    while i < words.len() {
-        match vocabulary.at(&words, i) {
-            Some((feature, n)) if named_exactly(feature, &words[i..i + n]) => {
-                let ok = !negated(&words, i, i + n)
-                    && !names_a_file_type(&words, i + n)
-                    && !add_on_elsewhere(&words, i, i + n);
+    while i < words.words.len() {
+        match vocabulary.at(&words.words, i) {
+            Some((feature, n)) if named_exactly(feature, &words.words[i..i + n]) => {
+                let ok = !words.negated(i, i + n)
+                    && !names_something_else(&words.words, i, i + n)
+                    && !words.brought_by_add_on(i, i + n);
                 if ok {
-                    let near = planned_near(&words, &clause, i, i + n);
-                    let state = given.unwrap_or(if near { State::Planned } else { State::Yes });
+                    let state = given.unwrap_or(if words.planned_near(i, i + n) {
+                        State::Planned
+                    } else {
+                        State::Yes
+                    });
                     found.push((feature, state));
                 }
                 i += n;
@@ -1258,32 +1445,132 @@ fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> V
     found
 }
 
-/// The words of a sentence, and for each the clause it is in: a clause
-/// ends at a semicolon and before a word such as "but".
-fn clauses(text: &str) -> (Vec<String>, Vec<usize>) {
-    let (mut words, mut clause) = (Vec::new(), Vec::new());
-    let mut n = 0;
-    for part in text.split(';') {
-        for word in words_of(part) {
-            if CLAUSE_STARTS.contains(&word.as_str()) {
-                n += 1;
-            }
-            words.push(word);
-            clause.push(n);
-        }
-        n += 1;
-    }
-    (words, clause)
+/// Whether the line a list hangs from says its items are not what the app
+/// does: "Not supported:", "Known gaps:". "Includes, but is not limited
+/// to:" and "Features not in exa (non-exhaustive):" do not.
+fn lead_says_not(lead: &[String]) -> bool {
+    let negation = (0..lead.len()).any(|k| {
+        let next = lead.get(k + 1).map(String::as_str);
+        lead[k] != "without" && is_negation(lead, k) && !matches!(next, Some("limited" | "exhaustive" | "in"))
+    });
+    negation
+        || NOT_FEATURES
+            .iter()
+            .chain(NOT_FEATURES_RIGHT_UNDER)
+            .any(|p| contains(lead, p))
 }
 
-/// Whether a word outside `start..end` says something comes from a plugin
-/// or an extension, or the words name one the app is: "a Cargo plugin for
-/// linting".
-fn add_on_elsewhere(words: &[String], start: usize, end: usize) -> bool {
-    let add_on =
-        |k: usize| ADD_ONS.contains(&words[k].as_str()) || (words[k] == "ons" && k > 0 && words[k - 1] == "add");
-    let is_one = add_on(end - 1) && !words[end - 1].ends_with('s') && words.get(end).is_some_and(|w| w == "for");
-    is_one || (0..words.len()).filter(|k| !(start..end).contains(k)).any(add_on)
+/// The words of a sentence, with for each the clause it is in and the part
+/// of that clause between commas. A clause ends at a semicolon and before a
+/// word such as "but".
+struct Words {
+    words: Vec<String>,
+    clause: Vec<usize>,
+    part: Vec<usize>,
+    /// How many words come before a closing note that names an add-on:
+    /// "PDF and SQLite viewers (plugin)".
+    before_add_on_note: Option<usize>,
+}
+
+impl Words {
+    fn of(text: &str) -> Self {
+        let mut found = Words {
+            words: Vec::new(),
+            clause: Vec::new(),
+            part: Vec::new(),
+            before_add_on_note: add_on_note(text).map(|at| words_of(&text[..at]).count()),
+        };
+        let (mut clause, mut part) = (0, 0);
+        for clause_text in text.split(';') {
+            for part_text in clause_text.split(',') {
+                for word in words_of(part_text) {
+                    if CLAUSE_STARTS.contains(&word.as_str()) {
+                        clause += 1;
+                    }
+                    found.words.push(word);
+                    found.clause.push(clause);
+                    found.part.push(part);
+                }
+                part += 1;
+            }
+            clause += 1;
+        }
+        found
+    }
+
+    /// Whether words in the same clause as `start..end`, and near it, say
+    /// it is still to come.
+    fn planned_near(&self, start: usize, end: usize) -> bool {
+        planned_at(&self.words).into_iter().any(|(at, before_only)| {
+            let gap = if at.start >= end {
+                if before_only {
+                    return false;
+                }
+                at.start - end
+            } else {
+                start.saturating_sub(at.end)
+            };
+            self.clause[at.start] == self.clause[start] && gap <= PLANNED_REACH
+        })
+    }
+
+    /// Whether the feature named by `start..end` comes from a plugin or an
+    /// extension, in the same part of the sentence and near it: "themes are
+    /// available as a plugin", "extensions add split panes". Or whether the
+    /// words name one the app is: "a Cargo plugin for linting".
+    fn brought_by_add_on(&self, start: usize, end: usize) -> bool {
+        let w = &self.words;
+        let is_one = is_add_on(w, end - 1) && !w[end - 1].ends_with('s') && w.get(end).is_some_and(|n| n == "for");
+        let after = (end..w.len().min(end + ADD_ON_REACH + 1))
+            .filter(|k| self.part[*k] == self.part[start] && is_add_on(w, *k))
+            .any(|k| contains_any(&w[end..k], ADD_ON_LINKS));
+        let before = (0..start)
+            .filter(|k| self.clause[*k] == self.clause[start] && is_add_on(w, *k))
+            .any(|k| {
+                let next = w[k + 1..start].iter().find(|n| !ADD_ON_FILLERS.contains(&n.as_str()));
+                next.is_some_and(|n| ADD_ON_VERBS.contains(&n.as_str()))
+            });
+        let noted = self.before_add_on_note.is_some_and(|n| end <= n);
+        is_one || after || before || noted
+    }
+
+    /// Whether a negation comes before the words `start..end` in the
+    /// sentence, shortly after them, or later in their clause after a verb
+    /// such as "are". "Not yet" says planned, not missing.
+    fn negated(&self, start: usize, end: usize) -> bool {
+        let w = &self.words;
+        let near = end..w.len().min(end + NEGATION_REACH_AFTER);
+        let about_another = |k: usize| k > 0 && NOT_THE_SUBJECT.contains(&w[k - 1].as_str());
+        let in_clause = (end..w.len())
+            .filter(|k| self.clause[*k] == self.clause[start])
+            .any(|k| {
+                let verb = NEGATED_AFTER.contains(&w[k - 1].as_str()) && is_negation(w, k) && !about_another(k - 1);
+                let negated_verb = NEGATED_VERBS.contains(&w[k].as_str()) && w.get(k + 1).is_some_and(|t| t == "t");
+                verb || (negated_verb && !about_another(k))
+            });
+        (0..start).chain(near).any(|k| is_negation(w, k)) || in_clause
+    }
+}
+
+/// Where a closing note in brackets that names an add-on starts:
+/// "PDF and SQLite viewers (plugin)".
+fn add_on_note(text: &str) -> Option<usize> {
+    let text = text.trim_end().trim_end_matches('.');
+    let open = text.strip_suffix(')').and_then(|t| t.rfind('('))?;
+    let note: Vec<String> = words_of(&text[open..]).collect();
+    (0..note.len()).any(|k| is_add_on(&note, k)).then_some(open)
+}
+
+/// Whether word `k` names a plugin or an extension, not a file extension or
+/// a plugin manager.
+fn is_add_on(words: &[String], k: usize) -> bool {
+    let named = ADD_ONS.contains(&words[k].as_str()) || (words[k] == "ons" && k > 0 && words[k - 1] == "add");
+    let file = k > 0 && words[k - 1] == "file";
+    named && !file && !names_a_manager(words, k + 1)
+}
+
+fn names_a_manager(words: &[String], at: usize) -> bool {
+    words.get(at).is_some_and(|w| w == "manager" || w == "managers")
 }
 
 /// Topics that say what an app does, not what it is about: an app tagged
@@ -1398,47 +1685,53 @@ fn same_words(term: &[String], words: &[String]) -> bool {
             .all(|(t, w)| t == w || w.strip_suffix('s') == Some(t.as_str()))
 }
 
-/// "Markdown files" and "PDF files" are files the app reads, not features.
-fn names_a_file_type(words: &[String], end: usize) -> bool {
-    words.get(end).is_some_and(|w| w == "file" || w == "files")
+/// "Markdown files" and "PDF files" are files the app reads, a "plugin
+/// manager" manages another app's plugins, and a "Neovim plugin" is one
+/// made for another app: none is a feature.
+fn names_something_else(words: &[String], start: usize, end: usize) -> bool {
+    let file = words.get(end).is_some_and(|w| w == "file" || w == "files");
+    let add_on = ADD_ONS.contains(&words[end - 1].as_str());
+    let for_a_host = start > 0 && ADD_ON_HOSTS.contains(&words[start - 1].as_str());
+    file || (add_on && (names_a_manager(words, end) || for_a_host))
 }
 
 fn says_planned(words: &[String]) -> bool {
     !planned_at(words).is_empty()
 }
 
-/// Where words say something is still to come, as ranges of words.
-fn planned_at(words: &[String]) -> Vec<std::ops::Range<usize>> {
-    let mut found: Vec<std::ops::Range<usize>> = PLANNED
-        .iter()
-        .flat_map(|p| {
-            (0..words.len().saturating_sub(p.len() - 1))
-                .filter(|k| words[*k..k + p.len()].iter().zip(*p).all(|(a, b)| a == b))
-                .map(|k| k..k + p.len())
-        })
-        .collect();
+/// Where words say something is still to come, as ranges of words, and
+/// whether they say so only of what follows them.
+fn planned_at(words: &[String]) -> Vec<(std::ops::Range<usize>, bool)> {
+    let at = |phrases: &[&[&str]], before_only: bool| -> Vec<(std::ops::Range<usize>, bool)> {
+        phrases
+            .iter()
+            .flat_map(|p| {
+                (0..words.len())
+                    .filter(|k| starts_with(&words[*k..], p))
+                    .map(|k| (k..k + p.len(), before_only))
+            })
+            .collect()
+    };
+    let mut found = at(PLANNED, false);
+    found.extend(at(PLANNED_BEFORE, true));
+    found.retain(|(r, _)| {
+        let first = words[r.start].as_str();
+        let after = words.get(r.end).map(String::as_str);
+        !(matches!(first, "upcoming" | "eventually") && after.is_some_and(|w| NOT_PLANNED_AFTER.contains(&w)))
+    });
     let soon = (0..words.len()).filter(|k| words[*k] == "soon" && (*k == 0 || words[k - 1] != "as"));
-    found.extend(soon.map(|k| k..k + 1));
+    found.extend(soon.map(|k| (k..k + 1, false)));
     found
+}
+
+fn starts_with(words: &[String], phrase: &[&str]) -> bool {
+    words.len() >= phrase.len() && words.iter().zip(phrase).all(|(a, b)| a == b)
 }
 
 /// How many words may stand between a feature's name and the words that
 /// say it is still to come: "split panes are still in progress", but not
 /// "search for logs, traces and soon metrics".
 const PLANNED_REACH: usize = 3;
-
-/// Whether words in the same clause as `start..end`, and near it, say it is
-/// still to come.
-fn planned_near(words: &[String], clause: &[usize], start: usize, end: usize) -> bool {
-    planned_at(words).into_iter().any(|at| {
-        let gap = if at.start >= end {
-            at.start - end
-        } else {
-            start.saturating_sub(at.end)
-        };
-        clause[at.start] == clause[start] && gap <= PLANNED_REACH
-    })
-}
 
 fn contains_any(words: &[String], any: &[&str]) -> bool {
     words.iter().any(|w| any.contains(&w.as_str()))
@@ -1450,22 +1743,19 @@ fn contains(words: &[String], phrase: &[&str]) -> bool {
         .any(|w| w.iter().zip(phrase).all(|(a, b)| a == b))
 }
 
-/// Whether a negation comes before the words `start..end` in the sentence,
-/// or shortly after them. "Not yet" says planned, not missing.
-fn negated(words: &[String], start: usize, end: usize) -> bool {
-    let after = end..words.len().min(end + NEGATION_REACH_AFTER);
-    (0..start).chain(after).any(|k| is_negation(words, k))
-}
-
 fn is_negation(words: &[String], k: usize) -> bool {
     let w = words[k].as_str();
     let next = words.get(k + 1).map(String::as_str);
-    if w == "not" && next == Some("yet") {
+    if w == "not" && matches!(next, Some("yet" | "only" | "just")) {
         return false;
     }
-    let out_of_scope = w == "out" && next == Some("of") && words.get(k + 2).is_some_and(|s| s == "scope");
+    let then = words.get(k + 2).map(String::as_str);
+    let out_of_scope = w == "out" && next == Some("of") && then == Some("scope");
     let left_out = w == "left" && next == Some("out");
+    let used_to =
+        w == "used" && next == Some("to") && matches!(then, Some("be" | "have" | "support" | "offer" | "ship"));
     left_out
+        || used_to
         || NEGATIONS.contains(&w)
         || MORE_NEGATIONS.contains(&w)
         || (NEGATED_VERBS.contains(&w) && next == Some("t"))
@@ -1540,6 +1830,7 @@ aliases = ["plugin", "plugin system"]
     }
 
     const EVIDENCE: &str = "https://github.com/o/r/blob/0123abc/README.md";
+    const DOCS: &str = "https://example.org/docs/";
 
     fn run(readme: &str, category: &str, topics: &[&str], claimed: &[&str]) -> Vec<(String, State, String)> {
         let topics: Vec<String> = topics.iter().map(|t| t.to_string()).collect();
@@ -1602,9 +1893,9 @@ aliases = ["plugin", "plugin system"]
     #[test]
     fn a_quote_is_found_across_lines_and_markup() {
         let page = "It has **GPU\nrendering** and [tabs](docs/tabs.md).";
-        assert!(quote_on_page("It has GPU rendering and tabs.", page));
-        assert!(!quote_on_page("It has tabs.", page));
-        assert!(!quote_on_page("  ", page));
+        assert!(quote_on_page("It has GPU rendering and tabs.", page, EVIDENCE));
+        assert!(!quote_on_page("It has tabs.", page, EVIDENCE));
+        assert!(!quote_on_page("  ", page, EVIDENCE));
     }
 
     #[test]
@@ -1799,8 +2090,8 @@ aliases = ["plugin", "plugin system"]
         );
         let html = "<html><p>Use ruff&gt;=0.15,&lt;0.16 here.</p><p>Safe fixes &amp; more, use --fix.</p>\
                     <p>Done &gt; ok</p></html>";
-        assert!(quote_on_page("Safe fixes & more, use --fix.", html));
-        assert!(quote_on_page("Use ruff>=0.15,<0.16 here.", html));
+        assert!(quote_on_page("Safe fixes & more, use --fix.", html, DOCS));
+        assert!(quote_on_page("Use ruff>=0.15,<0.16 here.", html, DOCS));
     }
 
     #[test]
@@ -1812,8 +2103,8 @@ aliases = ["plugin", "plugin system"]
             run(readme, "terminal", &[], &[]),
             vec![("sync".into(), State::Yes, "Sync between devices.".into())]
         );
-        assert!(!quote_on_page("dark mode", readme));
-        assert!(!quote_on_page("[split view]: https://github.com", readme));
+        assert!(!quote_on_page("dark mode", readme, EVIDENCE));
+        assert!(!quote_on_page("[split view]: https://github.com", readme, EVIDENCE));
         let page =
             "Docs: [HTML], [PDF] and ![Logo] or [other].\n\n[html]: https://x\n[PDF]: https://y\n[logo]: l.png\n";
         assert_eq!(squash(&readable(page)), "Docs: HTML, PDF and or [other].");
@@ -1827,21 +2118,25 @@ aliases = ["plugin", "plugin system"]
             squash(&readable(page)),
             "Open a preview on Space. Use https://x.org/docs or me@x.org for docs. One two three."
         );
-        assert!(quote_on_page("Open a preview on Space.", page));
-        assert!(!quote_on_page("Open a preview on Space .", page));
-        assert!(quote_on_page("Use https://x.org/docs or me@x.org for docs.", page));
+        assert!(quote_on_page("Open a preview on Space.", page, EVIDENCE));
+        assert!(!quote_on_page("Open a preview on Space .", page, EVIDENCE));
+        assert!(quote_on_page(
+            "Use https://x.org/docs or me@x.org for docs.",
+            page,
+            EVIDENCE
+        ));
         let html = "<!DOCTYPE html><html><body><p>Run <code>uv</code>, then <a href=\"x\">go</a>.</p></body></html>";
         assert_eq!(squash(&readable(html)), "Run uv, then go.");
     }
 
     #[test]
     fn quotes_match_whole_words_of_the_text_a_reader_sees() {
-        assert!(!quote_on_page("tui", "It is intuitive."));
-        assert!(quote_on_page("a TUI.", "It has a TUI."));
+        assert!(!quote_on_page("tui", "It is intuitive.", EVIDENCE));
+        assert!(quote_on_page("a TUI.", "It has a TUI.", EVIDENCE));
         let html = "<!DOCTYPE html><html><head><script>flags = 'copilot_a11y_mcp_status'</script></head>\
                     <body><p>A pager.</p></body></html>";
-        assert!(!quote_on_page("mcp", html));
-        assert!(!quote_on_page("<p>A pager.</p>", html));
+        assert!(!quote_on_page("mcp", html, DOCS));
+        assert!(!quote_on_page("<p>A pager.</p>", html, DOCS));
         assert!(quote_in_topics("self-hosted", &["rust".into(), "self-hosted".into()]));
         assert!(quote_in_topics("Self hosted", &["self-hosted".into()]));
         assert!(!quote_in_topics("mcp", &["rust".into(), "mcp-server".into()]));
@@ -2012,5 +2307,179 @@ aliases = ["plugin", "plugin system"]
         assert_eq!(found[1].kind, Kind::Item(Some(false)));
         assert_eq!(found[1].text, "tabs in a bar");
         assert_eq!(found[1].headings, vec!["Roadmap".to_string()]);
+    }
+
+    #[test]
+    fn more_ways_to_say_missing_or_planned_give_no_yes() {
+        for sentence in [
+            "Themes used to be supported.",
+            "Split panes are disabled in this build.",
+            "Docker image and volume deletion is temporarily disabled; split panes too.",
+            "Split panes, tabbed windows and themes are not supported.",
+            "Split panes, tab bars and themes are never shown.",
+        ] {
+            assert_eq!(run(sentence, "terminal", &[], &[]), vec![], "{sentence}");
+        }
+        for sentence in [
+            "We are working on split panes.",
+            "We're working on split panes.",
+            "Themes are coming.",
+            "Themes: TBD.",
+        ] {
+            let found = run(sentence, "terminal", &[], &[]);
+            assert!(
+                !found.is_empty() && found.iter().all(|(_, state, _)| *state == State::Planned),
+                "{sentence}: {found:?}"
+            );
+        }
+        for readme in [
+            "Not supported:\n\n- Split panes\n- Themes\n",
+            "It does not support:\n\n- Split panes\n- Themes\n",
+            "# R\n\n## Unsupported environments\n\nSplit panes in other terminals.\n",
+            "# R\n\n## Features that are not supported\n\n- Themes\n",
+        ] {
+            assert_eq!(run(readme, "terminal", &[], &[]), vec![], "{readme}");
+        }
+        assert_eq!(
+            run(
+                "Features not in exa (non-exhaustive):\n\n- Themes\n",
+                "terminal",
+                &[],
+                &[]
+            ),
+            vec![("themes".into(), State::Yes, "Themes".into())]
+        );
+        assert_eq!(
+            run(
+                "Split panes in terminals that support it, or blocks for those that don't.",
+                "terminal",
+                &[],
+                &[]
+            )
+            .len(),
+            1
+        );
+        assert_eq!(
+            run("Themes work, but split panes don't.", "terminal", &[], &[]),
+            vec![(
+                "themes".into(),
+                State::Yes,
+                "Themes work, but split panes don't.".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_markdown_readme_that_shows_html_is_read_as_markdown() {
+        let readme = "# Tpl\n\nA template engine that writes `<html>` for you.\n\n\
+                      It has [split panes](docs/hl.md) and [themes][t].\n\n[t]: https://x/themes\n\n\
+                      ![dark mode](shot.png)\n";
+        assert_eq!(
+            run(readme, "terminal", &[], &[]),
+            vec![
+                ("splits".into(), State::Yes, "It has split panes and themes.".into()),
+                ("themes".into(), State::Yes, "It has split panes and themes.".into()),
+            ]
+        );
+        assert!(quote_on_page("It has split panes and themes.", readme, EVIDENCE));
+        assert!(!quote_on_page("dark mode", readme, EVIDENCE));
+        let html = "\u{feff}\n  <!doctype html><p>Use [it](x) now.</p>";
+        assert!(readable(html).contains("Use [it](x) now."));
+        assert!(quote_on_page(
+            "It has themes.",
+            "<head></head>\n<p>It has <b>themes</b>.</p>",
+            DOCS
+        ));
+    }
+
+    #[test]
+    fn a_table_of_contents_hides_only_what_is_right_under_it() {
+        let readme = "sccache\n=======\n\nTable of Contents (ToC)\n=======================\n\n- Tab bar\n\n\
+                      Normalizing paths\n-----------------\n\nYou can also set themes in the config file.\n";
+        assert_eq!(
+            run(readme, "terminal", &[], &[]),
+            vec![(
+                "themes".into(),
+                State::Yes,
+                "You can also set themes in the config file.".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_first_heading_about_plans_is_not_the_title() {
+        for readme in [
+            "# Roadmap\n\n- Split panes\n- Themes\n",
+            "Intro\n\n# Roadmap\n\n- Split panes\n- Themes\n",
+            "# TODO\n\n- Split panes\n- Themes\n",
+        ] {
+            assert_eq!(
+                run(readme, "terminal", &[], &[]),
+                vec![
+                    ("splits".into(), State::Planned, "Split panes".into()),
+                    ("themes".into(), State::Planned, "Themes".into()),
+                ],
+                "{readme}"
+            );
+        }
+    }
+
+    #[test]
+    fn words_about_what_the_app_shows_now_are_not_plans() {
+        let yes = [
+            ("Eventually consistent sync between devices.", "sync"),
+            ("Sync between devices, eventually consistent.", "sync"),
+            ("Notifications for upcoming events with themes.", "themes"),
+            ("Upcoming tasks view with split panes.", "splits"),
+            ("Themes you add will support dark mode.", "themes"),
+        ];
+        for (sentence, feature) in yes {
+            assert_eq!(
+                run(sentence, "productivity", &[], &[]),
+                vec![(feature.into(), State::Yes, sentence.into())],
+                "{sentence}"
+            );
+        }
+        for sentence in [
+            "We will support themes.",
+            "Themes in an upcoming release.",
+            "Eventually, split panes.",
+        ] {
+            let found = run(sentence, "productivity", &[], &[]);
+            assert!(
+                !found.is_empty() && found.iter().all(|(_, state, _)| *state == State::Planned),
+                "{sentence}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_add_on_hides_only_the_feature_it_brings() {
+        let yes = |sentence: &str, features: &[&str]| {
+            let found = run(sentence, "terminal", &[], &[]);
+            let ids: Vec<&str> = found.iter().map(|(f, _, _)| f.as_str()).collect();
+            assert_eq!(ids, features, "{sentence}");
+            assert!(found.iter().all(|(_, state, _)| *state == State::Yes), "{sentence}");
+        };
+        yes("Themes for over 200 file extensions.", &["themes"]);
+        yes(
+            "It has themes, split panes and a plugin system.",
+            &["splits", "themes", "plugins"],
+        );
+        yes("Browser extension and desktop app with themes.", &["themes"]);
+        yes("A Neovim plugin manager with split panes.", &["splits"]);
+        yes(
+            "Themes for 15 languages built in, and over 20 more as plugins.",
+            &["themes", "plugins"],
+        );
+        yes("Themes and split panes are available as plugins.", &["plugins"]);
+        yes("Extensions can add split panes.", &[]);
+        yes("Lua plugins for commands, keys, popups and themes.", &["plugins"]);
+        yes("We offer a VS Code extension, a Neovim plugin and themes.", &["themes"]);
+        yes("PDF viewers and split panes (plugin)", &["plugins"]);
+        yes(
+            "Supports plugins, themes and split panes.",
+            &["splits", "themes", "plugins"],
+        );
     }
 }

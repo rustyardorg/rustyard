@@ -103,7 +103,7 @@ quote = "By default, ripgrep will respect gitignore rules and automatically skip
 | Field | What to write |
 | --- | --- |
 | `state` | `yes`, `partial`, `plugin` (with a plugin for the app), `planned` or `no` |
-| `source` | `extracted` for words read from the project's pages, by you or by an AI. `author` when you make the app. `upstream` for the project's own metadata, such as GitHub topics. `maintainer` is for Rustyard's maintainers |
+| `source` | `extracted` for words read from the project's pages, by you or by an AI. `author` when you make the app. `upstream` for the project's own metadata, such as its GitHub topics or description. `maintainer` is for Rustyard's maintainers |
 | `evidence` | An https page in the app's GitHub repository, or on a site listed in `sites`, at most 300 characters. Link to a commit rather than a branch, so the page still says the same later |
 | `quote` | The words on that page, word for word, on one line of at most 240 characters. Needed unless `source = "maintainer"` |
 | `checked` | The day a person opened the page and agreed, as `YYYY-MM-DD`. Leave it out otherwise |
@@ -137,7 +137,7 @@ To check that every quote is still on its page:
 cargo run -q -p rustyard-core --bin rustyard-registry -- quotes registry [<id>...]
 ```
 
-It fetches each evidence page, compares the quote word for word with the page as a reader sees it (no tags, images, link targets or Markdown marks), lists every quote it cannot find and fails if there is one. A claim drawn from GitHub topics is checked against the repository's topics. A page that is gone fails the check too. A page it cannot fetch for another reason is listed apart and does not fail it.
+It fetches each evidence page, compares the quote word for word with the page as a reader sees it (no tags, images, link targets or Markdown marks), lists every quote it cannot find and fails if there is one. It reads a page as HTML when the page starts as an HTML document or its link is not a Markdown file, and as Markdown otherwise. An `upstream` claim whose evidence is the repository itself, such as `https://github.com/<owner>/<repo>`, must quote one of its topics or words from its GitHub description. A page that is gone fails the check too. A page it cannot fetch for another reason is listed apart and does not fail it.
 
 To add a feature to the list, add a `[[feature]]` to `registry/features.toml`:
 
