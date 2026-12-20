@@ -115,6 +115,8 @@ pub struct Repo {
     pub homepage: Option<String>,
     pub html_url: String,
     pub owner: Owner,
+    #[serde(default)]
+    pub topics: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -250,6 +252,29 @@ pub fn latest_release(owner: &str, name: &str) -> Result<Option<Release>> {
         return Ok(latest);
     }
     Ok(recent_releases(owner, name)?.into_iter().next().or(latest))
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    sha: String,
+}
+
+/// The commit `branch` points at.
+pub fn head_commit(owner: &str, name: &str, branch: &str) -> Result<Option<String>> {
+    let commit: Option<Commit> = api(&format!("/repos/{owner}/{name}/commits/{}", path_segment(branch)))?;
+    Ok(commit.map(|c| c.sha))
+}
+
+#[derive(Deserialize)]
+struct ReadmeFile {
+    path: String,
+}
+
+/// The path of the README GitHub shows on the repository's page, at
+/// `reference`.
+pub fn readme_path(owner: &str, name: &str, reference: &str) -> Result<Option<String>> {
+    let file: Option<ReadmeFile> = api(&format!("/repos/{owner}/{name}/readme?ref={}", path_segment(reference)))?;
+    Ok(file.map(|f| f.path))
 }
 
 /// The newest stable releases that have files, newest first.

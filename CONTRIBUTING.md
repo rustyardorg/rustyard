@@ -122,6 +122,23 @@ The rules:
 - Claims with `source = "extracted"` are labelled "From the project's pages".
 - Claims drafted with AI are welcome when every quote is exact. They stay labelled "not checked" until a person opens each page and sets `checked`.
 
+To draft claims for an app, let the registry tool read its README and GitHub topics. It uses no AI: it looks for sentences that name a feature the way search reads them, and skips sentences that say the app lacks it, sections about limits, comparisons or installing, and code. It needs an index for the list of apps, such as [`/api/v1/index.json`](https://rustyard.store/api/v1/index.json):
+
+```
+curl -sO https://rustyard.store/api/v1/index.json
+GITHUB_TOKEN=... cargo run -q -p rustyard-core --bin rustyard-registry -- suggest registry index.json <id>...
+```
+
+It prints the drafts as TOML, each with the heading its sentence is under, and skips features the app already has a claim for. With no ids it drafts for every app in the index. `--write` adds them to the end of `registry/claims/<id>.toml` and leaves what is there as it is; it writes nothing for an app whose file would then fail the checks. The drafts are a start, not claims: open the page, read each sentence, fix the state and delete what is wrong before you commit. A draft is only ever `yes` or `planned`, the second for unchecked tasks (`- [ ]`) and sentences about a roadmap. It never suggests `no`, `partial` or `plugin`; those need a person. The quote is the sentence as a reader sees it, the evidence links the README at one commit, and `checked` stays empty.
+
+To check that every quote is still on its page:
+
+```
+cargo run -q -p rustyard-core --bin rustyard-registry -- quotes registry [<id>...]
+```
+
+It fetches each evidence page, compares the quote with the page as a reader sees it (no tags, link targets or Markdown marks), lists every quote it cannot find and fails if there is one. A page it cannot fetch is listed apart and does not fail the check.
+
 To add a feature to the list, add a `[[feature]]` to `registry/features.toml`:
 
 ```toml
