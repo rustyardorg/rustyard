@@ -1,15 +1,12 @@
-//! Feature filters on search results and category pages: chips that require
-//! features, as `rustyard search --need` does, and what is said about apps
-//! no claim speaks of.
+//! Feature filters on search results and category pages: a Features menu
+//! to tick the features apps must have, as `rustyard search --need` does,
+//! and what is said about apps no claim speaks of.
 
 use super::*;
-use iced::widget::{Row, column};
+use iced::widget::{Column, Row, checkbox, column, scrollable};
 use rustyard_core::api::{self, Coverage};
 use rustyard_core::features::{Feature, state_of};
 use rustyard_core::wording;
-
-/// Chips shown before "More".
-const CHIPS: usize = 8;
 
 /// Apps no claim speaks of for a feature asked for: left out of the list,
 /// or listed after the others when asked to.
@@ -55,10 +52,9 @@ impl Rustyard {
         }
     }
 
-    /// The ids of the features some app the words `text` find in
-    /// `category`, or any app, is known to have, the ones most of them have
-    /// first.
-    fn offered(&self, text: &str, category: Option<&str>) -> Vec<String> {
+    /// The features some app the words `text` find in `category`, or any
+    /// app, is known to have, with how many are, the most known first.
+    fn offered(&self, text: &str, category: Option<&str>) -> Vec<(String, usize)> {
         let text = text.trim();
         let mut offered = self.offered.borrow_mut();
         let fresh = offered.as_ref().is_some_and(|o| {
@@ -71,29 +67,34 @@ impl Rustyard {
                 text: text.to_string(),
                 category: category.map(str::to_string),
                 index: Arc::downgrade(&self.index),
-                ids: api::offered_for_search(&self.index, text, category, Some(self.host.platform.os))
+                features: api::offered_for_search(&self.index, text, category, Some(self.host.platform.os))
                     .into_iter()
-                    .map(|f| f.id)
+                    .map(|f| (f.id, f.apps))
                     .collect(),
             });
         }
-        offered.as_ref().map(|o| o.ids.clone()).unwrap_or_default()
+        offered.as_ref().map(|o| o.features.clone()).unwrap_or_default()
     }
 
-    /// The features offered as filters for the list on screen: on a
+    /// The features in the Features menu for the list on screen: on a
     /// category's page those some app in it is known to have, in search
-    /// results those some app the words find is known to have, the ones
-    /// most of them have first. Features pressed are always among them.
-    pub(super) fn feature_chips(&self) -> Vec<&Feature> {
+    /// results those some app the words find is known to have, with how
+    /// many are, the most known first. Those picked that no app here has
+    /// come first, with no count, so they can still be taken off.
+    pub(super) fn menu_features(&self) -> Vec<(&Feature, Option<usize>)> {
         let offered = self.offered(&self.query, self.list_category());
-        let pressed = self.need.iter().filter(|id| !offered.contains(id));
-        pressed
-            .chain(offered.iter())
-            .filter_map(|id| self.index.feature(id))
+        let picked = self
+            .need
+            .iter()
+            .filter(|id| !offered.iter().any(|(o, _)| o == *id))
+            .map(|id| (id.as_str(), None));
+        picked
+            .chain(offered.iter().map(|(id, n)| (id.as_str(), Some(*n))))
+            .filter_map(|(id, n)| Some((self.index.feature(id)?, n)))
             .collect()
     }
 
-    /// Whether the chip for `id` can be pressed: it is pressed already, or
+    /// Whether the feature `id` can be picked: it is picked already, or
     /// fewer than [`search::MOST_FEATURES`] are.
     pub(super) fn can_press(&self, id: &str) -> bool {
         self.need.iter().any(|n| n == id) || self.need.len() < search::MOST_FEATURES
@@ -117,13 +118,15 @@ impl Rustyard {
     pub(super) fn clear_needs(&mut self) {
         self.need.clear();
         self.include_unknown = false;
+        self.features_open = false;
+        self.feature_find.clear();
     }
 
     /// Keeps the features asked for that some app in `category`, or any
     /// app, is still known to have.
     pub(super) fn keep_needs_for(&mut self, category: Option<&str>) {
         let offered = self.offered("", category);
-        self.need.retain(|id| offered.contains(id));
+        self.need.retain(|id| offered.iter().any(|(o, _)| o == id));
         if self.need.is_empty() {
             self.include_unknown = false;
         }
@@ -255,76 +258,133 @@ impl Rustyard {
         }
     }
 
-    /// A row of toggles, one for each feature offered, the first
-    /// [`CHIPS`] and those pressed, with "More" for the rest. `None` when no
-    /// app is known to have any.
+    /// The Features menu's button, a button for each feature picked that
+    /// takes it off, and the menu itself while it is open. `None` when no
+    /// app here is known to have any feature.
     pub(super) fn feature_filters(&self) -> Option<Element<'_, Message>> {
-        let chips = self.feature_chips();
-        if chips.is_empty() {
+        let features = self.menu_features();
+        if features.is_empty() {
             return None;
         }
-        let mut r = Row::new().spacing(8).align_y(Alignment::Center);
-        for (i, f) in chips.iter().enumerate() {
-            if self.all_features || i < CHIPS || self.need.contains(&f.id) {
-                r = r.push(self.feature_chip(f));
-            }
-        }
-        if chips.len() > CHIPS {
-            let label = if self.all_features { "Fewer" } else { "More" };
-            r = r.push(
-                button(text(label).size(13).height(FILL).align_y(Alignment::Center))
-                    .height(30)
-                    .padding([0, 6])
-                    .style(style::link)
-                    .on_press(Message::MoreFeatures),
+        let mut label = row![text("Features").size(13)].spacing(8).align_y(Alignment::Center);
+        if !self.need.is_empty() {
+            label = label.push(
+                container(text(self.need.len().to_string()).size(11).font(style::SEMIBOLD))
+                    .padding([1, 6])
+                    .style(style::count),
             );
         }
-        if !self.need.is_empty() {
-            r = r.push(
-                button(text("Clear").size(13).height(FILL).align_y(Alignment::Center))
+        let toggle = button(
+            label
+                .push(container(pixels::glyph(pixels::CHEVRON_DOWN, 1.0)))
+                .height(FILL),
+        )
+        .height(30)
+        .padding([0, 12])
+        .style(style::filter(false))
+        .on_press(Message::ToggleFeatures);
+        let mut bar = Row::new().spacing(8).align_y(Alignment::Center).push(toggle);
+        for f in self.need.iter().filter_map(|id| self.index.feature(id)) {
+            bar = bar.push(
+                button(
+                    row![text(f.name.as_str()).size(13), text("×").size(14)]
+                        .spacing(6)
+                        .height(FILL)
+                        .align_y(Alignment::Center),
+                )
+                .height(30)
+                .padding([0, 10])
+                .style(style::filter(true))
+                .on_press(Message::Need(f.id.clone())),
+            );
+        }
+        if self.need.len() > 1 {
+            bar = bar.push(
+                button(text("Clear all").size(13).height(FILL).align_y(Alignment::Center))
                     .height(30)
                     .padding([0, 6])
                     .style(style::link)
                     .on_press(Message::ClearNeeds),
             );
         }
-        Some(
-            column![caps("Must have"), r.wrap().vertical_spacing(8)]
-                .spacing(8)
-                .into(),
-        )
+        let mut menu = column![bar.wrap().vertical_spacing(8)].spacing(8);
+        if self.features_open {
+            menu = menu.push(self.feature_menu(&features));
+        }
+        Some(menu.into())
     }
 
-    /// A feature's toggle, with what the feature is on hover. Once
-    /// [`search::MOST_FEATURES`] are pressed, the others cannot be, and say
-    /// why on hover.
-    fn feature_chip<'a>(&self, f: &'a Feature) -> Element<'a, Message> {
-        let on = self.need.contains(&f.id);
-        let pressable = self.can_press(&f.id);
-        let chip = button(text(f.name.as_str()).size(13).height(FILL).align_y(Alignment::Center))
-            .height(30)
-            .padding([0, 12])
-            .style(style::filter(on))
-            .on_press_maybe(pressable.then(|| Message::Need(f.id.clone())));
-        let hint = match (pressable, &f.description) {
-            (false, _) => Some(wording::too_many_features()),
-            (true, Some(d)) => Some(d.clone()),
-            (true, None) => None,
-        };
-        match hint {
-            Some(hint) => tooltip(
-                chip,
-                container(text(hint).size(12))
+    /// The open Features menu: a field to find one by name, and a box to
+    /// tick for each, with how many apps here are known to have it.
+    fn feature_menu<'a>(&'a self, features: &[(&'a Feature, Option<usize>)]) -> Element<'a, Message> {
+        let typed = self.feature_find.trim().to_lowercase();
+        let mut list = Column::new().spacing(2);
+        let mut any = false;
+        for &(f, apps) in features.iter().filter(|(f, _)| finds(f, &typed)) {
+            any = true;
+            list = list.push(self.feature_row(f, apps));
+        }
+        let find = text_input("Find a feature", &self.feature_find)
+            .on_input(Message::FindFeature)
+            .padding([7, 12])
+            .size(13.5)
+            .style(style::search);
+        let mut body = column![
+            find,
+            container(scrollable(list.padding(iced::Padding {
+                right: style::SCROLLBAR_GAP,
+                ..iced::Padding::ZERO
+            })))
+            .max_height(260)
+        ]
+        .spacing(8);
+        if !any {
+            body = body.push(faint("No feature by that name here.").size(12.5));
+        }
+        if self.need.len() >= search::MOST_FEATURES {
+            body = body.push(faint(wording::too_many_features()).size(12.5));
+        }
+        container(body).padding(10).width(340).style(style::panel).into()
+    }
+
+    /// A feature's box to tick, with what the feature is on hover. Once
+    /// [`search::MOST_FEATURES`] are picked, the others cannot be.
+    fn feature_row<'a>(&self, f: &'a Feature, apps: Option<usize>) -> Element<'a, Message> {
+        let id = f.id.clone();
+        let check = checkbox(self.need.contains(&f.id))
+            .label(f.name.as_str())
+            .text_size(13.5)
+            .width(FILL)
+            .on_toggle_maybe(self.can_press(&f.id).then_some(move |_| Message::Need(id.clone())));
+        let row = container(
+            row![check, faint(apps.map(|n| n.to_string()).unwrap_or_default()).size(12.5)]
+                .spacing(10)
+                .align_y(Alignment::Center),
+        )
+        .padding([5, 6]);
+        match &f.description {
+            Some(d) => tooltip(
+                row,
+                container(text(d.as_str()).size(12))
                     .padding([7, 10])
                     .max_width(320)
                     .style(style::hint),
-                tooltip::Position::Bottom,
+                tooltip::Position::Right,
             )
             .gap(6)
             .into(),
-            None => chip.into(),
+            None => row.into(),
         }
     }
+}
+
+/// Whether the feature `f` is found by the lowercase words `typed`, by its
+/// name or another word for it.
+fn finds(f: &Feature, typed: &str) -> bool {
+    typed.is_empty()
+        || std::iter::once(&f.name)
+            .chain(&f.aliases)
+            .any(|w| w.to_lowercase().contains(typed))
 }
 
 #[cfg(test)]
@@ -339,8 +399,8 @@ mod tests {
         app
     }
 
-    fn chip_ids(app: &Rustyard) -> Vec<&str> {
-        app.feature_chips().iter().map(|f| f.id.as_str()).collect()
+    fn menu_ids(app: &Rustyard) -> Vec<&str> {
+        app.menu_features().iter().map(|(f, _)| f.id.as_str()).collect()
     }
 
     fn listed(app: &Rustyard) -> Vec<String> {
@@ -359,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn chips_show_only_features_some_app_is_known_to_have() {
+    fn the_menu_lists_only_features_some_app_is_known_to_have() {
         let mut app = opened();
         Arc::make_mut(&mut app.index).features.push(Feature {
             id: "tabs".into(),
@@ -371,14 +431,14 @@ mod tests {
         });
         let _ = app.update(Message::Query("terminal".into()));
         assert_eq!(
-            chip_ids(&app),
+            menu_ids(&app),
             ["gpu-rendering", "splits", "terminal-images"],
             "the most known first, and none for tabs, which no app claims"
         );
         assert!(app.feature_filters().is_some());
 
         Arc::make_mut(&mut app.index).features.clear();
-        assert!(chip_ids(&app).is_empty());
+        assert!(menu_ids(&app).is_empty());
         assert!(app.feature_filters().is_none(), "no row at all");
         let _ = app.view();
     }
@@ -387,7 +447,7 @@ mod tests {
     fn search_results_offer_what_the_apps_found_are_known_to_have() {
         let mut app = opened();
         let _ = app.update(Message::Query("editor".into()));
-        let editor: Vec<String> = chip_ids(&app).into_iter().map(str::to_string).collect();
+        let editor: Vec<String> = menu_ids(&app).into_iter().map(str::to_string).collect();
         assert!(editor.contains(&"vim-keybindings".to_string()), "{editor:?}");
         assert!(
             !editor.contains(&"gpu-rendering".to_string()),
@@ -396,18 +456,18 @@ mod tests {
         let _ = app.update(Message::Need("vim-keybindings".into()));
         let _ = app.update(Message::Query("terminal".into()));
         assert_eq!(
-            chip_ids(&app)[0],
+            menu_ids(&app)[0],
             "vim-keybindings",
-            "a pressed chip stays while the words change"
+            "a picked feature stays while the words change"
         );
-        assert!(chip_ids(&app).contains(&"gpu-rendering"));
+        assert!(menu_ids(&app).contains(&"gpu-rendering"));
     }
 
     #[test]
     fn a_category_offers_only_the_features_that_apply_to_it() {
         let mut app = opened();
         let _ = app.update(Message::Category(Some("terminal".into())));
-        assert_eq!(chip_ids(&app), ["gpu-rendering", "splits", "terminal-images"]);
+        assert_eq!(menu_ids(&app), ["gpu-rendering", "splits", "terminal-images"]);
     }
 
     #[test]
@@ -415,12 +475,12 @@ mod tests {
         let mut app = opened();
         let _ = app.update(Message::Category(Some("development".into())));
         assert_eq!(
-            chip_ids(&app),
+            menu_ids(&app),
             ["vim-keybindings"],
             "split panes apply to development, but only terminals claim them"
         );
         let _ = app.update(Message::Category(Some("games".into())));
-        assert!(chip_ids(&app).is_empty());
+        assert!(menu_ids(&app).is_empty());
         assert!(app.feature_filters().is_none());
     }
 
@@ -436,13 +496,47 @@ mod tests {
         }
         Arc::make_mut(&mut app.index).apps = synced.apps.clone();
         assert_eq!(
-            chip_ids(&app)[0],
+            menu_ids(&app)[0],
             "splits",
-            "a pressed feature keeps its chip, so it can be released"
+            "a picked feature stays in the menu, so it can be taken off"
         );
         let _ = app.update(Message::Synced(Ok(Some(synced))));
         assert_eq!(app.need, ["gpu-rendering"]);
-        assert!(!chip_ids(&app).contains(&"splits"));
+        assert!(!menu_ids(&app).contains(&"splits"));
+    }
+
+    #[test]
+    fn the_menu_counts_the_apps_known_to_have_each_and_finds_one_by_name() {
+        let mut app = opened();
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        let counts: Vec<(&str, Option<usize>)> = app.menu_features().iter().map(|(f, n)| (f.id.as_str(), *n)).collect();
+        assert_eq!(
+            counts,
+            [
+                ("gpu-rendering", Some(3)),
+                ("splits", Some(2)),
+                ("terminal-images", Some(1))
+            ]
+        );
+        assert!(!app.features_open);
+        let _ = app.update(Message::ToggleFeatures);
+        assert!(app.features_open);
+        let _ = app.update(Message::FindFeature("SPLIT".into()));
+        let _ = app.view();
+        let splits = app.index.feature("splits").unwrap();
+        assert!(finds(splits, "split") && !finds(splits, "gpu"));
+        assert!(
+            splits.aliases.iter().all(|a| finds(splits, &a.to_lowercase())),
+            "found by its other words too"
+        );
+        let _ = app.update(Message::Need("splits".into()));
+        assert_eq!(app.need, ["splits"]);
+        let _ = app.update(Message::ToggleFeatures);
+        assert!(!app.features_open);
+        assert!(app.feature_find.is_empty(), "closed, the words typed go");
+        let _ = app.update(Message::ToggleFeatures);
+        let _ = app.update(Message::Nav(Page::Discover));
+        assert!(!app.features_open, "another page starts with the menu closed");
     }
 
     #[test]
@@ -454,13 +548,14 @@ mod tests {
         assert!(app.can_press("f3"), "a pressed one can be released");
         let _ = app.update(Message::Need("splits".into()));
         assert_eq!(app.need.len(), search::MOST_FEATURES);
+        let _ = app.update(Message::ToggleFeatures);
         let _ = app.view();
         let _ = app.update(Message::Need("f3".into()));
         assert!(app.can_press("splits"));
     }
 
     #[test]
-    fn closing_the_categories_releases_the_chips() {
+    fn closing_the_categories_releases_the_features() {
         let mut app = opened();
         let _ = app.update(Message::Category(Some("terminal".into())));
         let _ = app.update(Message::Need("splits".into()));
@@ -530,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn pressing_chips_narrows_the_results_to_apps_known_to_have_them_all() {
+    fn picking_features_narrows_the_results_to_apps_known_to_have_them_all() {
         let mut app = opened();
         let _ = app.update(Message::Query("terminal".into()));
         let everything = listed(&app);
@@ -555,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn a_category_page_with_chips_lists_only_apps_known_to_have_them() {
+    fn a_category_page_with_features_picked_lists_only_apps_known_to_have_them() {
         let mut app = opened();
         let _ = app.update(Message::Category(Some("terminal".into())));
         let _ = app.update(Message::Need("splits".into()));
@@ -603,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn changing_category_releases_the_chips_that_do_not_apply() {
+    fn changing_category_releases_the_features_that_do_not_apply() {
         let mut app = opened();
         let _ = app.update(Message::Query("editor".into()));
         let _ = app.update(Message::Need("vim-keybindings".into()));
@@ -617,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn emptying_the_search_releases_the_chips() {
+    fn emptying_the_search_releases_the_features() {
         let mut app = opened();
         let _ = app.update(Message::Query("terminal".into()));
         let _ = app.update(Message::Need("splits".into()));

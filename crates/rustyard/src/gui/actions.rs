@@ -389,7 +389,11 @@ impl Rustyard {
                 self.shown = PAGE;
             }
             Message::IncludeUnknown(on) => self.include_unknown = on,
-            Message::MoreFeatures => self.all_features = !self.all_features,
+            Message::ToggleFeatures => {
+                self.features_open = !self.features_open;
+                self.feature_find.clear();
+            }
+            Message::FindFeature(words) => self.feature_find = words,
             Message::Open(id) => {
                 self.detail = Some(id.clone());
                 self.show_tech = false;

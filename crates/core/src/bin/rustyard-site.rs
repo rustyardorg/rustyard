@@ -3070,6 +3070,7 @@ fn home(index: &Index) -> String {
     });
     let n = apps.len();
     let cats = categories(index);
+    let (features, picked) = feature_menu(index).unwrap_or_default();
     let mut body = format!(
         r##"<section class="hero" aria-labelledby="hero-title">
 <div class="hero-in wrap">
@@ -3093,7 +3094,7 @@ fn home(index: &Index) -> String {
 <div class="bar">
 <form class="filter" role="search" action="/#apps" method="get"><label class="sr" for="filter">Search the catalog</label>{search}<input id="filter" name="q" type="search" placeholder="Search apps, or a program you use" autocomplete="off"></form>
 <div class="chips os" role="group" aria-label="Works on"><button type="button" data-os="" aria-pressed="true" aria-label="Any system" title="Any system">{screen}</button><button type="button" data-os="windows" aria-pressed="false" aria-label="Windows" title="Windows">{windows}</button><button type="button" data-os="macos" aria-pressed="false" aria-label="Mac" title="Mac">{macos}</button><button type="button" data-os="linux" aria-pressed="false" aria-label="Linux" title="Linux">{linux}</button></div>
-<label class="sort">Sort <select id="sort"><option value="" id="sort-default">Suggested</option><option value="stars">Most stars</option><option value="updated">Recently updated</option><option value="name">Name</option></select></label>
+{features}<label class="sort">Sort <select id="sort"><option value="" id="sort-default">Suggested</option><option value="stars">Most stars</option><option value="updated">Recently updated</option><option value="name">Name</option></select></label>
 </div>
 <div class="cats tiles" role="group" aria-label="Category"><button type="button" class="ink-orange" data-category="" aria-pressed="true"><strong>All apps</strong><span class="n">{all}</span></button>"##,
         rust_r = asset("art/rust-r.svg"),
@@ -3122,12 +3123,11 @@ fn home(index: &Index) -> String {
             app_count(*count)
         );
     }
-    let chips = feature_chips(index);
-    let unknown = if chips.is_empty() { "" } else { UNKNOWN_LINE };
+    let unknown = if picked.is_empty() { "" } else { UNKNOWN_LINE };
     let _ = write!(
         body,
         r#"</div>
-{chips}</div>
+{picked}</div>
 <p id="count" class="shown" aria-live="polite">{n} applications</p>
 {unknown}<div class="grid" id="grid">
 "#
@@ -3165,43 +3165,51 @@ fn home(index: &Index) -> String {
     )
 }
 
-/// How many feature chips the catalog shows before "More features", as in
-/// crates/site-web.
-const FEATURES_SHOWN: usize = 10;
-
 /// Under the catalog's count, for apps left out because no claim speaks of a
 /// feature pressed. crates/site-web fills it in, and hides it only from
 /// sight while it is empty, so screen readers keep it as a live region.
 const UNKNOWN_LINE: &str = r#"<p id="unknown" class="unknown sr" aria-live="polite"><span></span> <button type="button" hidden>Show them too</button></p>
 "#;
 
-/// A chip under the categories for each feature some app is known to have,
-/// most known first. Pressing chips narrows the catalog to apps known to have
-/// all of them, which needs the search, so crates/site-web shows the row once
-/// it has loaded, with the chips the category picked offers. Nothing when no
-/// app is known to have a feature.
-fn feature_chips(index: &Index) -> String {
+/// The Features menu in the catalog's bar, and the row under the categories
+/// that shows what was picked in it. The menu lists each feature some app is
+/// known to have, most known first, to narrow the catalog to apps known to
+/// have every one picked. That needs the search, so crates/site-web shows the
+/// menu once it has loaded, with the features the category picked offers and
+/// how many apps have each. `None` when no app is known to have a feature.
+fn feature_menu(index: &Index) -> Option<(String, String)> {
     let features = api::offered_features(index, None, None);
     if features.is_empty() {
-        return String::new();
+        return None;
     }
-    let mut html =
-        String::from(r#"<div id="feature-chips" class="chips feats" role="group" aria-label="Features" hidden>"#);
+    let mut menu = String::from(
+        r#"<div id="features" class="feats" hidden><button type="button" id="features-button" class="feats-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="features-panel">Features<span id="features-n" class="n" hidden></span></button><div id="features-panel" class="feats-panel" role="dialog" aria-label="Filter by feature" hidden><input id="features-find" type="search" placeholder="Find a feature" autocomplete="off" aria-label="Find a feature"><div class="feats-list" role="group" aria-label="Features">"#,
+    );
     for f in &features {
+        let words: Vec<String> = std::iter::once(&f.name)
+            .chain(&f.aliases)
+            .map(|w| w.to_lowercase())
+            .collect();
         let _ = write!(
-            html,
-            r#"<button type="button" data-feature="{}" aria-pressed="false">{}</button>"#,
+            menu,
+            r#"<label data-feature="{}" data-words="{}"{}><input type="checkbox"><span class="name">{}</span><span class="n"></span></label>"#,
             esc(&f.id),
+            esc(&words.join("|")),
+            f.description
+                .as_deref()
+                .map(|d| format!(r#" title="{}""#, esc(d)))
+                .unwrap_or_default(),
             esc(&f.name)
         );
     }
-    if features.len() > FEATURES_SHOWN {
-        html.push_str(
-            r#"<button type="button" id="more-features" class="more" aria-expanded="false">More features</button>"#,
-        );
-    }
-    html.push_str("</div>\n");
-    html
+    let _ = write!(
+        menu,
+        r#"</div><p id="features-none" class="feats-note" hidden>No feature by that name here.</p><p id="features-full" class="feats-note" hidden>{}</p></div></div>"#,
+        esc(&rustyard_core::wording::too_many_features())
+    );
+    let picked = r#"<div id="features-picked" class="picked" role="group" aria-label="Features picked" hidden></div>
+"#;
+    Some((menu, picked.to_string()))
 }
 
 /// How closely an alternative matches, in the app's words: a drop-in, or
@@ -6203,44 +6211,50 @@ statement = "https://a.example/statement"
         rg.meta.features[0].os.clear();
     }
 
-    fn feature_row(html: &str) -> Option<&str> {
-        let start = html.find(r#"<div id="feature-chips""#)?;
+    fn feature_list(html: &str) -> Option<&str> {
+        let start = html.find(r#"<div class="feats-list""#)?;
         Some(&html[start..start + html[start..].find("</div>")?])
     }
 
     #[test]
-    fn the_catalog_has_a_chip_for_each_feature_an_app_is_known_to_have() {
+    fn the_catalog_has_a_features_menu_with_each_feature_an_app_is_known_to_have() {
         let index = index_with_claims();
         let html = home(&index);
-        let row = feature_row(&html).expect("a row of feature chips");
+        let at = |needle: &str| html.find(needle).unwrap();
         assert!(
-            row.contains(r#"class="chips feats" role="group" aria-label="Features" hidden>"#),
+            html.contains(r#"<div id="features" class="feats" hidden><button type="button" id="features-button""#),
             "hidden until the search has loaded"
         );
+        assert!(
+            at(r#"id="filter""#) < at(r#"id="features""#) && at(r#"id="features""#) < at(r#"<label class="sort">"#),
+            "in the bar, before the sort"
+        );
+        let list = feature_list(&html).expect("a list of features");
         let known = api::offered_features(&index, None, None);
         assert!(known.len() < index.features.len(), "a feature no app is known to have");
-        let chips: Vec<&str> = row
+        let ids: Vec<&str> = list
             .split(r#"data-feature=""#)
             .skip(1)
-            .map(|chip| chip.split('"').next().unwrap())
+            .map(|row| row.split('"').next().unwrap())
             .collect();
-        assert_eq!(chips.len(), known.len());
+        assert_eq!(ids.len(), known.len());
         let apps = |id: &str| known.iter().find(|f| f.id == id).unwrap().apps;
         assert!(
-            chips.windows(2).all(|w| apps(w[0]) >= apps(w[1])),
-            "most known first: {chips:?}"
+            ids.windows(2).all(|w| apps(w[0]) >= apps(w[1])),
+            "most known first: {ids:?}"
         );
-        assert!(row.contains(r#"data-feature="vim-keybindings" aria-pressed="false">Vim keybindings</button>"#));
         assert!(
-            !row.contains("data-applies"),
-            "crates/site-web picks the chips for each category from the search data"
+            list.contains(r#"data-feature="vim-keybindings" data-words="vim keybindings"#),
+            "{list}"
         );
-        assert!(row.ends_with(
-            r#"<button type="button" id="more-features" class="more" aria-expanded="false">More features</button>"#
-        ));
-        let at = |needle: &str| html.find(needle).unwrap();
-        assert!(at(r#"<div class="cats tiles""#) < at(r#"id="feature-chips""#));
-        assert!(at(r#"id="feature-chips""#) < at(r#"id="count""#));
+        assert!(list.contains(r#"<input type="checkbox"><span class="name">Vim keybindings</span>"#));
+        assert!(
+            !html.contains("data-applies"),
+            "crates/site-web picks each category's features from the search data"
+        );
+        assert!(!html.contains("more-features") && !html.contains("aria-pressed=\"false\">Vim"));
+        assert!(at(r#"<div class="cats tiles""#) < at(r#"id="features-picked""#));
+        assert!(at(r#"id="features-picked""#) < at(r#"id="count""#));
         assert!(
             html.contains(&format!(
                 "applications</p>\n{UNKNOWN_LINE}<div class=\"grid\" id=\"grid\">"
@@ -6254,11 +6268,11 @@ statement = "https://a.example/statement"
     }
 
     #[test]
-    fn the_catalog_has_no_feature_chips_without_features() {
+    fn the_catalog_has_no_features_menu_without_features() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         assert!(index.features.is_empty(), "registry/index.json has no features");
         let html = home(&index);
-        assert!(!html.contains("feature-chips") && !html.contains(r#"id="unknown""#));
+        assert!(!html.contains(r#"id="features""#) && !html.contains(r#"id="unknown""#));
         assert!(html.contains(&format!(
             "</button></div>\n</div>\n<p id=\"count\" class=\"shown\" aria-live=\"polite\">{} applications</p>\n<div class=\"grid\" id=\"grid\">",
             index.apps.len()
@@ -6268,22 +6282,20 @@ statement = "https://a.example/statement"
             app.meta.features.clear();
         }
         assert_eq!(
-            feature_chips(&unclaimed),
-            "",
-            "no chip for a feature no app is known to have"
+            feature_menu(&unclaimed),
+            None,
+            "no menu for features no app is known to have"
         );
     }
 
     #[test]
-    fn feature_chips_escape_names() {
-        let html = feature_chips(&index_with_a_claim());
+    fn the_features_menu_escapes_names() {
+        let (menu, _) = feature_menu(&index_with_a_claim()).unwrap();
         assert!(
-            html.contains(
-                r#"<button type="button" data-feature="gpu-rendering" aria-pressed="false">GPU &lt;rendering&gt;</button></div>"#
-            ),
-            "{html}"
+            menu.contains(r#"<span class="name">GPU &lt;rendering&gt;</span>"#),
+            "{menu}"
         );
-        assert!(!html.contains("more-features"), "one chip needs no More");
+        assert!(menu.contains(r#"data-words="gpu &lt;rendering&gt;"#), "{menu}");
     }
 
     #[test]

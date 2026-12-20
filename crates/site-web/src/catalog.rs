@@ -11,7 +11,6 @@ use js_sys::{Array, JsString, Object};
 use rustyard_core::api::coverage;
 use rustyard_core::manifest::Relation;
 use rustyard_core::search::MOST_FEATURES;
-use rustyard_core::wording;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Document, Element, FocusOptions, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, Node,
@@ -22,8 +21,6 @@ use crate::dom::{data, elements, first, on};
 use crate::search::{Search, need_ids, parse_os, query_for};
 
 const PAGE: usize = 24;
-/// How many feature chips show before "More features".
-const FEATURES_SHOWN: usize = 10;
 const DROP_IN: (&str, &str) = ("Drop-in for ", "Same job, same way of working.");
 const SIMILAR: (&str, &str) = ("Like ", "Covers much of the same, but works its own way.");
 
@@ -84,10 +81,8 @@ struct Catalog {
     none: Empty,
     shelves: Vec<HtmlElement>,
     cat_chips: Vec<HtmlElement>,
-    feature_chips: Vec<HtmlElement>,
-    /// The row of feature chips, shown once the search has loaded.
-    features: Option<HtmlElement>,
-    more_features: Option<HtmlElement>,
+    /// The Features menu, shown once the search has loaded.
+    features: Option<Features>,
     unknown: Option<Unknown>,
     os_chips: Vec<HtmlElement>,
     sort: Option<HtmlSelectElement>,
@@ -109,11 +104,6 @@ struct Catalog {
     /// Ids of the features pressed, in the order pressed.
     need: RefCell<Vec<String>>,
     include_unknown: Cell<bool>,
-    features_open: Cell<bool>,
-    /// A chip released while only being pressed kept it in sight. It stays
-    /// until the row is folded or the category changes, so it does not
-    /// vanish from under the pointer and keyboard focus.
-    released: RefCell<Option<String>>,
     os: RefCell<String>,
     active: Cell<i64>,
 }
@@ -133,8 +123,8 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
     let all: Vec<HtmlElement> = (0..children.length())
         .filter_map(|i| children.item(i)?.dyn_into().ok())
         .collect();
-    let feature_chips: Vec<HtmlElement> = elements(document.query_selector_all("#feature-chips [data-feature]"));
-    let with_features = !feature_chips.is_empty();
+    let features = features_menu(document);
+    let with_features = features.is_some();
     let cards = all
         .iter()
         .filter_map(|el| {
@@ -165,9 +155,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         document: document.clone(),
         shelves: elements(document.query_selector_all(".shelf")),
         cat_chips: elements(document.query_selector_all(".filters [data-category]")),
-        feature_chips,
-        features: html("feature-chips"),
-        more_features: html("more-features"),
+        features,
         unknown: unknown_line(document),
         os_chips: elements(document.query_selector_all(".filters [data-os]")),
         sort: by_id("sort").and_then(|el| el.dyn_into().ok()),
@@ -187,8 +175,6 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         category: RefCell::new(param("category")),
         need: RefCell::new(need_ids(&param("need"))),
         include_unknown: Cell::new(param("include_unknown") == "1"),
-        features_open: Cell::new(false),
-        released: RefCell::new(None),
         os: RefCell::new(String::new()),
         active: Cell::new(-1),
     });
@@ -263,27 +249,88 @@ fn unknown_line(document: &Document) -> Option<Unknown> {
     })
 }
 
-/// The feature chips in the order they stand, each with whether it shows.
-/// Those `offered` come first, in that order: the first [`FEATURES_SHOWN`],
-/// or all once `open`. The rest of `all` follow in the page's order, shown
-/// only while pressed. A chip in `need` or `released` always shows.
-fn arrange<'a>(
-    offered: &'a [String],
-    all: &'a [String],
-    need: &[String],
-    released: Option<&str>,
-    open: bool,
-) -> Vec<(&'a str, bool)> {
-    let kept = |id: &str| need.iter().any(|n| n == id) || released == Some(id);
-    let first = offered
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (id.as_str(), open || i < FEATURES_SHOWN || kept(id)));
+/// The Features menu in the catalog's bar, and the row under the categories
+/// with a button for each feature picked in it.
+struct Features {
+    root: HtmlElement,
+    button: HtmlElement,
+    /// How many are picked, on the button.
+    count: HtmlElement,
+    panel: HtmlElement,
+    find: HtmlInputElement,
+    list: Element,
+    rows: Vec<FeatureRow>,
+    /// Said when nothing in the list is shown.
+    none: HtmlElement,
+    /// Said once no more features can be picked.
+    full: HtmlElement,
+    picked: HtmlElement,
+}
+
+struct FeatureRow {
+    id: String,
+    name: String,
+    /// The name and its other words, lowercase, for finding it.
+    words: Vec<String>,
+    label: HtmlElement,
+    check: HtmlInputElement,
+    /// How many apps here are known to have it.
+    apps: HtmlElement,
+}
+
+fn features_menu(document: &Document) -> Option<Features> {
+    let html = |id: &str| document.get_element_by_id(id)?.dyn_into::<HtmlElement>().ok();
+    let rows = elements::<HtmlElement>(document.query_selector_all("#features-panel [data-feature]"))
+        .into_iter()
+        .filter_map(|label| {
+            Some(FeatureRow {
+                id: data(&label, "feature")?,
+                name: first::<Element>(label.query_selector(".name"))?
+                    .text_content()
+                    .unwrap_or_default(),
+                words: data(&label, "words")
+                    .unwrap_or_default()
+                    .split('|')
+                    .map(str::to_owned)
+                    .collect(),
+                check: first(label.query_selector("input"))?,
+                apps: first(label.query_selector(".n"))?,
+                label,
+            })
+        })
+        .collect();
+    Some(Features {
+        root: html("features")?,
+        button: html("features-button")?,
+        count: html("features-n")?,
+        panel: html("features-panel")?,
+        find: document.get_element_by_id("features-find")?.dyn_into().ok()?,
+        list: first(document.query_selector("#features-panel .feats-list"))?,
+        rows,
+        none: html("features-none")?,
+        full: html("features-full")?,
+        picked: html("features-picked")?,
+    })
+}
+
+/// The menu's features in the order to list them, each with how many apps
+/// are known to have it where the category `offered` it: those first, most
+/// such apps first, then the rest of `all` in the page's order.
+fn arrange(offered: &[(String, usize)], all: &[&str]) -> Vec<(String, Option<usize>)> {
     let rest = all
         .iter()
-        .filter(|id| !offered.contains(id))
-        .map(|id| (id.as_str(), kept(id)));
-    first.chain(rest).collect()
+        .filter(|id| !offered.iter().any(|(o, _)| o == *id))
+        .map(|id| (id.to_string(), None));
+    offered
+        .iter()
+        .map(|(id, n)| (id.clone(), Some(*n)))
+        .chain(rest)
+        .collect()
+}
+
+/// Whether a feature known by `words` matches what was typed to find one.
+fn finds(words: &[String], typed: &str) -> bool {
+    typed.is_empty() || words.iter().any(|w| w.contains(typed))
 }
 
 fn js_trim(s: &str) -> String {
@@ -672,35 +719,32 @@ impl Catalog {
     fn pick(self: &Rc<Self>, value: String) {
         self.limit.set(PAGE);
         self.category.replace(value);
-        self.released.replace(None);
         self.press_categories();
         self.release_features_elsewhere();
-        self.arrange_features();
+        self.list_features();
         self.remember();
         self.show();
     }
 
-    fn feature_chip(&self, id: &str) -> Option<&HtmlElement> {
-        self.feature_chips
-            .iter()
-            .find(|chip| data(chip, "feature").as_deref() == Some(id))
+    fn feature_row(&self, id: &str) -> Option<&FeatureRow> {
+        self.features.as_ref()?.rows.iter().find(|r| r.id == id)
     }
 
-    /// Keeps the features asked for in the address that the page has a chip
-    /// for, and shows the chips once the search can use them.
+    /// Keeps the features asked for in the address that the menu lists, and
+    /// shows the menu once the search can use them.
     fn start_features(&self) {
-        let (Some(_), Some(_)) = (&self.features, &self.search) else {
+        let (Some(features), Some(_)) = (&self.features, &self.search) else {
             self.need.borrow_mut().clear();
             self.include_unknown.set(false);
             return;
         };
-        self.need.borrow_mut().retain(|id| self.feature_chip(id).is_some());
+        self.need.borrow_mut().retain(|id| self.feature_row(id).is_some());
         self.release_features_elsewhere();
-        self.press_features();
-        self.arrange_features();
+        self.list_features();
+        features.root.set_hidden(false);
     }
 
-    /// Releases pressed features that do not apply to the category picked.
+    /// Releases picked features that do not apply to the category picked.
     fn release_features_elsewhere(&self) {
         let Some(search) = &self.search else {
             return;
@@ -710,60 +754,104 @@ impl Catalog {
         self.press_features();
     }
 
+    /// Ticks the features picked, keeps the rest from being picked once
+    /// [`MOST_FEATURES`] are, and shows those picked under the categories.
     fn press_features(&self) {
+        let Some(f) = &self.features else {
+            return;
+        };
         let need = self.need.borrow();
         let full = need.len() >= MOST_FEATURES;
-        for chip in &self.feature_chips {
-            let on = data(chip, "feature").is_some_and(|id| need.contains(&id));
-            let _ = chip.set_attribute("aria-pressed", if on { "true" } else { "false" });
-            if full && !on {
-                let _ = chip.set_attribute("aria-disabled", "true");
-                let _ = chip.set_attribute("title", &wording::too_many_features());
-            } else {
-                let _ = chip.remove_attribute("aria-disabled");
-                let _ = chip.remove_attribute("title");
-            }
+        for row in &f.rows {
+            let on = need.contains(&row.id);
+            row.check.set_checked(on);
+            row.check.set_disabled(full && !on);
         }
+        f.full.set_hidden(!full);
+        f.count.set_text_content(Some(&need.len().to_string()));
+        f.count.set_hidden(need.is_empty());
+        self.show_picked(f, &need);
         if need.is_empty() {
             self.include_unknown.set(false);
         }
     }
 
-    /// Shows the chips the category picked offers, those some app in it is
-    /// known to have, most such apps first: the first [`FEATURES_SHOWN`] and
-    /// those pressed, or all of them once opened.
-    fn arrange_features(&self) {
-        let (Some(features), Some(search)) = (&self.features, &self.search) else {
+    /// A button for each feature picked, in the order picked, that takes it
+    /// off again, and one that takes them all off once there are two.
+    fn show_picked(&self, f: &Features, need: &[String]) {
+        f.picked.set_text_content(None);
+        let button = |label: &str| -> Option<Element> {
+            let b = self.document.create_element("button").ok()?;
+            let _ = b.set_attribute("type", "button");
+            b.set_text_content(Some(label));
+            let _ = f.picked.append_child(&b);
+            Some(b)
+        };
+        for id in need {
+            let Some(row) = self.feature_row(id) else {
+                continue;
+            };
+            let Some(b) = button(&row.name) else {
+                continue;
+            };
+            let _ = b.set_attribute("data-feature", id);
+            let _ = b.set_attribute("aria-label", &format!("Remove {}", row.name));
+            if let Ok(x) = self.document.create_element("span") {
+                let _ = x.set_attribute("aria-hidden", "true");
+                x.set_text_content(Some("×"));
+                let _ = b.append_child(&x);
+            }
+        }
+        if need.len() > 1
+            && let Some(b) = button("Clear all")
+        {
+            let _ = b.set_attribute("class", "clear");
+        }
+        f.picked.set_hidden(need.is_empty());
+    }
+
+    /// Lists the features the category offers, most known first, with how
+    /// many apps have each, and those picked. What was typed in the menu's
+    /// own field narrows the list by name.
+    fn list_features(&self) {
+        let (Some(f), Some(search)) = (&self.features, &self.search) else {
             return;
         };
         let os = parse_os(&self.os.borrow()).or(parse_os(self.system));
         let offered = search.offered(&self.query(), &self.category.borrow(), os);
-        let all: Vec<String> = self.feature_chips.iter().filter_map(|c| data(c, "feature")).collect();
-        let open = self.features_open.get();
-        let need = self.need.borrow();
-        let released = self.released.borrow();
-        let order = arrange(&offered, &all, &need, released.as_deref(), open);
-        let standing: Vec<String> = elements::<Element>(features.query_selector_all("[data-feature]"))
+        let all: Vec<&str> = f.rows.iter().map(|r| r.id.as_str()).collect();
+        let order = arrange(&offered, &all);
+        let standing: Vec<String> = elements::<Element>(f.list.query_selector_all("[data-feature]"))
             .iter()
-            .filter_map(|c| data(c, "feature"))
+            .filter_map(|el| data(el, "feature"))
             .collect();
-        let moved = !order.iter().map(|(id, _)| *id).eq(standing.iter().map(String::as_str));
-        for (id, shown) in &order {
-            let Some(chip) = self.feature_chip(id) else {
+        let moved = !order.iter().map(|(id, _)| id).eq(standing.iter());
+        let typed = js_trim(&f.find.value()).to_lowercase();
+        let need = self.need.borrow();
+        let mut any = false;
+        let mut listed = false;
+        for (id, apps) in &order {
+            let Some(row) = self.feature_row(id) else {
                 continue;
             };
-            // Only when the order changes: moving a chip takes focus off it.
+            // Only when the order changes: moving a row takes focus off it.
             if moved {
-                let _ = features.insert_before(chip, self.more_features.as_ref().map(|m| m.as_ref()));
+                let _ = f.list.append_child(&row.label);
             }
-            chip.set_hidden(!shown);
+            let here = apps.is_some() || need.contains(id);
+            listed |= here;
+            let shown = here && finds(&row.words, &typed);
+            any |= shown;
+            row.label.set_hidden(!shown);
+            row.apps
+                .set_text_content(Some(&apps.map(|n| n.to_string()).unwrap_or_default()));
         }
-        features.set_hidden(!order.iter().any(|(_, shown)| *shown));
-        if let Some(more) = &self.more_features {
-            more.set_hidden(offered.len() <= FEATURES_SHOWN);
-            more.set_text_content(Some(if open { "Fewer features" } else { "More features" }));
-            let _ = more.set_attribute("aria-expanded", if open { "true" } else { "false" });
-        }
+        f.none.set_text_content(Some(if listed {
+            "No feature by that name here."
+        } else {
+            "No app here is known to have a feature yet."
+        }));
+        f.none.set_hidden(any);
     }
 
     fn toggle_feature(self: &Rc<Self>, id: &str) {
@@ -772,16 +860,43 @@ impl Catalog {
             match need.iter().position(|n| n == id) {
                 Some(at) => {
                     need.remove(at);
-                    self.released.replace(Some(id.to_owned()));
                 }
                 None if need.len() < MOST_FEATURES => need.push(id.to_owned()),
                 None => return,
             }
         }
+        self.features_changed();
+    }
+
+    fn clear_features(self: &Rc<Self>) {
+        self.need.borrow_mut().clear();
+        self.features_changed();
+    }
+
+    fn features_changed(self: &Rc<Self>) {
         self.press_features();
-        self.arrange_features();
+        self.list_features();
         self.remember();
         self.fresh();
+    }
+
+    fn open_features(&self, open: bool) {
+        let Some(f) = &self.features else {
+            return;
+        };
+        f.panel.set_hidden(!open);
+        let _ = f
+            .button
+            .set_attribute("aria-expanded", if open { "true" } else { "false" });
+        if !open {
+            f.find.set_value("");
+        }
+        self.list_features();
+        if open {
+            let still = FocusOptions::new();
+            still.set_prevent_scroll(true);
+            let _ = f.find.focus_with_options(&still);
+        }
     }
 
     fn scroll_to_apps(&self) {
@@ -790,6 +905,80 @@ impl Catalog {
             options.set_behavior(ScrollBehavior::Smooth);
             apps.scroll_into_view_with_scroll_into_view_options(&options);
         }
+    }
+
+    fn listen_features(self: &Rc<Self>, f: &Features) {
+        let c = self.clone();
+        on(&f.button, "click", move |_| {
+            let closed = c.features.as_ref().is_some_and(|f| f.panel.hidden());
+            c.open_features(closed);
+        });
+        for row in &f.rows {
+            let (c, id) = (self.clone(), row.id.clone());
+            on(&row.check, "change", move |_| c.toggle_feature(&id));
+        }
+        let c = self.clone();
+        on(&f.find, "input", move |_| c.list_features());
+        let c = self.clone();
+        on(&f.root, "keydown", move |e| {
+            let Some(f) = &c.features else {
+                return;
+            };
+            if f.panel.hidden() || e.dyn_ref::<KeyboardEvent>().is_none_or(|k| k.key() != "Escape") {
+                return;
+            }
+            e.prevent_default();
+            c.open_features(false);
+            let _ = f.button.focus();
+        });
+        // A click or focus anywhere else closes the menu.
+        for event in ["click", "focusin"] {
+            let c = self.clone();
+            on(&self.document, event, move |e| {
+                let Some(f) = &c.features else {
+                    return;
+                };
+                let inside = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<Node>().ok())
+                    .is_some_and(|t| f.root.contains(Some(&t)));
+                if !inside && !f.panel.hidden() {
+                    c.open_features(false);
+                }
+            });
+        }
+        let c = self.clone();
+        on(&f.picked, "click", move |e| {
+            let Some(f) = &c.features else {
+                return;
+            };
+            let Some(button) = e
+                .target()
+                .and_then(|t| t.dyn_into::<Element>().ok())
+                .and_then(|t| t.closest("button").ok().flatten())
+            else {
+                return;
+            };
+            let at = elements::<Element>(f.picked.query_selector_all("button"))
+                .iter()
+                .position(|b| b.is_same_node(Some(&button)))
+                .unwrap_or(0);
+            match data(&button, "feature") {
+                Some(id) => c.toggle_feature(&id),
+                None => c.clear_features(),
+            }
+            // Focus stays in the row, on the button that took this one's
+            // place, or goes back to the menu once the row is empty.
+            let next = elements::<HtmlElement>(f.picked.query_selector_all("button"));
+            match next.get(at).or(next.last()) {
+                Some(b) if !f.picked.hidden() => {
+                    let _ = b.focus();
+                }
+                _ => {
+                    let _ = f.button.focus();
+                }
+            }
+        });
     }
 
     fn listen(self: &Rc<Self>) {
@@ -815,7 +1004,7 @@ impl Catalog {
             let (c, from) = (self.clone(), field.clone());
             on(field, "input", move |_| {
                 c.mirror(&from);
-                c.arrange_features();
+                c.list_features();
                 c.remember();
                 c.fresh();
             });
@@ -883,18 +1072,8 @@ impl Catalog {
             let value = data(chip, "category").unwrap_or_default();
             on(chip, "click", move |_| c.pick(value.clone()));
         }
-        for chip in &self.feature_chips {
-            let c = self.clone();
-            let id = data(chip, "feature").unwrap_or_default();
-            on(chip, "click", move |_| c.toggle_feature(&id));
-        }
-        if let Some(more) = &self.more_features {
-            let c = self.clone();
-            on(more, "click", move |_| {
-                c.features_open.set(!c.features_open.get());
-                c.released.replace(None);
-                c.arrange_features();
-            });
+        if let Some(f) = &self.features {
+            self.listen_features(f);
         }
         if let Some(u) = &self.unknown {
             let c = self.clone();
@@ -910,7 +1089,7 @@ impl Catalog {
             on(chip, "click", move |_| {
                 c.os.replace(value.clone());
                 Self::press(&c.os_chips, "os", &value);
-                c.arrange_features();
+                c.list_features();
                 c.fresh();
             });
         }
@@ -953,55 +1132,28 @@ mod tests {
         assert_eq!(total(48, "git", 24), "Showing 24 of 48 results for “git”");
     }
 
-    fn ids(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
-    fn offers_the_chips_of_the_category_in_its_order() {
-        let all = ids(&["plugins", "themes", "sql", "pdf", "splits"]);
-        let offered = ids(&["splits", "themes"]);
+    fn lists_what_the_category_offers_first_with_how_many_apps() {
+        let offered = vec![("splits".to_string(), 41), ("themes".to_string(), 7)];
+        let all = ["plugins", "themes", "sql", "splits"];
         assert_eq!(
-            arrange(&offered, &all, &[], None, false),
+            arrange(&offered, &all),
             [
-                ("splits", true),
-                ("themes", true),
-                ("plugins", false),
-                ("sql", false),
-                ("pdf", false)
+                ("splits".to_string(), Some(41)),
+                ("themes".to_string(), Some(7)),
+                ("plugins".to_string(), None),
+                ("sql".to_string(), None),
             ],
-            "features no app in the category is known to have stay out"
-        );
-        assert_eq!(
-            arrange(&offered, &all, &ids(&["sql"]), None, false)[3],
-            ("sql", true),
-            "pressed"
+            "features no app here is known to have follow, without a count"
         );
     }
 
     #[test]
-    fn a_chip_past_the_first_stays_while_pressed_and_just_released() {
-        let all: Vec<String> = (0..FEATURES_SHOWN + 3).map(|i| format!("f{i}")).collect();
-        let shown = |need: &[String], released: Option<&str>, open: bool| -> Vec<String> {
-            arrange(&all, &all, need, released, open)
-                .into_iter()
-                .filter(|(_, shown)| *shown)
-                .map(|(id, _)| id.to_owned())
-                .collect()
-        };
-        let last = all.last().unwrap();
-        assert_eq!(shown(&[], None, false), all[..FEATURES_SHOWN]);
-        assert_eq!(shown(&[], None, true), all);
-        assert!(shown(std::slice::from_ref(last), None, false).contains(last));
-        assert!(shown(&[], Some(last), false).contains(last), "released, still in place");
-        let order: Vec<&str> = arrange(&all, &all, &[], Some(last), false)
-            .iter()
-            .map(|(id, _)| *id)
-            .collect();
-        assert_eq!(
-            order,
-            all.iter().map(String::as_str).collect::<Vec<_>>(),
-            "nothing moves"
-        );
+    fn finds_a_feature_by_its_name_or_other_words() {
+        let words = vec!["split panes".to_string(), "splits".to_string(), "tiling".to_string()];
+        assert!(finds(&words, ""));
+        assert!(finds(&words, "pane"));
+        assert!(finds(&words, "til"));
+        assert!(!finds(&words, "tabs"));
     }
 }

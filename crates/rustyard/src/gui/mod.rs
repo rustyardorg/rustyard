@@ -174,7 +174,8 @@ struct Offered {
     text: String,
     category: Option<String>,
     index: std::sync::Weak<Index>,
-    ids: Vec<String>,
+    /// Each feature's id, with how many of the apps are known to have it.
+    features: Vec<(String, usize)>,
 }
 
 /// The program a search hit replaces, and how closely.
@@ -203,8 +204,10 @@ enum Message {
     ClearNeeds,
     /// Also list apps no claim speaks of for a feature required.
     IncludeUnknown(bool),
-    /// Show every feature filter, or only the first few.
-    MoreFeatures,
+    /// Open the Features menu, or close it.
+    ToggleFeatures,
+    /// The words typed to find a feature in the menu.
+    FindFeature(String),
     Open(String),
     Back,
     ToggleTech,
@@ -357,8 +360,9 @@ struct Rustyard {
     /// Ids of the features every app listed must be known to have.
     need: Vec<String>,
     include_unknown: bool,
-    /// Every feature filter is shown, not only the first few.
-    all_features: bool,
+    features_open: bool,
+    /// What was typed in the Features menu to find one.
+    feature_find: String,
     categories_open: bool,
     featured: usize,
 }
@@ -985,7 +989,8 @@ impl Rustyard {
             desktop_only: false,
             need: Vec::new(),
             include_unknown: false,
-            all_features: false,
+            features_open: false,
+            feature_find: String::new(),
             categories_open: false,
             featured: 0,
         };

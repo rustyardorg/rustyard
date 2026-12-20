@@ -160,14 +160,14 @@ impl Search {
         Some(wording::nothing_known(&self.index, &q.need, narrowed))
     }
 
-    /// The features to offer as chips for the apps the words `text` find in
+    /// The features to offer for the apps the words `text` find in
     /// `category`, or in every category when it is empty: those some of
-    /// these apps are known to have, most such apps first.
-    pub fn offered(&self, text: &str, category: &str, os: Option<Os>) -> Vec<String> {
+    /// these apps are known to have, with how many, most such apps first.
+    pub fn offered(&self, text: &str, category: &str, os: Option<Os>) -> Vec<(String, usize)> {
         let category = Some(category).filter(|c| !c.is_empty());
         api::offered_for_search(&self.index, text, category, os)
             .into_iter()
-            .map(|f| f.id)
+            .map(|f| (f.id, f.apps))
             .collect()
     }
 
@@ -392,13 +392,18 @@ mod tests {
         let index = with_claims();
         let site = Search::from_index(index.clone());
         for category in ["", "terminal", "development", "productivity"] {
-            let want: Vec<String> = api::offered_features(&index, Some(category).filter(|c| !c.is_empty()), None)
-                .into_iter()
-                .map(|f| f.id)
-                .collect();
+            let want: Vec<(String, usize)> =
+                api::offered_features(&index, Some(category).filter(|c| !c.is_empty()), None)
+                    .into_iter()
+                    .map(|f| (f.id, f.apps))
+                    .collect();
             assert_eq!(site.offered("", category, None), want, "{category}");
         }
-        let terminal = site.offered("", "terminal", None);
+        let terminal: Vec<String> = site
+            .offered("", "terminal", None)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
         assert!(terminal.contains(&"vim-keybindings".to_string()), "{terminal:?}");
         assert!(
             !terminal.contains(&"lsp".to_string()),
