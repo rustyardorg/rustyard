@@ -1,0 +1,10 @@
+name = "Bya Mail"
+repository = "https://github.com/ifoundhim/Bya_Email_Rust"
+icon = "https://raw.githubusercontent.com/ifoundhim/Bya_Email_Rust/HEAD/docs/assets/icon-256.png"
+category = "productivity"
+gui = true
+binaries = ["bya", "bya-gui"]
+keywords = ["email", "imap", "pop3", "smtp", "maildir", "thunderbird"]
+alternatives_to = [
+  { name = "thunderbird", relation = "partial", notes = "Covers mail (IMAP, POP3, SMTP, filters, tags, search, address book), Thunderbird import and local/CalDAV calendars. Add-ons, chat, RSS feeds, newsgroups and Exchange (EWS) are not supported; keep Thunderbird if you rely on them.", compared_on = "macos", checked = "2026-12-20" },
+]
