@@ -430,7 +430,7 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> (
     }
     let n = files.len();
     let detail = match outcome {
-        Outcome::Pass => format!("No engine flags any of its {n} files."),
+        Outcome::Pass | Outcome::Unproven => format!("No engine flags any of its {n} files."),
         Outcome::Fail => format!("{flagged} of {n} files are flagged: see the table below."),
         Outcome::Wait => "Still analysing: see the table below.".to_string(),
         Outcome::Human => "Some files were not scanned: see the table below.".to_string(),

@@ -245,6 +245,7 @@ fn card_body<'a>(
     if app.new_project() {
         marks = marks.push(pill("New project", Tone::Warn));
     }
+    marks = marks.push(verified_build(app));
     let mut what = column![card_heading(clip(&app.manifest.name, big), false)];
     if !old.is_empty() {
         what = what.push(for_row(old, rel, line));
@@ -1339,6 +1340,7 @@ impl Rustyard {
         if app.new_project() {
             chips = chips.push(pill("New project", Tone::Warn));
         }
+        chips = chips.push(verified_build(app));
         let test_here = app.tested_on(self.host.platform);
         match test_here.map(|r| r.outcome) {
             Some(Outcome::Starts) => {

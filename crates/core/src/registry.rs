@@ -134,6 +134,12 @@ pub struct Meta {
     /// uploaded, rather than a person.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploaded_by_actions: Vec<String>,
+    /// Every file Rustyard downloads for the offered release is attested by
+    /// GitHub, or GitHub Actions uploaded it from a tag on the default
+    /// branch: the Verified build badge. `None` when nothing is downloaded,
+    /// or GitHub has not been asked yet. Older clients ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_build: Option<bool>,
     /// Where to give money to the project, from its GitHub funding file
     /// (`FUNDING.yml`). Rustyard only links to them. Older clients ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -257,6 +263,15 @@ impl App {
     }
     pub fn new_project(&self) -> bool {
         self.meta.new_project
+    }
+    /// Shown as the Verified build badge.
+    pub fn verified_build(&self) -> bool {
+        self.meta.verified_build == Some(true)
+    }
+    pub fn verified_build_note(&self) -> Option<String> {
+        let (owner, repo) = self.manifest.github()?;
+        self.verified_build()
+            .then(|| format!("Verified build: every file Rustyard downloads came from GitHub Actions in {owner}/{repo}, not from someone's own computer."))
     }
     pub fn new_project_note(&self) -> Option<String> {
         self.new_project().then(|| {

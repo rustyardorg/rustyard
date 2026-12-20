@@ -55,11 +55,15 @@ A repository is **established** when it has 1,000+ stars, or 100+ stars and is a
 - Rustyard labels it New project. Before installing, it shows people its stars, age, publisher, when the release came out if that was this week, and a link to the file on VirusTotal.
 - The label goes away once the repository is established.
 
-Tip: attest your release files with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then tells people the file was built by GitHub Actions in your repository, and the provenance check passes for it.
+### Verified build
+
+Rustyard shows a **Verified build** badge on an app whose every downloaded file came from GitHub Actions in its own repository: GitHub attests the file's build, or GitHub Actions uploaded it from a tag on the default branch. The registry checks each new release, so the badge follows the release Rustyard offers. An app without it is still listed.
+
+To get it, build your release files in GitHub Actions and attest them with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then also tells people the file was built by GitHub Actions in your repository.
 
 ### How a new app is checked
 
-A pull request that adds an app, or points one at another repository, gets these checks. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌).
+A pull request that adds an app, or points one at another repository, gets these checks. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌). Provenance and Publisher are about where the app comes from, not what it does: when they cannot confirm it (➖), the app is still listed. Without a passing Provenance check it goes without the [Verified build](#verified-build) badge.
 
 | Check | What it looks at | Passes when |
 | --- | --- | --- |
@@ -72,7 +76,7 @@ A pull request that adds an app, or points one at another repository, gets these
 | Source review | Unless another check failed, Claude reads the source at the release tag: build scripts, macros, install scripts, release workflows, code that uses the network, other programs or files, and what each copied crate changes | Nothing needs a maintainer |
 | Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched |
 
-The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps and passes every check merges once CI passes. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
+The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps, with every check passed or ➖, merges once CI passes. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
 ### Releases
 

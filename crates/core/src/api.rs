@@ -41,6 +41,10 @@ pub struct AppRecord {
     /// Under 1,000 stars, and under 100 or under six months old: Rustyard does not check
     /// its releases, and few people use it yet.
     pub new_project: bool,
+    /// Every file Rustyard downloads came from GitHub Actions in the app's
+    /// own repository: attested by GitHub, or uploaded from a tag on the
+    /// default branch.
+    pub verified_build: bool,
     pub archived: bool,
     pub repository: String,
     pub homepage: Option<String>,
@@ -219,6 +223,7 @@ pub fn record(index: &Index, app: &App) -> AppRecord {
         partly_rust: app.partial_rust(),
         unofficial: app.unofficial().map(|u| clean(u, 64)),
         new_project: app.new_project(),
+        verified_build: app.verified_build(),
         archived: meta.archived,
         repository: m.repository.clone(),
         homepage: meta.homepage.clone().filter(|h| !h.is_empty()),

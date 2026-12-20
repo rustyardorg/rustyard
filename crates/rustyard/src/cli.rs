@@ -591,6 +591,9 @@ pub fn run(cmd: Command) -> Result<()> {
             if let Some(n) = a.partial_rust_note() {
                 println!("  {n}");
             }
+            if let Some(n) = a.verified_build_note() {
+                println!("  {n}");
+            }
             println!("  Repository: {}", a.manifest.repository);
             if let Some(v) = &a.meta.latest_version {
                 println!("  Latest:     {}", version::display(v));

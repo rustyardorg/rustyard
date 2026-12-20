@@ -580,6 +580,20 @@ fn unofficial<'a>(app: &App) -> Element<'a, Message> {
     }
 }
 
+/// "Verified build", with what it means on hover.
+fn verified_build<'a>(app: &App) -> Option<Element<'a, Message>> {
+    let note = app.verified_build_note()?;
+    Some(
+        tooltip(
+            pill("Verified build", Tone::Patina),
+            container(text(note).size(12)).padding([7, 10]).style(style::hint),
+            tooltip::Position::Bottom,
+        )
+        .gap(6)
+        .into(),
+    )
+}
+
 /// "Partly Rust" and how much of the code is Rust.
 fn partly_rust<'a>(app: &App) -> Element<'a, Message> {
     pill(format!("Partly Rust · {}%", app.meta.rust_percent), Tone::Rust)

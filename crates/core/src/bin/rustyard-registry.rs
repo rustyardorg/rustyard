@@ -22,7 +22,10 @@
 //!       Applications that are not established (see `policy::established`)
 //!       are marked as new projects, and the file each platform installs is
 //!       checked for a GitHub build attestation; files seen before keep the
-//!       answer they had.
+//!       answer they had. Every application gets the Verified build badge
+//!       when its downloaded files came from GitHub Actions in its repository
+//!       (see `verified`). An application that cannot be looked up keeps its
+//!       previous entry, with an alert, unless many fail at once.
 //!
 //!       With `--compat compat.json`, the compatibility tests there that
 //!       describe each offered release go into the index (see `compat`);
@@ -60,6 +63,8 @@ mod audit;
 mod icon;
 #[path = "rustyard-registry/review.rs"]
 mod review;
+#[path = "rustyard-registry/verified.rs"]
+mod verified;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -317,6 +322,13 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         return Ok(None);
     }
     let release = picked.release;
+    let default_branch = info.default_branch.clone();
+    let release_by_actions: Vec<String> = release
+        .iter()
+        .flat_map(|r| &r.assets)
+        .filter(|a| a.uploader.as_ref().is_some_and(|u| u.kind == "Bot"))
+        .map(|a| a.name.clone())
+        .collect();
     let uploaded_by_actions = release.as_ref().map(by_actions).unwrap_or_default();
     let found = files(&m, release.as_ref());
     let Files {
@@ -367,6 +379,7 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             new_project: !settled,
             attested: Vec::new(),
             uploaded_by_actions: if settled { Vec::new() } else { uploaded_by_actions },
+            verified_build: None,
             funding,
         },
         manifest: m,
@@ -376,6 +389,8 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         report,
         warn,
         funding_unknown,
+        by_actions: release_by_actions,
+        default_branch,
     }))
 }
 
@@ -623,6 +638,9 @@ struct Resolved {
     warn: Vec<String>,
     /// The funding file could not be read, so `app.meta.funding` says nothing.
     funding_unknown: bool,
+    /// The name of each release file GitHub Actions uploaded.
+    by_actions: Vec<String>,
+    default_branch: String,
 }
 
 #[derive(Debug, Default)]
@@ -964,7 +982,7 @@ fn verdict(review: &Path, parts: &Path, out: &Path, auto: bool) -> Result<(), Ve
     };
     std::fs::write(out, &v.comment).map_err(|e| vec![format!("{}: {e}", out.display())])?;
     let outcome = match v.outcome {
-        audit::Outcome::Pass => "pass",
+        audit::Outcome::Pass | audit::Outcome::Unproven => "pass",
         audit::Outcome::Wait => "wait",
         audit::Outcome::Human => "human",
         audit::Outcome::Fail => "fail",
@@ -1215,6 +1233,39 @@ fn sample(manifests: &[Manifest], n: usize) -> BTreeSet<String> {
     ids.into_iter().step_by(step).take(n).map(str::to_string).collect()
 }
 
+/// More applications than this failing at once is not about them, but
+/// about GitHub or the build (an exhausted rate limit): the build fails.
+const MAX_FAILED: usize = 10;
+
+/// An application that could not be looked up keeps its previous entry, and
+/// a maintainer is told, so one app cannot stop the index for every other.
+fn keep_failed(
+    failed: Vec<(String, String)>,
+    before: &BTreeMap<String, App>,
+    policy: &Policy,
+    alerts: &mut Alerts,
+) -> Result<Vec<App>, Vec<String>> {
+    if failed.len() > MAX_FAILED {
+        return Err(failed.into_iter().map(|(_, why)| why).collect());
+    }
+    let mut kept = Vec::new();
+    for (id, why) in failed {
+        alerts.add(&id, format!("Not looked up: {why}"));
+        match before.get(&id).filter(|prev| !release_blocked(prev, policy)) {
+            Some(prev) => {
+                let version = prev.meta.latest_version.as_deref().unwrap_or("its previous entry");
+                alerts.add(
+                    &id,
+                    format!("Rustyard keeps offering {version} until this is resolved."),
+                );
+                kept.push(prev.clone());
+            }
+            None => alerts.add(&id, "Left out: there is no previous entry to keep.".into()),
+        }
+    }
+    Ok(kept)
+}
+
 fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<String>> {
     let BuildOptions {
         previous,
@@ -1252,7 +1303,10 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
     };
     println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
     let mut alerts = Alerts::default();
-    let resolved = resolve(changed, &policy)?;
+    let (mut resolved, failed) = resolve_each(changed, &policy);
+    apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
+    let mut budget = verified::BUDGET;
+    verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
     apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
@@ -1407,24 +1461,34 @@ fn check_attestations(
 
 /// Fetch and check every application, printing what each installs per platform.
 fn resolve(manifests: Vec<Manifest>, policy: &Policy) -> Result<Vec<Resolved>, Vec<String>> {
-    let mut results: Vec<Result<Option<Resolved>, String>> = Vec::new();
+    let (resolved, failed) = resolve_each(manifests, policy);
+    if failed.is_empty() {
+        Ok(resolved)
+    } else {
+        Err(failed.into_iter().map(|(_, why)| why).collect())
+    }
+}
+
+/// Like [`resolve`], with each application that failed apart: its id and why.
+fn resolve_each(manifests: Vec<Manifest>, policy: &Policy) -> (Vec<Resolved>, Vec<(String, String)>) {
+    let mut results: Vec<(String, Result<Option<Resolved>, String>)> = Vec::new();
     for chunk in manifests.chunks(8) {
         let batch: Vec<_> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
                 .cloned()
-                .map(|m| s.spawn(move || enrich(m, policy)))
+                .map(|m| (m.id.clone(), s.spawn(move || enrich(m, policy))))
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| Err("worker panicked".into())))
+                .map(|(id, h)| (id, h.join().unwrap_or_else(|_| Err("worker panicked".into()))))
                 .collect()
         });
         results.extend(batch);
     }
     let mut resolved = Vec::new();
-    let mut errors = Vec::new();
-    for r in results {
+    let mut failed = Vec::new();
+    for (id, r) in results {
         match r {
             Ok(Some(r)) => {
                 let app = &r.app;
@@ -1443,15 +1507,19 @@ fn resolve(manifests: Vec<Manifest>, policy: &Policy) -> Result<Vec<Resolved>, V
                     println!("    {line}");
                 }
                 if app.meta.platforms.is_empty() && app.manifest.kind == Kind::Application {
-                    errors.push(format!("{}: no installation method on any platform", app.manifest.id));
+                    failed.push((
+                        id,
+                        format!("{}: no installation method on any platform", app.manifest.id),
+                    ));
+                    continue;
                 }
                 resolved.push(r);
             }
             Ok(None) => {}
-            Err(e) => errors.push(e),
+            Err(e) => failed.push((id, e)),
         }
     }
-    if errors.is_empty() { Ok(resolved) } else { Err(errors) }
+    (resolved, failed)
 }
 
 /// Whether the crate `name` on crates.io is the program from this repository.
@@ -1913,6 +1981,8 @@ mod tests {
             report: vec![],
             warn: vec![],
             funding_unknown: false,
+            by_actions: vec![],
+            default_branch: "main".into(),
         }
     }
 
@@ -1933,6 +2003,33 @@ mod tests {
             "{}",
             alerts.markdown()
         );
+    }
+
+    #[test]
+    fn an_app_that_fails_keeps_its_entry_without_stopping_the_build() {
+        let prev = app("v1", Some(1), Some(9), &[]);
+        let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
+        let mut alerts = Alerts::default();
+        let failed = vec![
+            ("tool".to_string(), "tool: not mainly Rust".to_string()),
+            ("fresh".to_string(), "fresh: repository not found".to_string()),
+        ];
+        let kept = keep_failed(failed, &before, &Policy::default(), &mut alerts).unwrap();
+        assert_eq!(kept, [prev]);
+        let md = alerts.markdown();
+        assert!(
+            md.contains("### tool\n\n- Not looked up: tool: not mainly Rust\n- Rustyard keeps offering v1"),
+            "{md}"
+        );
+        assert!(
+            md.contains("### fresh\n\n- Not looked up: fresh: repository not found\n- Left out"),
+            "{md}"
+        );
+
+        let many: Vec<_> = (0..=MAX_FAILED)
+            .map(|i| (format!("a{i}"), "rate limited".to_string()))
+            .collect();
+        assert!(keep_failed(many, &before, &Policy::default(), &mut Alerts::default()).is_err());
     }
 
     #[test]
