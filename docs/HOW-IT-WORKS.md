@@ -3,6 +3,7 @@
 What happens between searching for an application and running it, and what Rustyard checks on the way. To install Rustyard itself, see the [README](../README.md#install).
 
 - [From the registry to your computer](#from-the-registry-to-your-computer)
+- [Search](#search)
 - [Installation methods](#installation-methods)
 - [Security](#security)
 - [Replace, or install a copy](#replace-or-install-a-copy)
@@ -20,9 +21,32 @@ registry/apps/*.toml ──(GitHub Actions, daily)──▶ index.json ──(on
    (declarative data)         releases, assets         attested            update, uninstall
 ```
 
-1. **Registry.** Each application is a few lines of TOML in [`registry/apps`](../registry/apps). The `Registry` workflow validates every manifest, confirms the repository exists and that Rust is its largest language, or its second largest (listed as "Partly Rust", which Oxidize names but never suggests), that it has an open-source license, fetches its metadata and newest stable release, checks that release-asset matching is unambiguous on all six target platforms, and publishes one compact `index.json`, plus a gzipped copy, with a build-provenance attestation. Clients download only the gzipped file (GitHub serves release assets uncompressed), with `If-None-Match`, so an unchanged registry costs one empty response and nobody's client calls the GitHub API per application.
+1. **Registry.** Each application is a few lines of TOML in [`registry/apps`](../registry/apps). The `Registry` workflow validates every manifest, confirms the repository exists and that Rust is its largest language, or its second largest (listed as "Partly Rust", which Oxidize names but never suggests), that it has an open-source license, fetches its metadata and newest stable release, checks that release-asset matching is unambiguous on all six target platforms, checks the [feature claims](../CONTRIBUTING.md#say-what-an-app-can-do) in `registry/claims` against `registry/features.toml`, and publishes one compact `index.json`, plus a gzipped copy, with a build-provenance attestation. Clients download only the gzipped file (GitHub serves release assets uncompressed), with `If-None-Match`, so an unchanged registry costs one empty response and nobody's client calls the GitHub API for an application whose files are in the registry.
 2. **Resolution.** For your OS and CPU, Rustyard picks a release asset by naming conventions: Rust target triples (`x86_64-pc-windows-msvc`), aliases (`amd64`, `arm64`, `darwin`, `win64`, `apple-silicon`), and formats. It skips checksums, signatures, source archives and debug symbols. When it cannot establish compatibility (for example an asset that does not state its architecture), it refuses to guess; CI then fails until a maintainer adds an `asset_pattern`.
 3. **Installation.** Downloads go to a private staging directory, are checked against a checksum, extracted with path-traversal and symlink protection, and moved into place atomically. A receipt records every file Rustyard created. Uninstall removes those files, and only if they are inside Rustyard's own directories.
+
+## Search
+
+The app and `rustyard search` search the registry on your computer, and rustyard.store runs the same search code in your browser, compiled to WebAssembly. The [REST API](API.md) and both [MCP servers](MCP.md) use that code too, so every surface ranks alike. A program you already use ("vscode", "grep") finds what replaces it. Other words are matched against apps' names, programs, categories, keywords and descriptions, and apps that match more of them come first.
+
+### Features
+
+Search also reads features from the words, such as GPU rendering in "terminal with gpu rendering". This is deterministic: the words are matched against the ids, names and aliases in [`registry/features.toml`](../registry/features.toml). No AI model or other service is called. What an app has comes from its [claims](../CONTRIBUTING.md#say-what-an-app-can-do), each with a link to the project's own page.
+
+- Words are compared in lowercase, without punctuation. A plural ending in "s" reads like its singular, and a long word ending in "ing" like its stem: "split pane" and "split panes" both name Split panes, and "gpu render" names GPU rendering. Other plurals ("queries") do not.
+- The longest match wins: "gpu rendering" is one feature, not "gpu" and a stray word. When the same words also name a program, the program wins unless the feature takes more words. A query that is exactly a program's name ("visual studio code", "grep") reads no features.
+- A feature named in the words weighs as much as the words that named it, so "task runner for the terminal" is about task runners.
+- An app's claim decides whether it has a feature named among other words. Yes counts fully, and in part or with a plugin counts less. An app with no claim yet still matches the words typed for the feature one by one, as if no feature were named, or the feature by any of its names in its own description.
+- Apps known to lack a feature the words ask for, with a `no` or `planned` claim, rank lower, even when their description mentions it. They are still listed.
+- "without", "no", "not" or "non" before a feature asks to leave it out. "terminal without gpu" puts terminals known to have GPU rendering below those that match as well without it, but still lists them. When "no" is part of a feature's name or alias, as in "no telemetry", the words name that feature (Telemetry-free) instead.
+- One word that names a feature, such as "sixel", also finds apps known to have it and ranks them higher.
+- Words never leave an app out because of a feature. Only the filters below do.
+
+`rustyard search --need <feature>` (`need` in the API and MCP servers) is strict: it lists only apps known to have every needed feature, at least in part, those with all of them fully first. Unknown is never "no": an app with no claim yet for a needed feature is left out and counted after the results ("… more apps have no claim yet for Vim keybindings: unknown, not missing. Add --include-unknown to list them."), and `--include-unknown` lists those apps after the others. `--without <feature>` leaves out apps known to have it; apps with no claim yet stay. `--need` and `--without` cannot name the same feature. A name that is not a feature is refused with the closest ids, in an error that starts with `need:` or `without:`. A claim limited to some systems counts only on those: the app and the CLI read claims for your system, the API and the remote MCP server for `os` when it is given.
+
+The CLI says what the words were read as before the results: "Ranking by features: Split panes. Use --need to require it." and, for features the words ask to leave out, "Ranking lower: AI assistant. Use --without to leave it out." Each result shows what is known of the features asked for, such as "2 of 3 features, Split panes partly, Images in the terminal unknown", "lacks Split panes" or "Vim keybindings planned". When `--need` and other words or filters leave nothing, it says "No app known to have Vim keybindings matches this search."
+
+`rustyard resolve <words>` shows how search reads words without searching, as `Features:`, `Left out:` and `Other words:` lines (`--json` for the record). `rustyard features` lists the features with how many apps are known to have each; `--category terminal` lists those for one category, and an empty `--category ""` lists all. `rustyard compare <app>...` puts 2 to 8 apps side by side, on the features given with `--feature` (or `--features`) or on every feature any of them has a claim for. It shows "–" where an app has no claim yet, and says below the table "– means unknown: no claim yet, not that the app lacks it." A claim is not checked until a person has opened its page and agreed, whoever drafted it. The table then says so by source, such as "Claims from the project's pages are not checked by a person yet."
 
 ## Installation methods
 
@@ -60,7 +84,9 @@ On Windows, windowed apps get a Start menu entry under "Rustyard Apps", and prog
 
 **What happens after an application is accepted.** A maintainer reviews a manifest once, but projects keep publishing releases. If someone takes over a project's GitHub account, they can upload a harmful build together with a matching checksum. These rules limit the damage:
 
-- **Smaller projects are labelled New project.** A repository with fewer than 1,000 stars is labelled **New project** unless it has at least 100 stars and was created at least 6 months ago: Its files were scanned on VirusTotal and reviewed when it was listed, but later releases are not checked, and few people use it yet. Before installing one, Rustyard shows its stars, its age on GitHub, who publishes it, that the release came out in the last week if it did, whether GitHub has a build attestation for the exact file, and a link to that file on VirusTotal. Releases are offered as soon as they are published; the registry never goes back to an older release than it already offered.
+- **Smaller projects are labelled New project.** A repository with fewer than 1,000 stars is labelled **New project** unless it has at least 100 stars and was created at least 6 months ago: Its files were scanned on VirusTotal and reviewed when it was listed, but later releases' code is not reviewed, and few people use it yet. A later release without a Verified build is offered once VirusTotal has scanned its files and found them clean; until then, at most a day, the registry keeps offering the previous release, and a flagged release is held for a maintainer. Before installing one, Rustyard shows its stars, its age on GitHub, who publishes it, that the release came out in the last week if it did, whether GitHub has a build attestation for the exact file, and a link to that file on VirusTotal. Releases are offered as soon as they are published; the registry never goes back to an older release than it already offered.
+- **Verified build shows how each release was made.** An application gets the **Verified build** badge when every file Rustyard downloads for the release it offers is attested by GitHub, or was uploaded by GitHub Actions from a tag on the repository's default branch. The registry checks this for every new release, so the badge goes away if a later release is uploaded by hand. An application that does not qualify is labelled **Unverified build**. The New app check lists it either way: only what could harm the people who install it (a flagged file, red flags, concerns in the source review, what it does in the sandbox) stops a new application. Applications installed only through package managers have neither label.
+- **Vulnerable dependencies are labelled.** The registry compares each release's `Cargo.lock` with the RustSec advisory database. An application whose release uses a crate with a serious vulnerability (reachable over the network, high impact on confidentiality or integrity) that was public at least 3 months before the release came out is labelled **Vulnerable dependencies**, naming the crates and advisories. For both labels, the application's page in Rustyard and on rustyard.store has a link that opens a GitHub issue in its repository, filled in with how to clear the label.
 - **Upstream changes are held.** The registry records each repository's and owner's GitHub ids. If a repository is deleted and re-created, moves to another owner, or a file in a release is replaced under the same version, the application stays at the release the registry already offered, and the workflow opens an issue for a maintainer.
 - **Maintainers can pull a release or an application.** Pulled entries are listed in [`registry/security.toml`](../registry/security.toml) and published with the index within minutes. Rustyard refuses to install them and does not offer them as updates. If you already have one, the Installed page and `rustyard list`, `install`, `update` and `sync` say so and why. Rustyard never uninstalls anything on its own. Running copies see the change when they next check the registry: at start, and hourly while the window is open.
 
@@ -102,9 +128,9 @@ Finds programs you already have that a Rust application can replace. It looks fo
 
 Auto-update is per application and off unless you turn it on (the Installed page has a checkbox). Only updates that are a verified, portable download needing no administrator rights install on their own; installers, unverified downloads and package-manager installs still ask. Rustyard runs no background service, so automatic updates happen when the app starts and while it is open (it looks once an hour), or when a scheduler you set up runs `rustyard update --auto`.
 
-On Windows, `rustyard self install` copies Rustyard to `%LOCALAPPDATA%\Programs\Rustyard` and adds a Start menu shortcut, an Installed apps entry and the folder on the user PATH, with no administrator rights. The Rustyard setup on the website (`rustyard-<tag>-<target>-setup.exe`) is the same program: under a file name with `setup` in it, it opens a small window with Install and Cancel, runs `self install` and offers to open the installed copy (a plain Windows dialog asks instead when that window cannot open or a screen reader runs); `--silent` installs with no questions. `irm https://rustyard.store/install.ps1 | iex` downloads the version-less `rustyard-<target>-setup.exe` from the latest release, checks its SHA-256 and runs it with `--silent`. The installed copy updates itself in place like any downloaded copy. `rustyard self uninstall`, or Installed apps, removes all of it; `--apps` also removes the apps Rustyard installed.
+On Windows, `rustyard self install` copies Rustyard to `%LOCALAPPDATA%\Programs\Rustyard` and adds a Start menu shortcut, an Installed apps entry and the folder on the user PATH, with no administrator rights. The Rustyard setup on the website (`rustyard-<tag>-<target>-setup.exe`) is the same program: under a file name with `setup` in it, it opens a small window with Install and Cancel, runs `self install` and offers to open the installed copy (a plain Windows dialog asks instead when that window cannot open, or when the setup starts while Narrator runs or another screen reader has told Windows that it does); `--silent` installs with no questions. `irm https://rustyard.store/install.ps1 | iex` downloads the version-less `rustyard-<target>-setup.exe` from the latest release, checks its SHA-256 and runs it with `--silent`. The installed copy updates itself in place, like a downloaded `rustyard.exe`. `rustyard self uninstall`, or Installed apps, removes all of it; `--apps` also removes the apps Rustyard installed, except those that came with an installer of their own: remove these under Installed apps.
 
-Rustyard tells you when a new version is out, and **Update** replaces a downloaded copy with the one from [Releases](https://github.com/rustyardorg/rustyard/releases) after checking its checksum and that it starts. To have that happen without asking, turn on "Update Rustyard automatically" in Settings (off by default). Versions before 0.3.2 cannot do this, so download 0.3.2 or later yourself. A copy from the Homebrew cask is updated the same way with one click: Rustyard runs `brew upgrade --cask rustyardorg/tap/rustyard`, or `brew upgrade --cask rustyard` for a copy from Homebrew's own cask repository (it reads the tap from Homebrew's install receipt), and checks that the new version came. While it runs, the banner shows what Homebrew prints: its download progress as a bar, the current step, and the latest lines, with the whole log a click away. Homebrew needs an administrator password only when you may not change `Rustyard.app` or `/Applications`. The banner says so before you start, and macOS asks for the password in a dialog that hands it straight to `sudo`. The command-line edition updates the same ways: a copy from `install.sh` replaces itself with the newest `rustyard-cli-*` download, and a copy from the `rustyard-cli` formula runs `brew upgrade rustyardorg/tap/rustyard-cli`. Copies installed with WinGet, the AUR, a `.deb` or `.rpm`, Nix or Cargo are updated there instead, and the Updates page gives the command to copy where there is one.
+Rustyard tells you when a new version is out, and **Update** replaces a downloaded copy with the one from [Releases](https://github.com/rustyardorg/rustyard/releases) after checking its checksum and that it starts. To have that happen without asking, turn on "Update Rustyard automatically" in Settings (off by default). Versions before 0.3.2 cannot do this, so download 0.3.2 or later yourself. A `Rustyard.app` you downloaded on macOS is the exception: changing a file in it would break its signature, so Rustyard asks you to download the new app and put it in place of the old one. A copy from the Homebrew cask updates with one click: Rustyard runs `brew upgrade --cask rustyardorg/tap/rustyard`, or `brew upgrade --cask rustyard` for a copy from Homebrew's own cask repository (it reads the tap from Homebrew's install receipt), and checks that the new version came. While it runs, the banner shows what Homebrew prints: its download progress as a bar, the current step, and the latest lines, with the whole log a click away. Homebrew needs an administrator password only when you may not change `Rustyard.app` or `/Applications`. The banner says so before you start, and macOS asks for the password in a dialog that hands it straight to `sudo`. The command-line edition updates the same ways: a copy from `install.sh` replaces itself with the newest `rustyard-cli-*` download, and a copy from the `rustyard-cli` formula runs `brew upgrade rustyardorg/tap/rustyard-cli`. Copies installed with WinGet, the AUR, a `.deb` or `.rpm`, Nix or Cargo are updated there instead, and the Updates page gives the command to copy where there is one.
 
 An application Rustyard installed through a package manager shows up on the Updates page like any other, marked with the manager's name. **Update** asks that same manager for its newest version (`brew upgrade`, `winget upgrade`, `scoop update`, `flatpak update` and so on), never a download beside it. The new version shown comes from the project's releases, and the package manager can be a little behind. After it runs, Rustyard asks the manager which version it actually installed and records that, so an update the manager does not have yet says so and stays on the Updates page.
 
@@ -113,20 +139,27 @@ An application Rustyard installed through a package manager shows up on the Upda
 ```
 rustyard                  # open the app
 rustyard search vscode
+rustyard search terminal file manager --no-gui --license permissive
+rustyard search editor --need "vi mode"   # only apps known to have Vim keybindings
+rustyard resolve terminal with gpu and splits   # how search reads the words
+rustyard features --category terminal     # features to search by
+rustyard compare zed helix lapce          # side by side, feature by feature
 rustyard install zed
 rustyard update --all
 rustyard auto-update ripgrep     # off by default; --off to undo
 rustyard update rustyard         # update Rustyard itself
 rustyard update --auto          # for a scheduled task
 rustyard self install           # Windows: install this copy for your user
-rustyard self uninstall         # and remove it again (--apps: its apps too)
+rustyard self uninstall         # and remove it again (--apps: most of its apps too)
 rustyard uninstall zed
 rustyard list
 rustyard oxidize
 rustyard replace eza
-rustyard search grep --json      # also info and list: records for scripts and agents
+rustyard search grep --json      # also info, list, resolve, features and compare: records for scripts and agents
 rustyard mcp                     # MCP server on stdin and stdout, for AI agents
 ```
+
+A command that fails ends with exit code 1. `rustyard update --all` and `rustyard update --auto` try every app first, then end with 1 if one failed. Where nobody can answer, such as in a script, a command that has to ask also ends with 1; pass `--yes`.
 
 The app has every command. For a terminal, a server or a container there is also a command-line edition: the same `rustyard` built without the window, so it needs no GPU or display libraries. Each release has it as `rustyard-cli-v<version>-<target>.tar.gz` for macOS and Linux on x86-64 and ARM64. The Linux build is static (built for musl, named `-unknown-linux-static`), so it needs no particular glibc and runs on Alpine too. Install it with:
 
@@ -139,7 +172,7 @@ brew install rustyardorg/tap/rustyard-cli            # Homebrew, macOS and Linux
 
 ### For AI agents
 
-`rustyard mcp` speaks the Model Context Protocol (JSON-RPC, one message per line) on stdin and stdout. Its tools are `search`, `info`, `list_installed`, `oxidize`, `install`, `update` and `uninstall`. Installing uses the same plan and checks as the CLI, and the same fresh look at the registry first, with more rules for agents:
+`rustyard mcp` speaks the Model Context Protocol (JSON-RPC, one message per line) on stdin and stdout. Its tools are `search`, `info`, `list_features`, `resolve_features`, `compare_apps`, `list_installed`, `oxidize`, `install`, `update` and `uninstall`. Installing uses the same plan and checks as the CLI, and the same fresh look at the registry first, with more rules for agents:
 
 - When the client can ask the user (MCP elicitation), Rustyard asks with the same facts the CLI prompt shows. Only an explicit yes counts; a declined, empty or failed answer changes nothing. Once a client says it can ask, it cannot switch that off later in the session. A client that cannot ask relies on its own approval of the tool call.
 - It refuses unverified downloads, system installers (MSI, setup `.exe`, PKG, DEB, RPM) and anything that needs administrator rights, and returns the command for the user to run.
@@ -154,7 +187,9 @@ Agents that cannot run programs use the public data instead:
 ```
 index.json ──(Site workflow)──▶ rustyard.store/api/v1/*.json ──▶ api.rustyard.store (Cloudflare Worker)
                                  index, apps, incumbents,           /v1/search, /v1/apps/<id>,
-                                 categories, openapi.json           /v1/alternatives/<program>, /mcp
+                                 categories, features,              /v1/alternatives/<program>,
+                                 openapi.json                       /v1/features, /v1/resolve,
+                                                                    /v1/compare, /mcp
 ```
 
 The Worker is Rust compiled to WebAssembly: `worker/` is a thin shell around `crates/api`, which answers with `crates/core`'s own search and records, so the API ranks exactly like `rustyard search`. It reads only `index.json`, holds it in memory, installs nothing and does not log queries.
@@ -181,4 +216,4 @@ Set `RUSTYARD_HOME` to keep everything in one directory (portable mode). `rustya
 - **Rustyard itself is not signed on Windows**, so SmartScreen may warn you the first time you open a downloaded copy. The macOS app is signed with a Developer ID and notarized by Apple since 0.8.1.
 - **Not tested automatically:** Macs with Apple silicon, the window itself, and package managers that ask for an administrator password on Linux. CI installs, updates, replaces and removes real applications on Windows, Intel Macs and Linux (x86-64 and ARM) with `cargo xtask e2e` ([`crates/xtask/src/e2e.rs`](../crates/xtask/src/e2e.rs)); `replace` in PowerShell has its own test.
 - **Oxidize can miss programs**, such as Microsoft Store apps and ones its [list](../registry/incumbents.toml) does not name.
-- **Some logos are missing.** Logos come from GitHub, and an app owned by a personal account shows a letter until its manifest names an `icon`.
+- **Some logos are missing.** Logos come from GitHub. An app owned by a personal account gets a square PNG found in its repository; one with none shows a letter until its manifest names an `icon`.
