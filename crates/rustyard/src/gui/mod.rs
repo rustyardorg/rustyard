@@ -153,6 +153,17 @@ struct Found {
     partial: Vec<String>,
 }
 
+/// Discover's results for `query` against `index`, as positions in its app
+/// list, so a frame does not search again.
+struct Searched {
+    query: String,
+    index: std::sync::Weak<Index>,
+    hits: Vec<(usize, Replaces)>,
+}
+
+/// The program a search hit replaces, and how closely.
+type Replaces = Option<(String, Relation)>;
+
 #[derive(Debug, Clone)]
 enum Message {
     Onboard(onboard::Act),
@@ -261,6 +272,7 @@ struct Rustyard {
     page: Page,
     detail: Option<String>,
     query: String,
+    searched: std::cell::RefCell<Option<Searched>>,
     installed_query: String,
     /// The category Discover shows, or all.
     category: Option<String>,
@@ -580,6 +592,30 @@ fn unofficial<'a>(app: &App) -> Element<'a, Message> {
     }
 }
 
+/// Verified or Unverified build, and Vulnerable dependencies, each with
+/// what it means on hover.
+fn trust_marks<'a>(app: &App) -> [Option<Element<'a, Message>>; 2] {
+    let build = match (app.verified_build_note(), app.unverified_build_note()) {
+        (Some(note), _) => Some(("Verified build", Tone::Patina, note)),
+        (None, Some(note)) => Some(("Unverified build", Tone::Warn, note)),
+        (None, None) => None,
+    };
+    let advisories = app
+        .advisories_note()
+        .map(|note| ("Vulnerable dependencies", Tone::Warn, note));
+    [build, advisories].map(|mark| {
+        mark.map(|(label, tone, note)| {
+            tooltip(
+                pill(label, tone),
+                container(text(note).size(12)).padding([7, 10]).style(style::hint),
+                tooltip::Position::Bottom,
+            )
+            .gap(6)
+            .into()
+        })
+    })
+}
+
 /// "Partly Rust" and how much of the code is Rust.
 fn partly_rust<'a>(app: &App) -> Element<'a, Message> {
     pill(format!("Partly Rust · {}%", app.meta.rust_percent), Tone::Rust)
@@ -889,6 +925,7 @@ impl Rustyard {
             page: Page::Discover,
             detail: None,
             query: String::new(),
+            searched: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
             system_dark: None,
