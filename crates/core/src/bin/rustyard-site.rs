@@ -3118,12 +3118,14 @@ fn home(index: &Index) -> String {
             app_count(*count)
         );
     }
+    let chips = feature_chips(index);
+    let unknown = if chips.is_empty() { "" } else { UNKNOWN_LINE };
     let _ = write!(
         body,
         r#"</div>
-</div>
+{chips}</div>
 <p id="count" class="shown" aria-live="polite">{n} applications</p>
-<div class="grid" id="grid">
+{unknown}<div class="grid" id="grid">
 "#
     );
     for a in apps {
@@ -3157,6 +3159,51 @@ fn home(index: &Index) -> String {
         "",
         &body,
     )
+}
+
+/// How many feature chips the catalog shows before "More features", as in
+/// crates/site-web.
+const FEATURES_SHOWN: usize = 10;
+
+/// Under the catalog's count, for apps left out because no claim speaks of a
+/// feature pressed. crates/site-web fills it in.
+const UNKNOWN_LINE: &str = r#"<p id="unknown" class="unknown" hidden><span></span> <button type="button">Show them too</button></p>
+"#;
+
+/// A chip under the categories for each feature some app is known to have,
+/// most known first. Pressing chips narrows the catalog to apps known to have
+/// all of them, which needs the search, so crates/site-web shows the row once
+/// it has loaded. Nothing when no app is known to have a feature.
+fn feature_chips(index: &Index) -> String {
+    let mut features: Vec<api::FeatureRecord> = api::features_for(index, None)
+        .into_iter()
+        .filter(|f| f.apps > 0)
+        .collect();
+    if features.is_empty() {
+        return String::new();
+    }
+    features.sort_by_key(|f| std::cmp::Reverse(f.apps));
+    let mut html =
+        String::from(r#"<div id="feature-chips" class="chips feats" role="group" aria-label="Features" hidden>"#);
+    for f in &features {
+        let applies = match f.applies_to.is_empty() {
+            true => String::new(),
+            false => format!(r#" data-applies="{}""#, esc(&f.applies_to.join(" "))),
+        };
+        let _ = write!(
+            html,
+            r#"<button type="button" data-feature="{}"{applies} aria-pressed="false">{}</button>"#,
+            esc(&f.id),
+            esc(&f.name)
+        );
+    }
+    if features.len() > FEATURES_SHOWN {
+        html.push_str(
+            r#"<button type="button" id="more-features" class="more" aria-expanded="false">More features</button>"#,
+        );
+    }
+    html.push_str("</div>\n");
+    html
 }
 
 /// How closely an alternative matches, in the app's words: a drop-in, or
@@ -6142,6 +6189,89 @@ statement = "https://a.example/statement"
     fn claim_on_every_system(index: &mut Index) {
         let rg = index.apps.iter_mut().find(|a| a.id() == "ripgrep").unwrap();
         rg.meta.features[0].os.clear();
+    }
+
+    fn feature_row(html: &str) -> Option<&str> {
+        let start = html.find(r#"<div id="feature-chips""#)?;
+        Some(&html[start..start + html[start..].find("</div>")?])
+    }
+
+    #[test]
+    fn the_catalog_has_a_chip_for_each_feature_an_app_is_known_to_have() {
+        let index = index_with_claims();
+        let html = home(&index);
+        let row = feature_row(&html).expect("a row of feature chips");
+        assert!(
+            row.contains(r#"class="chips feats" role="group" aria-label="Features" hidden>"#),
+            "hidden until the search has loaded"
+        );
+        let known: Vec<api::FeatureRecord> = api::features_for(&index, None)
+            .into_iter()
+            .filter(|f| f.apps > 0)
+            .collect();
+        assert!(known.len() < index.features.len(), "a feature no app is known to have");
+        let chips: Vec<&str> = row
+            .split(r#"data-feature=""#)
+            .skip(1)
+            .map(|chip| chip.split('"').next().unwrap())
+            .collect();
+        assert_eq!(chips.len(), known.len());
+        let apps = |id: &str| known.iter().find(|f| f.id == id).unwrap().apps;
+        assert!(
+            chips.windows(2).all(|w| apps(w[0]) >= apps(w[1])),
+            "most known first: {chips:?}"
+        );
+        assert!(row.contains(r#"data-feature="vim-keybindings" aria-pressed="false">Vim keybindings</button>"#));
+        assert!(
+            row.contains(
+                r#"data-feature="lsp" data-applies="development productivity terminal" aria-pressed="false">"#
+            )
+        );
+        assert!(row.ends_with(
+            r#"<button type="button" id="more-features" class="more" aria-expanded="false">More features</button>"#
+        ));
+        let at = |needle: &str| html.find(needle).unwrap();
+        assert!(at(r#"<div class="cats tiles""#) < at(r#"id="feature-chips""#));
+        assert!(at(r#"id="feature-chips""#) < at(r#"id="count""#));
+        assert!(
+            html.contains(&format!(
+                "applications</p>\n{UNKNOWN_LINE}<div class=\"grid\" id=\"grid\">"
+            )),
+            "the line about apps no claim speaks of sits under the count"
+        );
+    }
+
+    #[test]
+    fn the_catalog_has_no_feature_chips_without_features() {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        assert!(index.features.is_empty(), "registry/index.json has no features");
+        let html = home(&index);
+        assert!(!html.contains("feature-chips") && !html.contains(r#"id="unknown""#));
+        assert!(html.contains(&format!(
+            "</button></div>\n</div>\n<p id=\"count\" class=\"shown\" aria-live=\"polite\">{} applications</p>\n<div class=\"grid\" id=\"grid\">",
+            index.apps.len()
+        )));
+        let mut unclaimed = index_with_claims();
+        for app in &mut unclaimed.apps {
+            app.meta.features.clear();
+        }
+        assert_eq!(
+            feature_chips(&unclaimed),
+            "",
+            "no chip for a feature no app is known to have"
+        );
+    }
+
+    #[test]
+    fn feature_chips_escape_names() {
+        let html = feature_chips(&index_with_a_claim());
+        assert!(
+            html.contains(
+                r#"<button type="button" data-feature="gpu-rendering" aria-pressed="false">GPU &lt;rendering&gt;</button></div>"#
+            ),
+            "{html}"
+        );
+        assert!(!html.contains("more-features"), "one chip needs no More");
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! The front page's catalog: search, category and system filters, sort, and
-//! the best matches dropped down under the search as the visitor types.
-//! Nothing typed here leaves the browser.
+//! The front page's catalog: search, category, feature and system filters,
+//! sort, and the best matches dropped down under the search as the visitor
+//! types. Nothing typed or pressed here leaves the browser.
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use js_sys::{Array, JsString, Object};
+use rustyard_core::api::coverage;
 use rustyard_core::manifest::Relation;
 use wasm_bindgen::JsCast;
 use web_sys::{
@@ -16,9 +17,11 @@ use web_sys::{
 };
 
 use crate::dom::{data, elements, first, on};
-use crate::search::{Search, parse_os};
+use crate::search::{Search, need_ids, parse_os, query_for};
 
 const PAGE: usize = 24;
+/// How many feature chips show before "More features".
+const FEATURES_SHOWN: usize = 10;
 const DROP_IN: (&str, &str) = ("Drop-in for ", "Same job, same way of working.");
 const SIMILAR: (&str, &str) = ("Like ", "Covers much of the same, but works its own way.");
 
@@ -30,6 +33,9 @@ struct Card {
     lead: Option<HtmlElement>,
     names: String,
     partial: bool,
+    /// What the card says of the features pressed, when it does not fully
+    /// have them all. Only on a page with feature chips.
+    cover: Option<HtmlElement>,
 }
 
 struct Hit {
@@ -37,6 +43,19 @@ struct Hit {
     category: Option<String>,
     /// The program searched for, and whether this is a partial alternative to it.
     replaces: Option<(String, bool)>,
+    /// What is not fully known of the features pressed: "Split panes partly".
+    cover: String,
+}
+
+/// The apps to show, and the line under the count with its button when
+/// apps are left out, or kept, only because no claim speaks of a feature.
+type Results = (Vec<Hit>, Option<(String, &'static str)>);
+
+/// The line under the count about apps no claim speaks of.
+struct Unknown {
+    line: HtmlElement,
+    text: HtmlElement,
+    button: HtmlElement,
 }
 
 struct Catalog {
@@ -47,6 +66,11 @@ struct Catalog {
     none: HtmlElement,
     shelves: Vec<HtmlElement>,
     cat_chips: Vec<HtmlElement>,
+    feature_chips: Vec<HtmlElement>,
+    /// The row of feature chips, shown once the search has loaded.
+    features: Option<HtmlElement>,
+    more_features: Option<HtmlElement>,
+    unknown: Option<Unknown>,
     os_chips: Vec<HtmlElement>,
     sort: Option<HtmlSelectElement>,
     /// The sort's first choice: the search's own ranking while something is
@@ -64,6 +88,10 @@ struct Catalog {
     search: Option<Search>,
     limit: Cell<usize>,
     category: RefCell<String>,
+    /// Ids of the features pressed, in the order pressed.
+    need: RefCell<Vec<String>>,
+    include_unknown: Cell<bool>,
+    features_open: Cell<bool>,
     os: RefCell<String>,
     active: Cell<i64>,
 }
@@ -83,6 +111,8 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
     let all: Vec<HtmlElement> = (0..children.length())
         .filter_map(|i| children.item(i)?.dyn_into().ok())
         .collect();
+    let feature_chips: Vec<HtmlElement> = elements(document.query_selector_all("#feature-chips [data-feature]"));
+    let with_features = !feature_chips.is_empty();
     let cards = all
         .iter()
         .filter_map(|el| {
@@ -92,6 +122,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
                 lead: first(el.query_selector(".what .lead")),
                 names: old.text_content().unwrap_or_default(),
                 partial: old.class_list().contains("partial"),
+                cover: with_features.then(|| cover(document, el)).flatten(),
                 old,
             };
             Some((data(el, "id")?, card))
@@ -112,6 +143,10 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         document: document.clone(),
         shelves: elements(document.query_selector_all(".shelf")),
         cat_chips: elements(document.query_selector_all(".filters [data-category]")),
+        feature_chips,
+        features: html("feature-chips"),
+        more_features: html("more-features"),
+        unknown: unknown_line(document),
         os_chips: elements(document.query_selector_all(".filters [data-os]")),
         sort: by_id("sort").and_then(|el| el.dyn_into().ok()),
         sort_default: html("sort-default"),
@@ -128,6 +163,9 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         search,
         limit: Cell::new(PAGE),
         category: RefCell::new(param("category")),
+        need: RefCell::new(need_ids(&param("need"))),
+        include_unknown: Cell::new(param("include_unknown") == "1"),
+        features_open: Cell::new(false),
         os: RefCell::new(String::new()),
         active: Cell::new(-1),
     });
@@ -141,6 +179,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         catalog.category.replace(String::new());
     }
     catalog.press_categories();
+    catalog.start_features();
     // Keep what the visitor typed while the page loaded.
     if catalog.search.is_some() {
         match catalog.fields().find(|f| !f.value().is_empty()) {
@@ -170,6 +209,31 @@ fn load_search(document: &Document, fields: &[&HtmlInputElement]) -> Option<Sear
             None
         }
     }
+}
+
+/// An empty note on a card for what it has of the features pressed.
+fn cover(document: &Document, card: &HtmlElement) -> Option<HtmlElement> {
+    let what: Element = first(card.query_selector(".what"))?;
+    let cover: HtmlElement = document.create_element("span").ok()?.dyn_into().ok()?;
+    cover.set_class_name("cover");
+    cover.set_hidden(true);
+    what.append_with_node_1(&cover).ok()?;
+    Some(cover)
+}
+
+fn unknown_line(document: &Document) -> Option<Unknown> {
+    let line: HtmlElement = document.get_element_by_id("unknown")?.dyn_into().ok()?;
+    Some(Unknown {
+        text: first(line.query_selector("span"))?,
+        button: first(line.query_selector("button"))?,
+        line,
+    })
+}
+
+/// Whether a feature chip applies to `category`: every chip does when no
+/// category is picked, and a chip with no `data-applies` applies to all.
+fn applies(chip: &Element, category: &str) -> bool {
+    category.is_empty() || data(chip, "applies").is_none_or(|a| a.split(' ').any(|c| c == category))
 }
 
 fn js_trim(s: &str) -> String {
@@ -226,34 +290,78 @@ impl Catalog {
         }
     }
 
-    fn hits(&self, query: &str) -> Vec<Hit> {
+    fn hits(&self, query: &str) -> Results {
         let Some(search) = &self.search else {
-            return self
+            let hits = self
                 .all
                 .iter()
                 .map(|el| Hit {
                     id: data(el, "id").unwrap_or_default(),
                     category: data(el, "category"),
                     replaces: None,
+                    cover: String::new(),
                 })
                 .collect();
+            return (hits, None);
         };
-        search
+        if !self.need.borrow().is_empty() {
+            return self.found(search, query);
+        }
+        let hits = search
             .hits(query, parse_os(self.system))
             .into_iter()
             .map(|h| Hit {
                 id: h.app.id().to_string(),
                 category: h.app.manifest.category.clone(),
                 replaces: h.replaces.map(|(name, relation)| (name, relation == Relation::Partial)),
+                cover: String::new(),
             })
-            .collect()
+            .collect();
+        (hits, None)
+    }
+
+    /// Apps known to have every feature pressed, as `rustyard search --need`
+    /// finds them.
+    fn found(&self, search: &Search, query: &str) -> Results {
+        let q = query_for(
+            query,
+            parse_os(self.system),
+            &self.category.borrow(),
+            parse_os(&self.os.borrow()),
+            &self.need.borrow().join(","),
+            self.include_unknown.get(),
+        );
+        let found = search.find(&q);
+        let needed = search.needed(&q);
+        let mut kept = 0;
+        let hits = found
+            .hits
+            .iter()
+            .map(|h| {
+                let coverage = coverage(h.app, &needed, q.os);
+                if !coverage.unknown.is_empty() {
+                    kept += 1;
+                }
+                Hit {
+                    id: h.app.id().to_string(),
+                    category: h.app.manifest.category.clone(),
+                    replaces: h
+                        .replaces
+                        .clone()
+                        .map(|(name, relation)| (name, relation == Relation::Partial)),
+                    cover: search.cover_note(&coverage),
+                }
+            })
+            .collect();
+        (hits, search.unknown_line(&q, &found, kept))
     }
 
     fn show(self: &Rc<Self>) {
         let query = self.query();
         let (category, os) = (self.category.borrow().clone(), self.os.borrow().clone());
         let mut shown = Vec::new();
-        for hit in self.hits(&query) {
+        let (hits, unknown) = self.hits(&query);
+        for hit in hits {
             let Some(card) = self.cards.get(&hit.id) else {
                 continue;
             };
@@ -268,6 +376,10 @@ impl Catalog {
                 Some((name, partial)) => (name.as_str(), *partial),
                 None => (card.names.as_str(), card.partial),
             };
+            if let Some(cover) = &card.cover {
+                cover.set_text_content(Some(&hit.cover));
+                cover.set_hidden(hit.cover.is_empty());
+            }
             card.old.set_text_content(Some(names));
             let _ = card.old.class_list().toggle_with_force("partial", partial);
             if let Some(lead) = &card.lead {
@@ -311,9 +423,20 @@ impl Catalog {
             more.set_text_content(Some(&format!("Show {next} more")));
         }
         self.none.set_hidden(n > 0);
+        self.say_unknown(unknown);
         for shelf in &self.shelves {
             shelf.set_hidden(!query.is_empty());
         }
+    }
+
+    fn say_unknown(&self, unknown: Option<(String, &'static str)>) {
+        let Some(u) = &self.unknown else {
+            return;
+        };
+        u.line.set_hidden(unknown.is_none());
+        let (text, button) = unknown.unwrap_or_default();
+        u.text.set_text_content(Some(&text));
+        u.button.set_text_content(Some(button));
     }
 
     fn options(&self) -> Vec<Element> {
@@ -428,14 +551,22 @@ impl Catalog {
         let _ = input.remove_attribute("aria-activedescendant");
     }
 
-    /// Keeps the search and category in the address, for sharing and Back.
+    /// Keeps the search, category and features in the address, for sharing
+    /// and Back.
     fn remember(&self) {
         let Ok(url) = Url::new(&self.window.location().href().unwrap_or_default()) else {
             return;
         };
         let q = self.query();
         let category = self.category.borrow().clone();
-        for (key, value) in [("q", q), ("category", category)] {
+        let need = self.need.borrow().join(",");
+        let include_unknown = if self.include_unknown.get() { "1" } else { "" }.to_string();
+        for (key, value) in [
+            ("q", q),
+            ("category", category),
+            ("need", need),
+            ("include_unknown", include_unknown),
+        ] {
             if value.is_empty() {
                 url.search_params().delete(key);
             } else {
@@ -467,8 +598,90 @@ impl Catalog {
         self.limit.set(PAGE);
         self.category.replace(value);
         self.press_categories();
+        self.release_features_elsewhere();
+        self.arrange_features();
         self.remember();
         self.show();
+    }
+
+    fn feature_chip(&self, id: &str) -> Option<&HtmlElement> {
+        self.feature_chips
+            .iter()
+            .find(|chip| data(chip, "feature").as_deref() == Some(id))
+    }
+
+    /// Keeps the features asked for in the address that the page has a chip
+    /// for, and shows the chips once the search can use them.
+    fn start_features(&self) {
+        let (Some(features), Some(_)) = (&self.features, &self.search) else {
+            self.need.borrow_mut().clear();
+            self.include_unknown.set(false);
+            return;
+        };
+        self.need.borrow_mut().retain(|id| self.feature_chip(id).is_some());
+        self.release_features_elsewhere();
+        self.press_features();
+        self.arrange_features();
+        features.set_hidden(false);
+    }
+
+    /// Releases pressed features that do not apply to the category picked.
+    fn release_features_elsewhere(&self) {
+        let category = self.category.borrow().clone();
+        self.need
+            .borrow_mut()
+            .retain(|id| self.feature_chip(id).is_some_and(|chip| applies(chip, &category)));
+        self.press_features();
+    }
+
+    fn press_features(&self) {
+        let need = self.need.borrow();
+        for chip in &self.feature_chips {
+            let on = data(chip, "feature").is_some_and(|id| need.contains(&id));
+            let _ = chip.set_attribute("aria-pressed", if on { "true" } else { "false" });
+        }
+        if need.is_empty() {
+            self.include_unknown.set(false);
+        }
+    }
+
+    /// Shows the chips that apply to the category picked: the first
+    /// [`FEATURES_SHOWN`] and those pressed, or all of them once opened.
+    fn arrange_features(&self) {
+        let category = self.category.borrow().clone();
+        let need = self.need.borrow();
+        let open = self.features_open.get();
+        let mut applying = 0;
+        for chip in &self.feature_chips {
+            let shown = if applies(chip, &category) {
+                applying += 1;
+                open || applying <= FEATURES_SHOWN || data(chip, "feature").is_some_and(|id| need.contains(&id))
+            } else {
+                false
+            };
+            chip.set_hidden(!shown);
+        }
+        if let Some(more) = &self.more_features {
+            more.set_hidden(applying <= FEATURES_SHOWN);
+            more.set_text_content(Some(if open { "Fewer features" } else { "More features" }));
+            let _ = more.set_attribute("aria-expanded", if open { "true" } else { "false" });
+        }
+    }
+
+    fn toggle_feature(self: &Rc<Self>, id: &str) {
+        {
+            let mut need = self.need.borrow_mut();
+            match need.iter().position(|n| n == id) {
+                Some(at) => {
+                    need.remove(at);
+                }
+                None => need.push(id.to_owned()),
+            }
+        }
+        self.press_features();
+        self.arrange_features();
+        self.remember();
+        self.fresh();
     }
 
     fn scroll_to_apps(&self) {
@@ -568,6 +781,26 @@ impl Catalog {
             let c = self.clone();
             let value = data(chip, "category").unwrap_or_default();
             on(chip, "click", move |_| c.pick(value.clone()));
+        }
+        for chip in &self.feature_chips {
+            let c = self.clone();
+            let id = data(chip, "feature").unwrap_or_default();
+            on(chip, "click", move |_| c.toggle_feature(&id));
+        }
+        if let Some(more) = &self.more_features {
+            let c = self.clone();
+            on(more, "click", move |_| {
+                c.features_open.set(!c.features_open.get());
+                c.arrange_features();
+            });
+        }
+        if let Some(u) = &self.unknown {
+            let c = self.clone();
+            on(&u.button, "click", move |_| {
+                c.include_unknown.set(!c.include_unknown.get());
+                c.remember();
+                c.fresh();
+            });
         }
         for chip in &self.os_chips {
             let c = self.clone();

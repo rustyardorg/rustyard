@@ -410,6 +410,23 @@ a.stat:hover { background: var(--hover); color: var(--body); }
 .chips.os svg { width: 17px; height: 17px; }
 .chips.os .os { fill: currentColor; }
 .chips.os button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+/* Feature chips under the categories: pressed ones narrow the catalog to
+   apps known to have them all */
+.chips.feats { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips.feats button {
+  padding: 5px 11px; border: 1px solid var(--hair); border-radius: 10px; background: var(--card); color: var(--head); font-size: 13.5px;
+}
+.chips.feats button:hover { border-color: var(--edge-hover); }
+.chips.feats button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--orange) 55%, var(--hair)); background: color-mix(in srgb, var(--orange) 8%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 55%, var(--hair)); color: var(--ink);
+}
+.chips.feats .more { border-color: transparent; background: none; color: var(--link); font-weight: 500; }
+.chips.feats .more:hover { border-color: transparent; color: var(--link-hover); text-decoration: underline; }
+.unknown { margin: -14px 0 0; font-size: 14px; color: var(--body); }
+.unknown button { padding: 0; border: 0; background: none; color: var(--link); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.unknown button:hover { color: var(--link-hover); }
+.what .cover { margin-top: 10px; font-size: 13.5px; color: var(--muted); }
 .sort { display: inline-flex; align-items: center; gap: 8px; color: var(--body); font-size: 14px; }
 .sort select {
   height: 40px; padding: 0 30px 0 12px; font: inherit; font-size: 14px; color: var(--ink);
