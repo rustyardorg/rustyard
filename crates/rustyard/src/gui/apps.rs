@@ -2,6 +2,7 @@ use super::*;
 use iced::widget::{Row, column, responsive};
 use pixels::Ink;
 use rustyard_core::compat::Outcome;
+use rustyard_core::features::{Claim, State};
 
 /// A button of an app's page, as wide as its label.
 fn wide<'a>(label: impl text::IntoFragment<'a>, style: ButtonStyle) -> iced::widget::Button<'a, Message> {
@@ -245,6 +246,9 @@ fn card_body<'a>(
     if app.new_project() {
         marks = marks.push(pill("New project", Tone::Warn));
     }
+    for mark in trust_marks(app) {
+        marks = marks.push(mark);
+    }
     let mut what = column![card_heading(clip(&app.manifest.name, big), false)];
     if !old.is_empty() {
         what = what.push(for_row(old, rel, line));
@@ -298,6 +302,15 @@ pub(super) fn seed(id: &str) -> u32 {
         .fold(2_166_136_261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
 }
 
+fn filter_button<'a>(label: impl text::IntoFragment<'a>, active: bool, message: Message) -> Element<'a, Message> {
+    button(text(label).size(13).height(FILL).align_y(Alignment::Center))
+        .height(32)
+        .padding([0, 12])
+        .style(style::filter(active))
+        .on_press(message)
+        .into()
+}
+
 fn empty_search<'a>(query: &str) -> Element<'a, Message> {
     muted(format!(
         "Nothing found for “{}”. Try what the software does, like “search” or “terminal”, or a program you use now.",
@@ -329,8 +342,7 @@ impl Rustyard {
                 .on_press(Message::Launch(id))
                 .into();
         }
-        let available = app.supports(self.host.platform.os) || matches!(self.plans.get(&id), Some(Ok(_)));
-        if !available {
+        if !self.available_here(app) {
             return faint(format!("Not for {}", self.host.platform.os.label()))
                 .size(12)
                 .into();
@@ -1065,26 +1077,105 @@ impl Rustyard {
 
     /// What a search found, the closest first.
     fn results(&self) -> Element<'_, Message> {
-        let hits = search::search(&self.index, &self.query, Some(self.host.platform.os));
-        let count = hits.len();
-        if hits.is_empty() {
+        let os = self.host.platform.os;
+        let filters = self.search_filters;
+        let active = filters.desktop || filters.current_os;
+        let (total, count, hits) = self.found(self.shown);
+        if total == 0 && !active {
             return empty_search(&self.query);
+        }
+        let mut controls = row![
+            filter_button(
+                "Desktop apps only",
+                filters.desktop,
+                Message::FilterSearch(SearchFilters {
+                    desktop: !filters.desktop,
+                    ..filters
+                }),
+            ),
+            filter_button(
+                format!("For {}", os.label()),
+                filters.current_os,
+                Message::FilterSearch(SearchFilters {
+                    current_os: !filters.current_os,
+                    ..filters
+                }),
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        if active {
+            controls = controls.push(
+                button(text("Clear filters").size(13))
+                    .style(style::link)
+                    .on_press(Message::FilterSearch(SearchFilters::default())),
+            );
+        }
+        let controls = controls.wrap().vertical_spacing(6);
+        if count == 0 {
+            let hint = if total == 0 {
+                empty_search(&self.query)
+            } else {
+                muted("No results match these filters. Clear filters to see the full list.")
+                    .size(14)
+                    .into()
+            };
+            return column![controls, hint].spacing(16).into();
         }
         let rows: Vec<Element<'_, Message>> = hits
             .into_iter()
-            .take(self.shown)
-            .map(|h| self.result_row(h.app, h.replaces))
+            .map(|(app, replaces)| self.result_row(app, replaces))
             .collect();
         column![
             group_title(&match count {
                 1 => format!("1 result for “{}”", self.query.trim()),
                 n => format!("{n} results for “{}”", self.query.trim()),
             }),
+            controls,
             list(rows, [2, 0]),
             self.more_button(count),
         ]
         .spacing(16)
         .into()
+    }
+
+    /// Total matches, filtered count and first `limit` filtered rows. Searches
+    /// only when the query or the index changed since the last frame.
+    fn found(&self, limit: usize) -> (usize, usize, Vec<(&App, Replaces)>) {
+        let mut searched = self.searched.borrow_mut();
+        let fresh = searched
+            .as_ref()
+            .is_some_and(|s| s.query == self.query && std::ptr::eq(s.index.as_ptr(), Arc::as_ptr(&self.index)));
+        if !fresh {
+            let hits = search::search(&self.index, &self.query, Some(self.host.platform.os))
+                .into_iter()
+                .filter_map(|h| {
+                    let at = self.index.apps.iter().position(|a| std::ptr::eq(a, h.app))?;
+                    Some((at, h.replaces))
+                })
+                .collect();
+            *searched = Some(Searched {
+                query: self.query.clone(),
+                index: Arc::downgrade(&self.index),
+                hits,
+            });
+        }
+        let hits = &searched.as_ref().expect("searched just above").hits;
+        // Keep the cache independent of filter toggles and newly resolved install plans.
+        let mut matching = hits
+            .iter()
+            .filter(|(at, _)| self.matches_search_filters(&self.index.apps[*at]));
+        let shown: Vec<_> = matching
+            .by_ref()
+            .take(limit)
+            .map(|(at, replaces)| (&self.index.apps[*at], replaces.clone()))
+            .collect();
+        let count = if self.search_filters.desktop || self.search_filters.current_os {
+            shown.len() + matching.count()
+        } else {
+            hits.len()
+        };
+        (hits.len(), count, shown)
     }
 
     /// Every app, or a category's, in the order picked.
@@ -1121,16 +1212,11 @@ impl Rustyard {
         )
         .padding(3)
         .style(style::segments);
-        let desktop = button(
-            text("Desktop apps only")
-                .size(13)
-                .height(FILL)
-                .align_y(Alignment::Center),
-        )
-        .height(32)
-        .padding([0, 12])
-        .style(style::filter(self.desktop_only))
-        .on_press(Message::DesktopOnly(!self.desktop_only));
+        let desktop = filter_button(
+            "Desktop apps only",
+            self.desktop_only,
+            Message::DesktopOnly(!self.desktop_only),
+        );
         let head = column![
             row![
                 text(title)
@@ -1230,7 +1316,7 @@ impl Rustyard {
                 } else {
                     out.push(wide("Open", style::primary).on_press(Message::Launch(id.into())).into());
                 }
-            } else if app.supports(self.host.platform.os) || matches!(self.plans.get(id), Some(Ok(_))) {
+            } else if self.available_here(app) {
                 out.push(
                     wide("Install", style::primary)
                         .on_press(Message::Install(vec![id.into()], Intent::Copy))
@@ -1339,6 +1425,9 @@ impl Rustyard {
         if app.new_project() {
             chips = chips.push(pill("New project", Tone::Warn));
         }
+        for mark in trust_marks(app) {
+            chips = chips.push(mark);
+        }
         let test_here = app.tested_on(self.host.platform);
         match test_here.map(|r| r.outcome) {
             Some(Outcome::Starts) => {
@@ -1383,6 +1472,23 @@ impl Rustyard {
                 container(text(note).size(13))
                     .padding([6, 10])
                     .style(style::tint(Tone::Warn)),
+            );
+        }
+        for fix in app.fixes() {
+            about = about.push(
+                container(
+                    row![
+                        text(fix.note).size(13).width(FILL),
+                        button(text("Open issue").size(13))
+                            .padding([6, 14])
+                            .style(style::secondary)
+                            .on_press(Message::Url(fix.issue)),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .style(style::tint(Tone::Warn)),
             );
         }
         if let Some(r) = test_here.filter(|r| r.outcome == Outcome::Fails) {
@@ -1480,7 +1586,9 @@ impl Rustyard {
         ]
         .spacing(12);
 
-        let main = column![actions, replaces, installs].spacing(28).width(FILL);
+        let main = column![actions, replaces, features(&self.index, app), installs]
+            .spacing(28)
+            .width(FILL);
         let stack_columns = self.page_width() < 760.0;
         let side = column![self.app_details(app, receipt), donate(app), self.found_here(app)]
             .spacing(16)
@@ -1802,6 +1910,72 @@ impl Rustyard {
     }
 }
 
+/// What the project says the app has or lacks, in its own words, each with
+/// a link to the page that says so. `None` when nothing is known: a feature
+/// with no claim is unknown, so it is left out, never shown as missing.
+fn features<'a>(index: &'a Index, app: &'a App) -> Option<Element<'a, Message>> {
+    if app.meta.features.is_empty() {
+        return None;
+    }
+    let rows = app.meta.features.iter().map(|c| feature_row(index, c)).collect();
+    Some(column![group_title("Features"), list(rows, [12, 8])].spacing(12).into())
+}
+
+fn feature_row<'a>(index: &'a Index, claim: &'a Claim) -> Element<'a, Message> {
+    let mut c = column![
+        row![
+            text(index.feature_name(&claim.feature).to_string())
+                .size(16)
+                .font(style::SEMIBOLD)
+                .width(FILL),
+            badge(claim.state.label(), state_tone(claim.state)),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+    ]
+    .spacing(4);
+    if let Some(systems) = claim.systems() {
+        c = c.push(faint(systems).size(13));
+    }
+    if let Some(q) = &claim.quote {
+        c = c.push(muted(format!("\u{201c}{q}\u{201d}")).size(14).line_height(1.45));
+    }
+    if let Some(n) = &claim.note {
+        c = c.push(muted(n.clone()).size(13.5));
+    }
+    c.push(
+        row![
+            faint(claim.provenance()).size(12.5),
+            button(text(page_name(&claim.evidence)).size(12.5))
+                .padding(0)
+                .style(style::link)
+                .on_press(Message::Url(claim.evidence.clone())),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .wrap()
+        .vertical_spacing(2),
+    )
+    .into()
+}
+
+/// Green for what the app has, amber for what it has with a catch, and
+/// quiet for what it does not have yet.
+fn state_tone(state: State) -> Tone {
+    match state {
+        State::Yes => Tone::Patina,
+        State::Partial | State::Plugin => Tone::Warn,
+        State::Planned | State::No => Tone::Neutral,
+    }
+}
+
+/// A page's address as a link's words: without `https://` or a closing
+/// slash, and cut short when long.
+fn page_name(url: &str) -> String {
+    let bare = url.strip_prefix("https://").unwrap_or(url);
+    clip(bare.strip_suffix('/').unwrap_or(bare), 56)
+}
+
 /// Where to give money to the project, from its funding file: the first
 /// link as a button, the others beside it. `None` when it lists none.
 fn donate(app: &App) -> Option<Element<'_, Message>> {
@@ -1845,6 +2019,28 @@ mod tests {
     use super::*;
     use iced::advanced::{Layout, layout, renderer::Headless, widget};
     use iced::{Rectangle, Size};
+
+    #[test]
+    fn cached_search_filters_before_paging_and_clears_without_losing_hits() {
+        let dir = std::env::temp_dir().join(format!("rustyard-search-page-{}", std::process::id()));
+        let mut app = Rustyard::boot_in(Paths::under(dir)).0;
+        let desktop = app.index.apps.iter().position(|a| a.manifest.gui).unwrap();
+        let cli = app.index.apps.iter().position(|a| !a.manifest.gui).unwrap();
+        app.query = "editor".into();
+        *app.searched.borrow_mut() = Some(Searched {
+            query: app.query.clone(),
+            index: Arc::downgrade(&app.index),
+            hits: vec![(cli, None), (desktop, None)],
+        });
+        app.search_filters.desktop = true;
+        let (total, count, rows) = app.found(1);
+        assert_eq!((total, count, rows.len()), (2, 1, 1));
+        assert!(rows[0].0.manifest.gui);
+        app.search_filters.desktop = false;
+        let (_, count, rows) = app.found(1);
+        assert_eq!(count, 2);
+        assert!(!rows[0].0.manifest.gui);
+    }
 
     #[test]
     fn star_counts_on_an_app_page_are_grouped_by_thousands() {
@@ -2330,5 +2526,65 @@ mod tests {
     fn an_app_gets_the_same_art_every_time() {
         assert_eq!(seed("ripgrep"), seed("ripgrep"));
         assert_ne!(seed("ripgrep"), seed("bat"));
+    }
+
+    fn claim(feature: &str, state: State) -> Claim {
+        Claim {
+            feature: feature.into(),
+            state,
+            source: rustyard_core::features::Source::Extracted,
+            evidence: "https://github.com/owner/app/blob/main/README.md".into(),
+            quote: Some("Open as many tabs as you like.".into()),
+            checked: None,
+            note: None,
+            os: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_app_page_lists_each_feature_in_the_projects_words() {
+        let renderer = software_renderer();
+        let mut index = Index::parse(registry::bundled().as_bytes()).unwrap();
+        index.features.push(rustyard_core::features::Feature {
+            id: "tabs".into(),
+            name: "Tabs".into(),
+            aliases: Vec::new(),
+            applies_to: Vec::new(),
+            description: None,
+            renamed_from: Vec::new(),
+        });
+        let mut app = index.apps[0].clone();
+        app.meta.features.clear();
+        assert!(features(&index, &app).is_none(), "nothing known shows nothing");
+
+        app.meta.features = vec![claim("tabs", State::Yes), claim("splits", State::Planned)];
+        app.meta.features[1].os = vec![Os::Linux];
+        let (_, texts) = lay_out(features(&index, &app).unwrap(), Size::new(640.0, 2000.0), &renderer);
+        let texts: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
+        let row = [
+            "\u{201c}Open as many tabs as you like.\u{201d}",
+            "From the project's pages, not checked",
+            "github.com/owner/app/blob/main/README.md",
+        ];
+        assert_eq!(texts[..4], ["Features", "Tabs", "Yes", row[0]]);
+        assert_eq!(texts[4..6], row[1..]);
+        assert_eq!(texts[6..9], ["splits", "Planned", "Linux only"]);
+        assert_eq!(texts[9..], row);
+    }
+
+    #[test]
+    fn a_feature_has_a_colour_only_when_the_app_has_it() {
+        assert!(matches!(state_tone(State::Yes), Tone::Patina));
+        assert!(matches!(state_tone(State::Plugin), Tone::Warn));
+        assert!(matches!(state_tone(State::No), Tone::Neutral));
+    }
+
+    #[test]
+    fn an_evidence_link_reads_as_its_address() {
+        assert_eq!(page_name("https://wezterm.org/"), "wezterm.org");
+        assert_eq!(
+            page_name("https://github.com/owner/app/blob/main/docs/a-very-long-page-name-about-features.md"),
+            "github.com/owner/app/blob/main/docs/a-very-long-page-na…"
+        );
     }
 }

@@ -34,6 +34,18 @@ const STUB: &str = "#!/bin/sh\n\
     if [ \"$1\" = list ]; then echo 'eza 99.0.0'; fi\n\
     exit 0\n";
 
+/// Where `name` is on this test's own `PATH`. The program under test runs
+/// with only the stubs on its `PATH`, and the tool is not in `/bin` on every
+/// system (Nix's build sandbox has only `/bin/sh`).
+fn tool(name: &str) -> String {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("{name} is not on PATH"))
+        .display()
+        .to_string()
+}
+
 struct Home(PathBuf);
 
 impl Drop for Home {
@@ -80,6 +92,15 @@ impl Home {
         let rest = self.read(file);
         let rest = rest.strip_suffix(end).expect("the stub succeeds");
         self.write(file, &format!("{rest}{more}{end}"));
+    }
+
+    /// Exercise name recovery when damage appears after the initial receipt scan.
+    fn damage_during_uninstall(&self) {
+        self.extend_stub(if cfg!(windows) {
+            "echo broken>\"%~dp0..\\receipts\\other.toml\"\r\n"
+        } else {
+            "echo broken > \"${0%/*}/../receipts/other.toml\"\n"
+        });
     }
 
     fn stubs(&self) -> PathBuf {
@@ -244,6 +265,61 @@ fn an_update_beside_an_unreadable_receipt_moves_the_old_names_without_a_warning(
     home.assert_script_moved();
 }
 
+#[test]
+fn restore_explains_how_to_handle_an_extra_copy_without_overwriting_the_original() {
+    let home = Home::new("extra-copy", "cargo");
+    home.takeover("cargo");
+    let original = home.read("receipts/eza.toml");
+    home.write("receipts/eza - Copy.toml", &original);
+    let out = home.run(&["restore", "eza"]);
+    assert!(!out.status.success(), "{}", said(&out));
+    for hint in ["eza - Copy.toml", "expected eza.toml", "do not overwrite"] {
+        assert!(stderr(&out).contains(hint), "{}", said(&out));
+    }
+    assert_eq!(home.read("receipts/eza.toml"), original);
+    std::fs::rename(home.0.join("receipts/eza - Copy.toml"), home.0.join("copy.toml")).unwrap();
+    let out = home.run(&["restore", "eza"]);
+    assert!(out.status.success(), "{}", said(&out));
+}
+
+#[test]
+fn plain_self_uninstall_leaves_damaged_receipts_alone() {
+    let home = Home::new("keep-damaged", "cargo");
+    home.write("receipts/eza.toml", GARBAGE);
+    let out = home.run(&["self", "uninstall"]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(home.read("receipts/eza.toml"), GARBAGE);
+    assert!(home.calls().is_empty());
+}
+
+#[test]
+fn bulk_uninstall_explains_how_to_recover_a_misfiled_receipt() {
+    let home = Home::new("misfiled", "cargo");
+    let original = receipt("ripgrep", "cargo");
+    home.write("receipts/other.toml", &original);
+    let out = home.run(&["self", "uninstall", "--apps"]);
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    for hint in ["other.toml", "ripgrep.toml", "move", "reinstall"] {
+        assert!(stderr(&out).contains(hint), "{}", said(&out));
+    }
+    assert!(home.calls().is_empty());
+    assert_eq!(home.read("receipts/other.toml"), original);
+    std::fs::rename(home.0.join("receipts/other.toml"), home.0.join("receipts/ripgrep.toml")).unwrap();
+    let out = home.run(&["self", "uninstall", "--apps"]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(home.calls(), ["uninstall ripgrep"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn mixed_case_receipt_agrees_with_individual_lookup_on_windows() {
+    let home = Home::new("mixed-case", "cargo");
+    home.write("receipts/Ripgrep.TOML", &receipt("ripgrep", "cargo"));
+    let out = home.run(&["self", "uninstall", "--apps"]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(home.calls(), ["uninstall ripgrep"]);
+}
+
 /// The app was installed again over its own damaged receipt, so the new one
 /// does not know that `ls` opens it. A package has no path of its own: its
 /// command is the registry's first binary (`btm` for bottom), or the id.
@@ -260,6 +336,14 @@ fn an_uninstall_beside_an_unreadable_receipt_gives_back_names_its_receipt_does_n
                 let out = home.run(args);
 
                 let case = format!("{args:?}, {id}, {mode}: {}", said(&out));
+                if args[0] == "self" {
+                    assert_eq!(out.status.code(), Some(1), "{case}");
+                    assert!(stderr(&out).contains("other.toml"), "{case}");
+                    assert!(home.calls().is_empty(), "{case}");
+                    assert!(home.script_file().exists(), "{case}");
+                    assert_eq!(home.read(&format!("receipts/{id}.toml")), receipt(id, "cargo"));
+                    continue;
+                }
                 assert_eq!(out.status.code(), Some(0), "{case}");
                 assert_eq!(home.calls(), [format!("uninstall {id}")], "{case}");
                 assert!(!home.script_file().exists(), "{case}\n{}", home.script());
@@ -305,6 +389,75 @@ fn an_unattended_update_leaves_a_package_managers_app_to_the_user() {
     assert!(!said(&out).contains(NOTE), "{}", said(&out));
     assert!(home.calls().is_empty(), "{:?}", home.calls());
     assert_eq!(home.read("receipts/eza.toml"), before);
+}
+
+/// Homebrew is not on PATH, so bat and fd cannot be updated. eza can, in
+/// between, unless nobody is there to approve it.
+#[test]
+fn an_update_that_fails_still_tries_every_app_and_ends_with_1() {
+    for (args, calls, failed) in [
+        (
+            &["update", "--all", "--yes"][..],
+            &["install --locked eza", "install --list"][..],
+            2,
+        ),
+        (&["update", "--all"], &[], 3),
+        (&["update", "--auto"], &[], 2),
+        (&["update", "bat", "--yes"], &[], 1),
+    ] {
+        let home = Home::new("update-fails", "cargo");
+        for (id, manager) in [("bat", "homebrew"), ("eza", "cargo"), ("fd", "homebrew")] {
+            home.write(&format!("receipts/{id}.toml"), &receipt(id, manager));
+        }
+        home.write(
+            "config.toml",
+            &format!("{OFFLINE}auto_update = [\"bat\", \"eza\", \"fd\"]\n"),
+        );
+
+        let out = home.run(args);
+
+        let case = format!("{args:?}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(1), "{case}");
+        assert_eq!(home.calls(), calls, "{case}");
+        let missing = stderr(&out).matches("which is not available on this computer").count();
+        assert_eq!(missing, failed.min(2), "{case}");
+        if failed > 1 {
+            let summary = format!("error: {failed} app(s) could not be updated; see above.");
+            assert!(stderr(&out).contains(&summary), "{case}");
+        }
+    }
+}
+
+/// A script would take 0 for done, and nothing was.
+#[test]
+fn a_question_nobody_can_answer_ends_with_1() {
+    for (args, installed) in [
+        (&["install", "eza"][..], false),
+        (&["replace", "eza"], false),
+        (&["replace", "eza"], true),
+        (&["update", "eza"], true),
+        (&["uninstall", "eza"], true),
+    ] {
+        let home = Home::new("no-answer", "cargo");
+        home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+        std::fs::create_dir_all(home.0.join("cache")).unwrap();
+        home.write("cache/index.json", &registry_with_a_cargo_package());
+        home.add_stub("ls");
+        if installed {
+            home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+        }
+
+        let out = home.run(args);
+
+        let case = format!("{args:?}, installed: {installed}: {}", said(&out));
+        assert_eq!(out.status.code(), Some(1), "{case}");
+        assert!(
+            stderr(&out).contains("Refusing without confirmation; pass --yes."),
+            "{case}"
+        );
+        assert!(home.calls().is_empty(), "{case}");
+        assert_eq!(home.0.join("receipts/eza.toml").exists(), installed, "{case}");
+    }
 }
 
 /// The app and its receipt are gone, so an uninstall worked, and it says what
@@ -357,10 +510,13 @@ fn uninstalling_rustyard_with_its_apps_clears_the_names_last() {
     std::fs::remove_file(&script).unwrap();
     std::fs::create_dir(&script).unwrap();
     std::fs::write(script.join("keep"), "").unwrap();
-    home.extend_stub(if cfg!(windows) {
-        "if \"%~2\"==\"ripgrep\" rmdir /s /q \"%~dp0..\\replace.ps1\"\r\n"
+    home.extend_stub(&if cfg!(windows) {
+        "if \"%~2\"==\"ripgrep\" rmdir /s /q \"%~dp0..\\replace.ps1\"\r\n".to_string()
     } else {
-        "if [ \"$2\" = ripgrep ]; then /bin/rm -r \"${0%/*}/../replace.sh\"; fi\n"
+        format!(
+            "if [ \"$2\" = ripgrep ]; then {} -r \"${{0%/*}}/../replace.sh\"; fi\n",
+            tool("rm")
+        )
     });
 
     let out = home.run(&["self", "uninstall", "--apps"]);
@@ -382,7 +538,7 @@ fn a_closed_output_does_not_stop_the_uninstall_of_everything() {
         home.takeover("cargo");
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
         if damaged {
-            home.write("receipts/other.toml", GARBAGE);
+            home.damage_during_uninstall();
         }
         // Not running, so it goes at once.
         let own = home
@@ -541,13 +697,16 @@ fn a_second_try_still_tells_of_a_damaged_receipt() {
         // Also tried again, but it never had an old name.
         home.write("receipts/fd.toml", &receipt("fd", "cargo"));
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
-        home.write("receipts/other.toml", GARBAGE);
+        home.damage_during_uninstall();
         let other = if cfg!(windows) { "replace.sh" } else { "replace.ps1" };
         std::fs::create_dir(home.0.join(other)).unwrap();
-        home.extend_stub(if cfg!(windows) {
-            "if \"%~2\"==\"ripgrep\" rmdir \"%~dp0..\\replace.sh\"\r\n"
+        home.extend_stub(&if cfg!(windows) {
+            "if \"%~2\"==\"ripgrep\" rmdir \"%~dp0..\\replace.sh\"\r\n".to_string()
         } else {
-            "if [ \"$2\" = ripgrep ]; then /bin/rmdir \"${0%/*}/../replace.ps1\"; fi\n"
+            format!(
+                "if [ \"$2\" = ripgrep ]; then {} \"${{0%/*}}/../replace.ps1\"; fi\n",
+                tool("rmdir")
+            )
         });
 
         let out = home.run(&["self", "uninstall", "--apps"]);
@@ -643,7 +802,7 @@ fn uninstalling_every_app_tells_of_each_apps_own_names() {
         home.takeover_by("eza", "cargo", "redirect", "eza");
         home.write("receipts/bat.toml", &receipt("bat", "cargo"));
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
-        home.write("receipts/other.toml", GARBAGE);
+        home.damage_during_uninstall();
         // Waits with bat until the test has blocked the script.
         home.extend_stub(if cfg!(windows) {
             ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
@@ -651,10 +810,13 @@ fn uninstalling_every_app_tells_of_each_apps_own_names() {
             "while [ \"$2\" = bat ] && [ ! -e \"${0%/*}/go\" ]; do :; done\n"
         });
         if freed {
-            home.extend_stub(if cfg!(windows) {
-                "if \"%~2\"==\"ripgrep\" for /d %%d in (\"%~dp0..\\replace.tmp*\") do rmdir \"%%d\"\r\n"
+            home.extend_stub(&if cfg!(windows) {
+                "if \"%~2\"==\"ripgrep\" for /d %%d in (\"%~dp0..\\replace.tmp*\") do rmdir \"%%d\"\r\n".to_string()
             } else {
-                "if [ \"$2\" = ripgrep ]; then /bin/rmdir \"${0%/*}\"/../replace.tmp*; fi\n"
+                format!(
+                    "if [ \"$2\" = ripgrep ]; then {} \"${{0%/*}}\"/../replace.tmp*; fi\n",
+                    tool("rmdir")
+                )
             });
         }
         let child = home
@@ -691,7 +853,7 @@ fn uninstalling_every_app_ends_with_the_profiles_also_with_a_closed_output() {
         let home = Home::new("self-bashrc", "cargo");
         home.takeover("cargo");
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
-        home.write("receipts/other.toml", GARBAGE);
+        home.damage_during_uninstall();
         let dirs = if cfg!(target_os = "macos") {
             &["Library/Application Support"][..]
         } else {
