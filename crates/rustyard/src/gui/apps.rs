@@ -317,6 +317,15 @@ pub(super) fn seed(id: &str) -> u32 {
         .fold(2_166_136_261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
 }
 
+fn filter_button<'a>(label: impl text::IntoFragment<'a>, active: bool, message: Message) -> Element<'a, Message> {
+    button(text(label).size(13).height(FILL).align_y(Alignment::Center))
+        .height(32)
+        .padding([0, 12])
+        .style(style::filter(active))
+        .on_press(message)
+        .into()
+}
+
 /// What a search that finds nothing says.
 pub(super) fn nothing_found(query: &str) -> String {
     format!(
@@ -351,8 +360,7 @@ impl Rustyard {
                 .on_press(Message::Launch(id))
                 .into();
         }
-        let available = app.supports(self.host.platform.os) || matches!(self.plans.get(&id), Some(Ok(_)));
-        if !available {
+        if !self.available_here(app) {
             return faint(format!("Not for {}", self.host.platform.os.label()))
                 .size(12)
                 .into();
@@ -1091,17 +1099,62 @@ impl Rustyard {
 
     /// What a search found, the closest first.
     fn results(&self) -> Element<'_, Message> {
-        let (count, hits, unknown) = self.found(self.shown);
-        if count == 0 && self.need.is_empty() {
+        let os = self.host.platform.os;
+        let filters = self.search_filters;
+        let active = filters.desktop || filters.current_os;
+        let (total, count, hits, unknown) = self.found(self.shown);
+        if total == 0 && !active && self.need.is_empty() {
             return empty_search(&self.query);
+        }
+        let mut controls = row![
+            filter_button(
+                "Desktop apps only",
+                filters.desktop,
+                Message::FilterSearch(SearchFilters {
+                    desktop: !filters.desktop,
+                    ..filters
+                }),
+            ),
+            filter_button(
+                format!("For {}", os.label()),
+                filters.current_os,
+                Message::FilterSearch(SearchFilters {
+                    current_os: !filters.current_os,
+                    ..filters
+                }),
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        if active {
+            controls = controls.push(
+                button(text("Clear filters").size(13))
+                    .style(style::link)
+                    .on_press(Message::FilterSearch(SearchFilters::default())),
+            );
+        }
+        let controls = controls.wrap().vertical_spacing(6);
+        let filtered_out = || -> Element<'_, Message> {
+            muted("No results match these filters. Clear filters to see the full list.")
+                .size(14)
+                .into()
+        };
+        if count == 0 && self.need.is_empty() {
+            let hint = if total == 0 {
+                empty_search(&self.query)
+            } else {
+                filtered_out()
+            };
+            return column![controls, hint].spacing(16).into();
         }
         let rows: Vec<Element<'_, Message>> = hits
             .into_iter()
             .map(|(app, replaces)| self.result_row(app, replaces))
             .collect();
-        let body: Element<'_, Message> = match rows.is_empty() {
-            true => muted(self.nothing_listed()).size(14).into(),
-            false => list(rows, [2, 0]),
+        let body: Element<'_, Message> = match (rows.is_empty(), total) {
+            (false, _) => list(rows, [2, 0]),
+            (true, 0) => muted(self.nothing_listed()).size(14).into(),
+            (true, _) => filtered_out(),
         };
         column![
             group_title(&match count {
@@ -1110,18 +1163,20 @@ impl Rustyard {
                 n => format!("{n} results for “{}”", self.query.trim()),
             }),
             self.feature_filters(),
+            controls,
             body,
             self.more_button(count),
-            self.unknown_note(count - unknown.listed, unknown),
+            self.unknown_note(count.saturating_sub(unknown.listed), unknown),
         ]
         .spacing(16)
         .into()
     }
 
-    /// How many apps the query finds with the features pressed, the first
-    /// `limit` of them, and the apps no claim speaks of. Searches only when
-    /// the query, the features or the index changed since the last frame.
-    pub(super) fn found(&self, limit: usize) -> (usize, Vec<(&App, Replaces)>, needs::Unknown) {
+    /// How many apps the query finds with the features pressed, how many of
+    /// them the search filters keep, the first `limit` of those, and the apps
+    /// no claim speaks of. Searches only when the query, the features or the
+    /// index changed since the last frame.
+    pub(super) fn found(&self, limit: usize) -> (usize, usize, Vec<(&App, Replaces)>, needs::Unknown) {
         let mut searched = self.searched.borrow_mut();
         let fresh = searched.as_ref().is_some_and(|s| {
             s.query == self.query
@@ -1152,13 +1207,22 @@ impl Rustyard {
             });
         }
         let searched = searched.as_ref().expect("searched just above");
-        let shown = searched
-            .hits
+        let hits = &searched.hits;
+        // Keep the cache independent of filter toggles and newly resolved install plans.
+        let mut matching = hits
             .iter()
+            .filter(|(at, _)| self.matches_search_filters(&self.index.apps[*at]));
+        let shown: Vec<_> = matching
+            .by_ref()
             .take(limit)
             .map(|(at, replaces)| (&self.index.apps[*at], replaces.clone()))
             .collect();
-        (searched.hits.len(), shown, searched.unknown)
+        let count = if self.search_filters.desktop || self.search_filters.current_os {
+            shown.len() + matching.count()
+        } else {
+            hits.len()
+        };
+        (hits.len(), count, shown, searched.unknown)
     }
 
     /// Whether the words of the search find any app, the features pressed
@@ -1225,16 +1289,11 @@ impl Rustyard {
         )
         .padding(3)
         .style(style::segments);
-        let desktop = button(
-            text("Desktop apps only")
-                .size(13)
-                .height(FILL)
-                .align_y(Alignment::Center),
-        )
-        .height(32)
-        .padding([0, 12])
-        .style(style::filter(self.desktop_only))
-        .on_press(Message::DesktopOnly(!self.desktop_only));
+        let desktop = filter_button(
+            "Desktop apps only",
+            self.desktop_only,
+            Message::DesktopOnly(!self.desktop_only),
+        );
         let head = column![
             row![
                 text(title)
@@ -1355,7 +1414,7 @@ impl Rustyard {
                 } else {
                     out.push(wide("Open", style::primary).on_press(Message::Launch(id.into())).into());
                 }
-            } else if app.supports(self.host.platform.os) || matches!(self.plans.get(id), Some(Ok(_))) {
+            } else if self.available_here(app) {
                 out.push(
                     wide("Install", style::primary)
                         .on_press(Message::Install(vec![id.into()], Intent::Copy))
@@ -2058,6 +2117,32 @@ mod tests {
     use super::*;
     use iced::advanced::{Layout, layout, renderer::Headless, widget};
     use iced::{Rectangle, Size};
+
+    #[test]
+    fn cached_search_filters_before_paging_and_clears_without_losing_hits() {
+        let dir = std::env::temp_dir().join(format!("rustyard-search-page-{}", std::process::id()));
+        let mut app = Rustyard::boot_in(Paths::under(dir)).0;
+        let desktop = app.index.apps.iter().position(|a| a.manifest.gui).unwrap();
+        let cli = app.index.apps.iter().position(|a| !a.manifest.gui).unwrap();
+        app.query = "editor".into();
+        *app.searched.borrow_mut() = Some(Searched {
+            query: app.query.clone(),
+            need: Vec::new(),
+            include_unknown: false,
+            index: Arc::downgrade(&app.index),
+            hits: vec![(cli, None), (desktop, None)],
+            unknown: needs::Unknown::default(),
+            words_find: true,
+        });
+        app.search_filters.desktop = true;
+        let (total, count, rows, _) = app.found(1);
+        assert_eq!((total, count, rows.len()), (2, 1, 1));
+        assert!(rows[0].0.manifest.gui);
+        app.search_filters.desktop = false;
+        let (_, count, rows, _) = app.found(1);
+        assert_eq!(count, 2);
+        assert!(!rows[0].0.manifest.gui);
+    }
 
     #[test]
     fn star_counts_on_an_app_page_are_grouped_by_thousands() {

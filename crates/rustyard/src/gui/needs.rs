@@ -408,7 +408,7 @@ mod tests {
     fn listed(app: &Rustyard) -> Vec<String> {
         let apps = match app.query.is_empty() {
             true => app.browsed().0,
-            false => app.found(usize::MAX).1.into_iter().map(|(a, _)| a).collect(),
+            false => app.found(usize::MAX).2.into_iter().map(|(a, _)| a).collect(),
         };
         apps.iter().map(|a| a.id().to_string()).collect()
     }
@@ -416,7 +416,7 @@ mod tests {
     fn unknown(app: &Rustyard) -> Unknown {
         match app.query.is_empty() {
             true => app.browsed().1,
-            false => app.found(usize::MAX).2,
+            false => app.found(usize::MAX).3,
         }
     }
 
