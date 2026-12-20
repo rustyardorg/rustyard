@@ -1,0 +1,7 @@
+name = "Horizon"
+repository = "https://github.com/horizon-rust/horizon"
+alternatives_to = ["minecraft"]
+category = "games"
+gui = true
+unofficial = "Minecraft"
+keywords = ["minecraft", "voxel", "sandbox", "launcher"]
