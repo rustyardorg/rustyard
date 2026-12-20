@@ -2049,3 +2049,9 @@ commands = ["pkill"]
 id = "gobgp"
 name = "GoBGP"
 commands = ["gobgpd", "gobgp"]
+
+[[incumbent]]
+id = "droppy"
+name = "Droppy"
+apps = ["Droppy"]
+

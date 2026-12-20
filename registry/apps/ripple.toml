@@ -1,0 +1,6 @@
+name = "Ripple"
+repository = "https://github.com/theoneand33/Ripple"
+alternatives_to = ["droppy"]
+category = "productivity"
+gui = true
+keywords = ["dynamic-island", "notch", "overlay", "clipboard", "notifications"]
