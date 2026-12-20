@@ -10,6 +10,8 @@ use std::rc::Rc;
 use js_sys::{Array, JsString, Object};
 use rustyard_core::api::coverage;
 use rustyard_core::manifest::Relation;
+use rustyard_core::search::MOST_FEATURES;
+use rustyard_core::wording;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Document, Element, FocusOptions, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, Node,
@@ -687,7 +689,7 @@ impl Catalog {
     /// Keeps the features asked for in the address that the page has a chip
     /// for, and shows the chips once the search can use them.
     fn start_features(&self) {
-        let (Some(features), Some(_)) = (&self.features, &self.search) else {
+        let (Some(_), Some(_)) = (&self.features, &self.search) else {
             self.need.borrow_mut().clear();
             self.include_unknown.set(false);
             return;
@@ -696,7 +698,6 @@ impl Catalog {
         self.release_features_elsewhere();
         self.press_features();
         self.arrange_features();
-        features.set_hidden(false);
     }
 
     /// Releases pressed features that do not apply to the category picked.
@@ -711,9 +712,17 @@ impl Catalog {
 
     fn press_features(&self) {
         let need = self.need.borrow();
+        let full = need.len() >= MOST_FEATURES;
         for chip in &self.feature_chips {
             let on = data(chip, "feature").is_some_and(|id| need.contains(&id));
             let _ = chip.set_attribute("aria-pressed", if on { "true" } else { "false" });
+            if full && !on {
+                let _ = chip.set_attribute("aria-disabled", "true");
+                let _ = chip.set_attribute("title", &wording::too_many_features());
+            } else {
+                let _ = chip.remove_attribute("aria-disabled");
+                let _ = chip.remove_attribute("title");
+            }
         }
         if need.is_empty() {
             self.include_unknown.set(false);
@@ -727,7 +736,8 @@ impl Catalog {
         let (Some(features), Some(search)) = (&self.features, &self.search) else {
             return;
         };
-        let offered = search.offered(&self.category.borrow());
+        let os = parse_os(&self.os.borrow()).or(parse_os(self.system));
+        let offered = search.offered(&self.category.borrow(), os);
         let all: Vec<String> = self.feature_chips.iter().filter_map(|c| data(c, "feature")).collect();
         let open = self.features_open.get();
         let need = self.need.borrow();
@@ -748,6 +758,7 @@ impl Catalog {
             }
             chip.set_hidden(!shown);
         }
+        features.set_hidden(!order.iter().any(|(_, shown)| *shown));
         if let Some(more) = &self.more_features {
             more.set_hidden(offered.len() <= FEATURES_SHOWN);
             more.set_text_content(Some(if open { "Fewer features" } else { "More features" }));
@@ -763,7 +774,8 @@ impl Catalog {
                     need.remove(at);
                     self.released.replace(Some(id.to_owned()));
                 }
-                None => need.push(id.to_owned()),
+                None if need.len() < MOST_FEATURES => need.push(id.to_owned()),
+                None => return,
             }
         }
         self.press_features();
@@ -897,6 +909,7 @@ impl Catalog {
             on(chip, "click", move |_| {
                 c.os.replace(value.clone());
                 Self::press(&c.os_chips, "os", &value);
+                c.arrange_features();
                 c.fresh();
             });
         }

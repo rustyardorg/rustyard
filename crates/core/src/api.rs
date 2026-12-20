@@ -431,8 +431,9 @@ pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord>
 
 /// The features worth offering as filters for a category, or for every app
 /// with `None`: those at least one app there is known to have, at least in
-/// part, most such apps first. `apps` counts only apps in the category.
-pub fn offered_features(index: &Index, category: Option<&str>) -> Vec<FeatureRecord> {
+/// part, most such apps first. `apps` counts only apps in the category, and
+/// with `os` only claims that hold on that system.
+pub fn offered_features(index: &Index, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
     let in_category = |a: &&App| category.is_none_or(|c| a.manifest.category.as_deref() == Some(c));
     let mut offered: Vec<FeatureRecord> = features_for(index, category)
         .into_iter()
@@ -441,7 +442,12 @@ pub fn offered_features(index: &Index, category: Option<&str>) -> Vec<FeatureRec
                 .apps
                 .iter()
                 .filter(in_category)
-                .filter(|a| a.meta.features.iter().any(|c| c.feature == f.id && c.state.has()))
+                .filter(|a| {
+                    a.meta
+                        .features
+                        .iter()
+                        .any(|c| c.feature == f.id && c.state.has() && c.holds_on(os))
+                })
                 .count();
             f
         })
@@ -889,7 +895,7 @@ mod tests {
     #[test]
     fn filters_offer_only_features_known_in_the_category() {
         let index = crate::search::feature_tests::index();
-        let terminal: Vec<(String, usize)> = offered_features(&index, Some("terminal"))
+        let terminal: Vec<(String, usize)> = offered_features(&index, Some("terminal"), None)
             .into_iter()
             .map(|f| (f.id, f.apps))
             .collect();
@@ -904,9 +910,55 @@ mod tests {
                 .count();
             assert_eq!(*apps, known, "{id}");
         }
-        assert!(offered_features(&index, Some("games")).is_empty());
-        let all = offered_features(&index, None);
+        assert!(offered_features(&index, Some("games"), None).is_empty());
+        let all = offered_features(&index, None, None);
         assert!(all.len() >= terminal.len() && all.iter().all(|f| f.apps > 0));
+    }
+
+    #[test]
+    fn filters_count_only_claims_that_hold_on_the_system() {
+        let mut index = crate::search::feature_tests::index();
+        let (app, feature) = index
+            .apps
+            .iter()
+            .find_map(|a| {
+                a.meta
+                    .features
+                    .iter()
+                    .find(|c| c.state.has())
+                    .map(|c| (a.id().to_string(), c.feature.clone()))
+            })
+            .unwrap();
+        let only_here = |index: &Index| {
+            index
+                .apps
+                .iter()
+                .filter(|a| a.meta.features.iter().any(|c| c.feature == feature && c.state.has()))
+                .count()
+                == 1
+        };
+        for a in &mut index.apps {
+            a.meta.features.retain(|c| a.manifest.id == app || c.feature != feature);
+        }
+        assert!(only_here(&index));
+        let claim = index
+            .apps
+            .iter_mut()
+            .find(|a| a.id() == app)
+            .unwrap()
+            .meta
+            .features
+            .iter_mut()
+            .find(|c| c.feature == feature)
+            .unwrap();
+        claim.os = vec![Os::Linux];
+        let offered = |os| {
+            offered_features(&index, None, Some(os))
+                .into_iter()
+                .any(|f| f.id == feature)
+        };
+        assert!(offered(Os::Linux));
+        assert!(!offered(Os::Macos), "{feature} holds only on Linux");
     }
 
     #[test]

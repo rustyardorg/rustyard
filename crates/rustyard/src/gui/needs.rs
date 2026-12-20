@@ -66,7 +66,7 @@ impl Rustyard {
             *offered = Some(Offered {
                 category: category.map(str::to_string),
                 index: Arc::downgrade(&self.index),
-                ids: api::offered_features(&self.index, category)
+                ids: api::offered_features(&self.index, category, Some(self.host.platform.os))
                     .into_iter()
                     .map(|f| f.id)
                     .collect(),
@@ -302,10 +302,7 @@ impl Rustyard {
             .style(style::filter(on))
             .on_press_maybe(pressable.then(|| Message::Need(f.id.clone())));
         let hint = match (pressable, &f.description) {
-            (false, _) => Some(format!(
-                "At most {} features at a time. Release one to pick this.",
-                search::MOST_FEATURES
-            )),
+            (false, _) => Some(wording::too_many_features()),
             (true, Some(d)) => Some(d.clone()),
             (true, None) => None,
         };

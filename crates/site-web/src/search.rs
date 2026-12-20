@@ -102,7 +102,7 @@ pub fn query_for(
 pub fn need_ids(list: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for id in list.split(',').map(str::trim).filter(|id| !id.is_empty()) {
-        if !ids.iter().any(|i| i == id) {
+        if !ids.iter().any(|i| i == id) && ids.len() < rustyard_core::search::MOST_FEATURES {
             ids.push(id.to_owned());
         }
     }
@@ -163,9 +163,9 @@ impl Search {
     /// The features to offer as chips for `category`, or for every app when
     /// it is empty: those some app there is known to have, most such apps
     /// first.
-    pub fn offered(&self, category: &str) -> Vec<String> {
+    pub fn offered(&self, category: &str, os: Option<Os>) -> Vec<String> {
         let category = Some(category).filter(|c| !c.is_empty());
-        api::offered_features(&self.index, category)
+        api::offered_features(&self.index, category, os)
             .into_iter()
             .map(|f| f.id)
             .collect()
@@ -392,19 +392,19 @@ mod tests {
         let index = with_claims();
         let site = Search::from_index(index.clone());
         for category in ["", "terminal", "development", "productivity"] {
-            let want: Vec<String> = api::offered_features(&index, Some(category).filter(|c| !c.is_empty()))
+            let want: Vec<String> = api::offered_features(&index, Some(category).filter(|c| !c.is_empty()), None)
                 .into_iter()
                 .map(|f| f.id)
                 .collect();
-            assert_eq!(site.offered(category), want, "{category}");
+            assert_eq!(site.offered(category, None), want, "{category}");
         }
-        let terminal = site.offered("terminal");
+        let terminal = site.offered("terminal", None);
         assert!(terminal.contains(&"vim-keybindings".to_string()), "{terminal:?}");
         assert!(
             !terminal.contains(&"lsp".to_string()),
             "no terminal is known to have it"
         );
-        assert!(site.offered("productivity").is_empty());
+        assert!(site.offered("productivity", None).is_empty());
         assert!(site.applies("lsp", "terminal") && site.applies("lsp", ""));
         assert!(!site.applies("lsp", "media"));
         assert!(!site.applies("no-such-feature", ""));
@@ -414,6 +414,12 @@ mod tests {
     fn needs_are_read_from_a_list() {
         assert_eq!(need_ids("splits, themes,,splits"), ["splits", "themes"]);
         assert!(need_ids("").is_empty());
+        let many: Vec<String> = (0..12).map(|i| format!("f{i}")).collect();
+        assert_eq!(
+            need_ids(&many.join(",")).len(),
+            rustyard_core::search::MOST_FEATURES,
+            "an address asks no more than the CLI allows"
+        );
     }
 
     #[test]

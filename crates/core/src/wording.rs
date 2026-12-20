@@ -96,6 +96,14 @@ pub fn hide_unknown(unknown: usize) -> &'static str {
     if unknown == 1 { "Hide it" } else { "Hide them" }
 }
 
+/// Why a feature cannot be pressed while [`MOST_FEATURES`](crate::search::MOST_FEATURES) are.
+pub fn too_many_features() -> String {
+    format!(
+        "At most {} features at a time. Release one to pick this.",
+        crate::search::MOST_FEATURES
+    )
+}
+
 /// What to say when a search that needs features lists nothing. `narrowed`
 /// is whether words or other filters narrowed it as well.
 pub fn nothing_known(index: &Index, need: &[String], narrowed: bool) -> String {

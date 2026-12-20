@@ -3181,7 +3181,7 @@ const UNKNOWN_LINE: &str = r#"<p id="unknown" class="unknown sr" aria-live="poli
 /// it has loaded, with the chips the category picked offers. Nothing when no
 /// app is known to have a feature.
 fn feature_chips(index: &Index) -> String {
-    let features = api::offered_features(index, None);
+    let features = api::offered_features(index, None, None);
     if features.is_empty() {
         return String::new();
     }
@@ -6217,7 +6217,7 @@ statement = "https://a.example/statement"
             row.contains(r#"class="chips feats" role="group" aria-label="Features" hidden>"#),
             "hidden until the search has loaded"
         );
-        let known = api::offered_features(&index, None);
+        let known = api::offered_features(&index, None, None);
         assert!(known.len() < index.features.len(), "a feature no app is known to have");
         let chips: Vec<&str> = row
             .split(r#"data-feature=""#)
