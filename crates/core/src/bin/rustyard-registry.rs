@@ -58,6 +58,11 @@
 //!       quote is on the page. Pages that cannot be fetched are listed apart
 //!       and do not fail the check; a missing quote does.
 //!
+//!   rustyard-registry attach <registry-dir> <index.json> <out.json>
+//!       Writes `index.json` with the registry's features and claims in
+//!       place of its own. Offline. CI uses it to test feature search on the
+//!       bundled index, which has none.
+//!
 //! Set GITHUB_TOKEN to avoid the anonymous API rate limit.
 
 use rustyard_core::assets::{self, Filter, Resolution};
@@ -126,8 +131,9 @@ fn main() -> ExitCode {
             ]),
         },
         ["quotes", dir, ids @ ..] => quotes(Path::new(dir), ids),
+        ["attach", dir, index, out] => attach(Path::new(dir), Path::new(index), Path::new(out)),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | verdict <review.json> <parts-dir> <out.md> [--auto] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...]"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | verdict <review.json> <parts-dir> <out.md> [--auto] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json>"
                 .into(),
         ]),
     };
@@ -1680,6 +1686,22 @@ fn keep_failed(
         }
     }
     Ok(kept)
+}
+
+/// `index` with the features and claims of the registry in `dir` in place
+/// of its own, offline. CI uses it to test feature search on a real index.
+fn attach(dir: &Path, index: &Path, out: &Path) -> Result<(), Vec<String>> {
+    let (manifests, incumbents, _) = validate(dir)?;
+    let (features, mut claims) = features(dir, &manifests, &incumbents)?;
+    let at = |e: String| vec![format!("{}: {e}", index.display())];
+    let bytes = std::fs::read(index).map_err(|e| at(e.to_string()))?;
+    let mut index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
+    for app in &mut index.apps {
+        app.meta.features = claims.remove(app.id()).unwrap_or_default();
+    }
+    index.features = features;
+    index.validate().map_err(|e| vec![e.to_string()])?;
+    write_json(out, &index)
 }
 
 fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<String>> {
