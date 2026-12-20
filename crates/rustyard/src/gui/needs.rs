@@ -391,11 +391,13 @@ fn finds(f: &Feature, typed: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// Four features, and claims for a few terminals and editors.
+    /// Four features, and claims for a few terminals and editors, on a Mac:
+    /// one claim holds only on Linux and macOS.
     fn opened() -> Rustyard {
         let dir = std::env::temp_dir().join(format!("rustyard-gui-needs-test-{}", std::process::id()));
         let mut app = Rustyard::boot_in(Paths::under(dir)).0;
         app.index = Arc::new(crate::cli::tests::featured());
+        app.host.platform.os = Os::Macos;
         app
     }
 
@@ -537,6 +539,18 @@ mod tests {
         let _ = app.update(Message::ToggleFeatures);
         let _ = app.update(Message::Nav(Page::Discover));
         assert!(!app.features_open, "another page starts with the menu closed");
+    }
+
+    #[test]
+    fn the_menu_counts_only_claims_for_this_system() {
+        let mut app = opened();
+        app.host.platform.os = Os::Windows;
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        assert_eq!(
+            menu_ids(&app),
+            ["gpu-rendering", "splits"],
+            "images in the terminal are claimed only on Linux and macOS"
+        );
     }
 
     #[test]
