@@ -42,7 +42,7 @@ pub fn suggest(features: &[Feature], app: &Sources) -> Vec<Suggestion> {
     let mut found: Vec<Suggestion> = Vec::new();
     if let Some((evidence, text)) = app.readme {
         let page = Page::new(text);
-        for block in blocks(text) {
+        for block in blocks(text).into_iter().filter(|b| !is_not_prose(&b.text)) {
             for sentence in sentences(&block.text) {
                 for (feature, state) in mentions(&vocabulary, &block, sentence) {
                     if wanted(feature, &found) && is_quotable(sentence, &page) {
@@ -56,9 +56,8 @@ pub fn suggest(features: &[Feature], app: &Sources) -> Vec<Suggestion> {
         }
     }
     for topic in app.topics {
-        if let Some(feature) = vocabulary.get(&topic.replace('-', " "))
+        if let Some(feature) = topic_feature(&vocabulary, topic)
             && wanted(feature, &found)
-            && !is_loose(topic)
         {
             found.push(Suggestion {
                 claim: draft(&feature.id, State::Yes, Source::Upstream, app.repository, topic),
@@ -87,6 +86,17 @@ fn is_quotable(sentence: &str, page: &Page) -> bool {
     is_plain(sentence, TEXT_MAX) && page.has(sentence)
 }
 
+/// Whether a README at `path` is Markdown, which is all [`suggest`] reads:
+/// `.md`, `.markdown`, `.mdown` or no extension. AsciiDoc, reStructuredText
+/// and Org files have headings and blocks of their own.
+pub fn is_markdown(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        None => true,
+        Some((_, ext)) => matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdown"),
+    }
+}
+
 /// A link to a file in a GitHub repository at one commit.
 pub fn permalink(owner: &str, repo: &str, sha: &str, path: &str) -> String {
     format!("https://github.com/{owner}/{repo}/blob/{sha}/{path}")
@@ -108,31 +118,55 @@ pub fn raw_url(evidence: &str) -> String {
     }
 }
 
-/// Whether `quote` is on `page`, word for word, comparing the page as it is
-/// stored and as a reader sees it (see [`readable`]), with whitespace
-/// collapsed in all three.
+/// Whether `quote` is on `page` as a reader sees it (see [`readable`]),
+/// word for word and starting and ending at word edges, with whitespace
+/// collapsed in both.
 pub fn quote_on_page(quote: &str, page: &str) -> bool {
     Page::new(page).has(quote)
 }
 
+/// Whether `quote` is one of a repository's GitHub topics, word for word:
+/// `self-hosted` and `self hosted` are the same topic.
+pub fn quote_in_topics(quote: &str, topics: &[String]) -> bool {
+    let quote: Vec<String> = words_of(quote).collect();
+    !quote.is_empty() && topics.iter().any(|t| words_of(t).eq(quote.iter().cloned()))
+}
+
 /// A page read once, for checking many quotes.
 struct Page {
-    stored: String,
     seen: String,
 }
 
 impl Page {
     fn new(text: &str) -> Self {
         Page {
-            stored: squash(text),
             seen: squash(&readable(text)),
         }
     }
 
     fn has(&self, quote: &str) -> bool {
         let quote = squash(quote);
-        !quote.is_empty() && (self.stored.contains(&quote) || self.seen.contains(&quote))
+        !quote.is_empty() && contains_at_word_edges(&self.seen, &quote)
     }
+}
+
+/// Whether `part` is in `text` where a word does not go on past either of
+/// its ends: "tui" is not in "intuitive".
+fn contains_at_word_edges(text: &str, part: &str) -> bool {
+    let (first, last) = (part.chars().next(), part.chars().next_back());
+    let joins = |outer: Option<char>, inner: Option<char>| {
+        outer.is_some_and(char::is_alphanumeric) && inner.is_some_and(char::is_alphanumeric)
+    };
+    let mut from = 0;
+    while let Some(at) = text[from..].find(part).map(|i| from + i) {
+        let before = text[..at].chars().next_back();
+        let after = text[at + part.len()..].chars().next();
+        if !joins(before, first) && !joins(after, last) {
+            return true;
+        }
+        from = at + first.map_or(1, char::len_utf8);
+    }
+    false
 }
 
 /// Runs of whitespace as one space, and none at either end.
@@ -141,7 +175,8 @@ pub fn squash(text: &str) -> String {
 }
 
 /// The text of a Markdown or HTML page as a reader sees it, one source line
-/// per line: no tags (nor scripts and styles), entities decoded, links as
+/// per line: no tags (nor scripts and styles), comments, images, link
+/// reference definitions or emoji shortcodes, entities decoded, links as
 /// their text, and no emphasis marks, code ticks, heading hashes, list
 /// markers, task boxes or table pipes.
 pub fn readable(page: &str) -> String {
@@ -151,14 +186,16 @@ pub fn readable(page: &str) -> String {
     without_emphasis(&lines.join("\n"))
 }
 
-/// The page with tags, entities and link targets gone, lines kept.
+/// The page with tags, entities, images and link targets gone, lines kept.
+/// Code in a Markdown page stays as it is written.
 fn without_markup(page: &str) -> String {
-    let text = if looks_like_html(page) {
-        unescape(&html_text(page))
-    } else {
-        page.to_string()
-    };
-    without_links(&unescape(&without_tags(&text)))
+    if looks_like_html(page) {
+        return unescape(&html_text(page));
+    }
+    let (text, code) = code_hidden(page);
+    let (text, labels) = without_reference_definitions(&text);
+    let text = shortcut_links_as_text(&without_links(&unescape(&without_tags(&text))), &labels);
+    code_shown(&without_shortcodes(&text), &code)
 }
 
 fn looks_like_html(page: &str) -> bool {
@@ -166,7 +203,180 @@ fn looks_like_html(page: &str) -> bool {
     start.contains("<html") || start.contains("<!doctype html")
 }
 
-/// The text of an HTML document: every tag as a space, comments and
+/// Marks where a piece of code was taken out of a page, around its number.
+const CODE_START: char = '\u{e000}';
+const CODE_END: char = '\u{e001}';
+
+/// The page with each fenced code block and code span as a mark, and the
+/// code they stand for, so markup is not read inside code.
+fn code_hidden(page: &str) -> (String, Vec<String>) {
+    let mut text = String::with_capacity(page.len());
+    let mut code = Vec::new();
+    let mut prose = String::new();
+    let mut lines = page.split_inclusive('\n');
+    while let Some(line) = lines.next() {
+        let Some(mark) = fence(line.trim()) else {
+            prose.push_str(line);
+            continue;
+        };
+        text.push_str(&spans_hidden(&std::mem::take(&mut prose), &mut code));
+        let mut block = line.to_string();
+        for line in lines.by_ref() {
+            block.push_str(line);
+            if line.trim().starts_with(mark.as_str()) {
+                break;
+            }
+        }
+        let newline = block.ends_with('\n');
+        text.push_str(&code_mark(code.len()));
+        code.push(block.trim_end_matches('\n').to_string());
+        if newline {
+            text.push('\n');
+        }
+    }
+    text.push_str(&spans_hidden(&prose, &mut code));
+    (text, code)
+}
+
+/// The text with each code span as a mark: a run of backticks up to the
+/// next run as long, within one paragraph.
+fn spans_hidden(text: &str, code: &mut Vec<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('`') {
+        out.push_str(&rest[..at]);
+        let ticks = rest[at..].chars().take_while(|c| *c == '`').count();
+        let after = &rest[at + ticks..];
+        let paragraph = &after[..after.find("\n\n").unwrap_or(after.len())];
+        match closing_ticks(paragraph, ticks) {
+            Some(end) => {
+                out.push_str(&code_mark(code.len()));
+                code.push(rest[at..at + ticks + end + ticks].to_string());
+                rest = &after[end + ticks..];
+            }
+            None => {
+                out.push_str(&rest[at..at + ticks]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where the first run of exactly `ticks` backticks in `text` starts.
+fn closing_ticks(text: &str, ticks: usize) -> Option<usize> {
+    let mut from = 0;
+    while let Some(at) = text[from..].find('`').map(|i| from + i) {
+        let run = text[at..].chars().take_while(|c| *c == '`').count();
+        if run == ticks {
+            return Some(at);
+        }
+        from = at + run;
+    }
+    None
+}
+
+fn code_mark(n: usize) -> String {
+    format!("{CODE_START}{n}{CODE_END}")
+}
+
+/// The text with every code mark back as the code it stands for.
+fn code_shown(text: &str, code: &[String]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(CODE_START) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + CODE_START.len_utf8()..];
+        let piece = after
+            .find(CODE_END)
+            .and_then(|end| Some((after[..end].parse::<usize>().ok()?, end)))
+            .and_then(|(n, end)| Some((code.get(n)?, end)));
+        match piece {
+            Some((piece, end)) => {
+                out.push_str(piece);
+                rest = &after[end + CODE_END.len_utf8()..];
+            }
+            None => rest = after,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The text without `[label]: target` lines, which only give links their
+/// targets and are not shown. Footnotes (`[^1]: ...`) are shown and stay.
+/// Also gives the labels they define, as [`label_key`] writes them.
+fn without_reference_definitions(text: &str) -> (String, Vec<String>) {
+    let mut labels = Vec::new();
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|line| match reference_label(line) {
+            Some(label) => {
+                labels.push(label_key(label));
+                ""
+            }
+            None => line,
+        })
+        .collect();
+    (lines.join("\n"), labels)
+}
+
+/// The label of the link reference definition on `line`, if it is one.
+fn reference_label(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(' ');
+    if line.len() - rest.len() > 3 || !rest.starts_with('[') || rest.starts_with("[^") {
+        return None;
+    }
+    let close = rest.find(']')?;
+    let defines = close > 1
+        && rest[close + 1..]
+            .strip_prefix(':')
+            .is_some_and(|target| target.starts_with(char::is_whitespace) && !target.trim().is_empty());
+    defines.then(|| &rest[1..close])
+}
+
+/// A link label as references match it: case and runs of whitespace do not
+/// matter.
+fn label_key(label: &str) -> String {
+    squash(label).to_lowercase()
+}
+
+/// `[label]` as its text, and `![label]` as nothing, where a definition
+/// gives the label a target: "download [PDF]" reads "download PDF".
+fn shortcut_links_as_text(text: &str, labels: &[String]) -> String {
+    if labels.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('[') {
+        let (before, from) = rest.split_at(at);
+        let label = from[1..].find(']').map(|end| &from[1..1 + end]);
+        match label.filter(|l| !l.contains('[') && labels.contains(&label_key(l))) {
+            Some(label) => {
+                match before.strip_suffix('!') {
+                    Some(before) => out.push_str(before),
+                    None => {
+                        out.push_str(before);
+                        out.push_str(label);
+                    }
+                }
+                rest = &from[label.len() + 2..];
+            }
+            None => {
+                out.push_str(before);
+                out.push('[');
+                rest = &from[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The text of an HTML document: tags gone (a space for those that break
+/// the text, nothing for inline ones such as `code`), comments and
 /// declarations gone, nothing from inside `script` and `style`.
 fn html_text(page: &str) -> String {
     let mut out = String::with_capacity(page.len());
@@ -184,7 +394,7 @@ fn html_text(page: &str) -> String {
             let closing = after.starts_with('/');
             let self_closing = after[..end].trim_end_matches('>').ends_with('/');
             rest = &after[end..];
-            out.push(' ');
+            out.push_str(tag_gap(&name));
             if !closing && !self_closing && matches!(name.as_str(), "script" | "style") {
                 rest = skip_raw_text(rest, &name);
                 out.push(' ');
@@ -196,6 +406,17 @@ fn html_text(page: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What a tag leaves in the text: nothing for one inside a line of text,
+/// such as `<code>` or `<a>`, and a space for one that breaks the text.
+fn tag_gap(name: &str) -> &'static str {
+    const INLINE: [&str; 31] = [
+        "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "font", "g-emoji", "i", "img",
+        "ins", "kbd", "mark", "picture", "q", "s", "samp", "small", "source", "span", "strike", "strong", "sub", "sup",
+        "tt", "u",
+    ];
+    if INLINE.contains(&name) { "" } else { " " }
 }
 
 /// The lowercase name of the tag `text` starts (after its `<`), if it is one.
@@ -234,22 +455,95 @@ fn skip_raw_text<'t>(text: &'t str, name: &str) -> &'t str {
     after.find('>').map_or("", |end| &after[end + 1..])
 }
 
-/// Every `<...>` as a space, as a Markdown page shows inline HTML.
+/// Inline HTML in a Markdown page as a reader sees it: tags and comments
+/// gone, autolinks (`<https://...>`) as their address. A `<` that starts
+/// none of them, as in `size <5 MB` or `a < b`, is text.
 fn without_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
-        match after.find('>') {
-            Some(end) if end > 0 => {
-                out.push(' ');
-                rest = &after[end + 1..];
-            }
-            _ => {
-                out.push('<');
-                rest = after;
-            }
+        let paragraph = &after[..after.find("\n\n").unwrap_or(after.len())];
+        let (kept, used) = if let Some(comment) = after.strip_prefix("!--") {
+            let end = comment.find("-->").map_or(comment.len(), |e| e + 3);
+            (String::new(), 3 + end)
+        } else if let Some(len) = autolink(paragraph) {
+            (paragraph[..len].to_string(), len + 1)
+        } else if let Some((name, end)) = markdown_tag(paragraph) {
+            (tag_gap(&name).to_string(), end + 1)
+        } else {
+            out.push('<');
+            rest = after;
+            continue;
+        };
+        out.push_str(&kept);
+        out.extend(after[..used].chars().filter(|c| *c == '\n'));
+        rest = &after[used..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The length of the address of the autolink `text` starts (after its
+/// `<`): a URI or an email address up to `>`.
+fn autolink(text: &str) -> Option<usize> {
+    let end = text.find('>')?;
+    let inner = &text[..end];
+    if inner.is_empty() || inner.contains(|c: char| c.is_whitespace() || c == '<') {
+        return None;
+    }
+    let uri = inner.split_once(':').is_some_and(|(scheme, _)| {
+        (2..=32).contains(&scheme.len())
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
+    let email = inner
+        .split_once('@')
+        .is_some_and(|(user, host)| !user.is_empty() && host.contains('.') && !host.contains('@'));
+    (uri || email).then_some(end)
+}
+
+/// The name of the open or close tag `text` starts (after its `<`), and
+/// where its `>` is: a letter starts the name, and a space, `/` or `>`
+/// ends it.
+fn markdown_tag(text: &str) -> Option<(String, usize)> {
+    let name = tag_name(text)?;
+    let after = &text[usize::from(text.starts_with('/')) + name.len()..];
+    if !after.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>') {
+        return None;
+    }
+    Some((name, tag_end(text)?))
+}
+
+/// Emoji shortcodes such as `:rocket:` gone: GitHub shows them as pictures.
+/// A colon inside a word or after another colon, as in `12:30:00` or
+/// `std::fs`, is text.
+fn without_shortcodes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut before: Option<char> = None;
+    while let Some(at) = rest.find(':') {
+        out.push_str(&rest[..at]);
+        before = rest[..at].chars().next_back().or(before);
+        let after = &rest[at + 1..];
+        let len = after
+            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '+' | '-')))
+            .unwrap_or(after.len());
+        let name = &after[..len];
+        let next = after[len..].strip_prefix(':').map(|tail| tail.chars().next());
+        let named = name.contains(|c: char| c.is_ascii_lowercase()) || matches!(name, "+1" | "-1");
+        let shortcode = next.is_some_and(|next| !next.is_some_and(char::is_alphanumeric))
+            && named
+            && !before.is_some_and(|c| c.is_alphanumeric() || c == ':');
+        if shortcode {
+            rest = &after[len + 1..];
+        } else {
+            out.push(':');
+            before = Some(':');
+            rest = after;
         }
     }
     out.push_str(rest);
@@ -348,8 +642,8 @@ fn entity(text: &str) -> Option<(String, usize)> {
         .map(|(_, c)| (c.to_string(), end + 1))
 }
 
-/// Markdown links and images as their text, also when one holds another,
-/// as a badge in a link does.
+/// Markdown links as their text and images as nothing, also when one holds
+/// another, as a badge in a link does.
 fn without_links(text: &str) -> String {
     let mut text = text.to_string();
     loop {
@@ -361,7 +655,8 @@ fn without_links(text: &str) -> String {
     }
 }
 
-/// `[text](target)`, `![text](target)` and `[text][ref]` as their text, once.
+/// `[text](target)` and `[text][ref]` as their text and `![text](target)`
+/// as nothing, once.
 fn links_as_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -370,8 +665,12 @@ fn links_as_text(text: &str) -> String {
         let image = before.ends_with('!');
         match link(&from[1..]) {
             Some((label, used)) => {
-                out.push_str(if image { &before[..before.len() - 1] } else { before });
-                out.push_str(label);
+                if image {
+                    out.push_str(&before[..before.len() - 1]);
+                } else {
+                    out.push_str(before);
+                    out.push_str(label);
+                }
                 rest = &from[1 + used..];
             }
             None => {
@@ -521,8 +820,11 @@ fn without_emphasis(text: &str) -> String {
 struct Block {
     text: String,
     headings: Vec<String>,
-    /// For a list item, the paragraph that ends in a colon right above its
-    /// list: "The biggest gaps today:".
+    /// Whether the first of `headings` is the page's title, which names the
+    /// app ("Tick: a todo app") rather than a part of the page.
+    titled: bool,
+    /// For a list item, the last sentence of the paragraph that ends in a
+    /// colon right above its list: "The biggest gaps today:".
     lead: Option<String>,
     kind: Kind,
 }
@@ -548,7 +850,8 @@ fn blocks(page: &str) -> Vec<Block> {
 #[derive(Default)]
 struct Blocks {
     done: Vec<Block>,
-    headings: Vec<(usize, String)>,
+    /// Level, title, and whether it is the page's title.
+    headings: Vec<(usize, String, bool)>,
     lines: Vec<String>,
     kind: Option<Kind>,
     fence: Option<String>,
@@ -593,9 +896,10 @@ impl Blocks {
     }
 
     fn heading(&mut self, level: usize, title: &str) {
-        self.headings.retain(|(l, _)| *l < level);
+        let first = level == 1 && !self.done.iter().any(|b| b.kind == Kind::Heading);
+        self.headings.retain(|(l, _, _)| *l < level);
         let title = inline(title);
-        self.headings.push((level, title.clone()));
+        self.headings.push((level, title.clone(), first));
         self.push(Kind::Heading, title);
     }
 
@@ -617,12 +921,13 @@ impl Blocks {
         }
         self.done.push(Block {
             text: text.clone(),
-            headings: self.headings.iter().map(|(_, h)| h.clone()).collect(),
+            headings: self.headings.iter().map(|(_, h, _)| h.clone()).collect(),
+            titled: self.headings.first().is_some_and(|(_, _, title)| *title),
             lead: if item { self.lead.clone() } else { None },
             kind,
         });
         if kind == Kind::Paragraph && text.ends_with(':') {
-            self.lead = Some(text);
+            self.lead = sentences(&text).last().map(|s| s.to_string());
         }
     }
 }
@@ -692,7 +997,21 @@ fn abbreviation(before: &str) -> bool {
 const NEGATION_REACH_AFTER: usize = 3;
 
 /// Words that say a feature is missing, besides search's own negations.
-const MORE_NEGATIONS: [&str; 7] = ["lacks", "lack", "lacking", "unlike", "never", "cannot", "nor"];
+const MORE_NEGATIONS: &[&str] = &[
+    "lacks",
+    "lack",
+    "lacking",
+    "unlike",
+    "never",
+    "cannot",
+    "nor",
+    "removed",
+    "dropped",
+    "deprecated",
+    "missing",
+    "unsupported",
+    "unavailable",
+];
 
 /// Verbs that say a feature is missing when "t" follows: words are split at
 /// the apostrophe, so "doesn't" reads as "doesn" and "t".
@@ -703,7 +1022,7 @@ const NEGATED_VERBS: [&str; 10] = [
 /// Words in a heading that say what is under it is not what the app does
 /// now: its limits, other projects, steps to follow, or how to install,
 /// build or fund it.
-const NOT_FEATURES: [&[&str]; 65] = [
+const NOT_FEATURES: &[&[&str]] = &[
     &["gaps"],
     &["missing"],
     &["pro"],
@@ -749,6 +1068,8 @@ const NOT_FEATURES: [&[&str]; 65] = [
     &["uninstall"],
     &["uninstalling"],
     &["from", "source"],
+    &["how", "to", "build"],
+    &["compiling"],
     &["building"],
     &["prerequisites"],
     &["requirements"],
@@ -768,7 +1089,32 @@ const NOT_FEATURES: [&[&str]; 65] = [
     &["troubleshooting"],
     &["testimonials"],
     &["changelog"],
+    &["release", "notes"],
+    &["what", "s", "new"],
+    &["news"],
     &["star", "history"],
+    &["experimental"],
+    &["unstable"],
+    &["disclaimer"],
+    &["disclaimers"],
+    &["packaging"],
+    &["ideas"],
+    &["benchmark"],
+    &["benchmarks"],
+    &["table", "of", "contents"],
+    &["contents"],
+];
+
+/// Words that, in a heading, say what is under it is not what the app does:
+/// "What this is, and isn't". A lead line can say "but is not limited to".
+const NOT_FEATURES_IN_HEADINGS: &[&[&str]] = &[
+    &["isn", "t"],
+    &["is", "not"],
+    &["does", "not"],
+    &["doesn", "t"],
+    &["do", "not"],
+    &["don", "t"],
+    &["won", "t"],
 ];
 
 /// Headings that, as the whole heading, are about working on the project
@@ -786,20 +1132,84 @@ const NOT_FEATURE_HEADINGS: [&str; 10] = [
     "community",
 ];
 
-/// Words that say a feature is still to come.
-const PLANNED: [&[&str]; 6] = [
+/// Words that say a feature is still to come. "Soon" says so too, unless
+/// it is "as soon as".
+const PLANNED: &[&[&str]] = &[
     &["planned"],
+    &["planning"],
+    &["plan", "to"],
     &["roadmap"],
-    &["todo"],
-    &["coming", "soon"],
     &["not", "yet"],
+    &["wip"],
     &["work", "in", "progress"],
+    &["is", "in", "progress"],
+    &["are", "in", "progress"],
+    &["still", "in", "progress"],
+    &["under", "development"],
+    &["wishlist"],
+    &["wish", "list"],
+    &["help", "wanted"],
+    &["upcoming"],
+    &["eventually"],
+    &["someday"],
+    &["in", "the", "works"],
+    &["in", "the", "future"],
+    &["future", "release"],
+    &["future", "releases"],
+    &["future", "version"],
+    &["future", "versions"],
+    &["future", "update"],
+    &["future", "updates"],
+    &["would", "like", "to"],
+    &["will", "add"],
+    &["will", "support"],
+    &["will", "be", "added"],
+    &["will", "be", "supported"],
+    &["will", "be", "available"],
+    &["will", "be", "implemented"],
 ];
+
+/// Words that say a feature is still to come in a heading, besides
+/// [`PLANNED`]. In a sentence, "a todo app" is about to-do lists.
+const PLANNED_IN_HEADINGS: &[&[&str]] = &[&["todo"], &["future"], &["next", "steps"]];
+
+/// Words that say a feature is there only in part: experimental, off until
+/// you turn it on, or only in a paid edition. Those need a person.
+const CAVEATS: &[&[&str]] = &[
+    &["experimental"],
+    &["unstable"],
+    &["feature", "flag"],
+    &["feature", "flags"],
+    &["behind", "a", "flag"],
+    &["opt", "in"],
+    &["disabled", "by", "default"],
+    &["off", "by", "default"],
+    &["pro", "version"],
+    &["pro", "plan"],
+    &["pro", "edition"],
+    &["pro", "tier"],
+    &["pro", "license"],
+    &["premium"],
+    &["paid", "plan"],
+    &["paid", "version"],
+];
+
+/// Words that say what the sentence names comes from a plugin or an
+/// extension: "themes are available as a plugin". Only the plugins feature
+/// itself is named then.
+const ADD_ONS: &[&str] = &["plugin", "plugins", "extension", "extensions", "addon", "addons"];
+
+/// Words that start a new clause: "split panes are planned but themes are
+/// done".
+const CLAUSE_STARTS: &[&str] = &["but", "while", "whereas", "although", "though", "however"];
 
 /// The features a sentence says the app has or plans, with their state.
 fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> Vec<(&'f Feature, State)> {
     let heading_words: Vec<String> = block.headings.iter().flat_map(|h| words_of(h)).collect();
-    let off_topic = NOT_FEATURES.iter().any(|p| contains(&heading_words, p))
+    let off_topic = NOT_FEATURES
+        .iter()
+        .chain(NOT_FEATURES_IN_HEADINGS)
+        .any(|p| contains(&heading_words, p))
         || block
             .headings
             .iter()
@@ -809,22 +1219,35 @@ fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> V
     if off_topic || lead_off_topic || sentence.ends_with('?') {
         return Vec::new();
     }
-    let words: Vec<String> = words_of(&prose(sentence)).collect();
-    let state = match block.kind {
-        Kind::Item(Some(true)) => State::Yes,
-        Kind::Item(Some(false)) => State::Planned,
-        _ if says_planned(&heading_words) && contains_any(&heading_words, &["feature", "features"]) => {
-            return Vec::new();
-        }
-        _ if says_planned(&heading_words) || says_planned(&lead) || says_planned(&words) => State::Planned,
-        _ => State::Yes,
+    let (words, clause) = clauses(&prose(sentence));
+    if CAVEATS.iter().any(|p| contains(&words, p)) {
+        return Vec::new();
+    }
+    let sections: Vec<String> = block
+        .headings
+        .iter()
+        .skip(usize::from(block.titled))
+        .flat_map(|h| words_of(h))
+        .collect();
+    let planned_sections = says_planned(&sections) || PLANNED_IN_HEADINGS.iter().any(|p| contains(&sections, p));
+    let given = match block.kind {
+        Kind::Item(Some(true)) => Some(State::Yes),
+        Kind::Item(Some(false)) => Some(State::Planned),
+        _ if planned_sections && contains_any(&sections, &["feature", "features"]) => return Vec::new(),
+        _ if planned_sections || says_planned(&lead) => Some(State::Planned),
+        _ => None,
     };
     let mut found = Vec::new();
     let mut i = 0;
     while i < words.len() {
         match vocabulary.at(&words, i) {
             Some((feature, n)) if named_exactly(feature, &words[i..i + n]) => {
-                if !negated(&words, i, i + n) && !names_a_file_type(&words, i + n) {
+                let ok = !negated(&words, i, i + n)
+                    && !names_a_file_type(&words, i + n)
+                    && !add_on_elsewhere(&words, i, i + n);
+                if ok {
+                    let near = planned_near(&words, &clause, i, i + n);
+                    let state = given.unwrap_or(if near { State::Planned } else { State::Yes });
                     found.push((feature, state));
                 }
                 i += n;
@@ -833,6 +1256,113 @@ fn mentions<'f>(vocabulary: &Vocabulary<'f>, block: &Block, sentence: &str) -> V
         }
     }
     found
+}
+
+/// The words of a sentence, and for each the clause it is in: a clause
+/// ends at a semicolon and before a word such as "but".
+fn clauses(text: &str) -> (Vec<String>, Vec<usize>) {
+    let (mut words, mut clause) = (Vec::new(), Vec::new());
+    let mut n = 0;
+    for part in text.split(';') {
+        for word in words_of(part) {
+            if CLAUSE_STARTS.contains(&word.as_str()) {
+                n += 1;
+            }
+            words.push(word);
+            clause.push(n);
+        }
+        n += 1;
+    }
+    (words, clause)
+}
+
+/// Whether a word outside `start..end` says something comes from a plugin
+/// or an extension, or the words name one the app is: "a Cargo plugin for
+/// linting".
+fn add_on_elsewhere(words: &[String], start: usize, end: usize) -> bool {
+    let add_on =
+        |k: usize| ADD_ONS.contains(&words[k].as_str()) || (words[k] == "ons" && k > 0 && words[k - 1] == "add");
+    let is_one = add_on(end - 1) && !words[end - 1].ends_with('s') && words.get(end).is_some_and(|w| w == "for");
+    is_one || (0..words.len()).filter(|k| !(start..end).contains(k)).any(add_on)
+}
+
+/// Topics that say what an app does, not what it is about: an app tagged
+/// `android` or `wasm` may only work with them, and one tagged `plugin` is
+/// one.
+const FEATURE_TOPICS: &[&str] = &[
+    "auto-update",
+    "cloud-sync",
+    "code-formatter",
+    "command-palette",
+    "e2ee",
+    "end-to-end-encryption",
+    "formatter",
+    "full-text-search",
+    "fuzzy-finder",
+    "fuzzy-search",
+    "gpu-accelerated",
+    "gpu-acceleration",
+    "gpu-rendering",
+    "hot-reload",
+    "linter",
+    "live-reload",
+    "local-first",
+    "multiple-cursors",
+    "no-telemetry",
+    "offline-first",
+    "p2p",
+    "package-manager",
+    "peer-to-peer",
+    "prometheus-exporter",
+    "self-hosted",
+    "semantic-search",
+    "shell-completions",
+    "single-binary",
+    "sixel",
+    "static-binary",
+    "syntax-highlighting",
+    "system-tray",
+    "task-runner",
+    "terminal-graphics",
+    "terminal-multiplexer",
+    "terminal-ui",
+    "terminal-user-interface",
+    "test-runner",
+    "text-user-interface",
+    "tray-icon",
+    "tui",
+    "vector-search",
+    "vim-keybindings",
+    "vim-mode",
+    "web-ui",
+];
+
+/// The feature a topic names by its id, name or an alias, word for word, if
+/// the topic says what the app does.
+fn topic_feature<'f>(vocabulary: &Vocabulary<'f>, topic: &str) -> Option<&'f Feature> {
+    if !FEATURE_TOPICS.contains(&topic) {
+        return None;
+    }
+    let words: Vec<String> = words_of(topic).collect();
+    let (feature, n) = vocabulary.at(&words, 0)?;
+    (n == words.len() && (feature.id == topic || named_exactly(feature, &words))).then_some(feature)
+}
+
+/// Text that is not sentences about the app: a row of links or the parts
+/// of a caption, as in "Website · Docs · Plugins", or a dated changelog
+/// entry such as "2026-05-18: Added themes".
+fn is_not_prose(text: &str) -> bool {
+    let row = text.matches(['·', '•', '|']).count() >= 2;
+    let date = text.as_bytes().get(..10).is_some_and(|d| {
+        d.iter().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                *b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    });
+    row || date
 }
 
 /// Names and aliases that find the right apps in a query but in a README
@@ -874,7 +1404,40 @@ fn names_a_file_type(words: &[String], end: usize) -> bool {
 }
 
 fn says_planned(words: &[String]) -> bool {
-    PLANNED.iter().any(|p| contains(words, p))
+    !planned_at(words).is_empty()
+}
+
+/// Where words say something is still to come, as ranges of words.
+fn planned_at(words: &[String]) -> Vec<std::ops::Range<usize>> {
+    let mut found: Vec<std::ops::Range<usize>> = PLANNED
+        .iter()
+        .flat_map(|p| {
+            (0..words.len().saturating_sub(p.len() - 1))
+                .filter(|k| words[*k..k + p.len()].iter().zip(*p).all(|(a, b)| a == b))
+                .map(|k| k..k + p.len())
+        })
+        .collect();
+    let soon = (0..words.len()).filter(|k| words[*k] == "soon" && (*k == 0 || words[k - 1] != "as"));
+    found.extend(soon.map(|k| k..k + 1));
+    found
+}
+
+/// How many words may stand between a feature's name and the words that
+/// say it is still to come: "split panes are still in progress", but not
+/// "search for logs, traces and soon metrics".
+const PLANNED_REACH: usize = 3;
+
+/// Whether words in the same clause as `start..end`, and near it, say it is
+/// still to come.
+fn planned_near(words: &[String], clause: &[usize], start: usize, end: usize) -> bool {
+    planned_at(words).into_iter().any(|at| {
+        let gap = if at.start >= end {
+            at.start - end
+        } else {
+            start.saturating_sub(at.end)
+        };
+        clause[at.start] == clause[start] && gap <= PLANNED_REACH
+    })
 }
 
 fn contains_any(words: &[String], any: &[&str]) -> bool {
@@ -900,7 +1463,13 @@ fn is_negation(words: &[String], k: usize) -> bool {
     if w == "not" && next == Some("yet") {
         return false;
     }
-    NEGATIONS.contains(&w) || MORE_NEGATIONS.contains(&w) || (NEGATED_VERBS.contains(&w) && next == Some("t"))
+    let out_of_scope = w == "out" && next == Some("of") && words.get(k + 2).is_some_and(|s| s == "scope");
+    let left_out = w == "left" && next == Some("out");
+    left_out
+        || NEGATIONS.contains(&w)
+        || MORE_NEGATIONS.contains(&w)
+        || (NEGATED_VERBS.contains(&w) && next == Some("t"))
+        || out_of_scope
 }
 
 /// A sentence without what names code rather than says something: web
@@ -961,6 +1530,11 @@ aliases = ["ai", "ai agent"]
 id = "sync"
 name = "Sync between devices"
 aliases = ["syncing", "cloud sync"]
+
+[[feature]]
+id = "plugins"
+name = "Plugins"
+aliases = ["plugin", "plugin system"]
 "#;
         crate::features::parse_features(text, &[]).unwrap()
     }
@@ -989,7 +1563,7 @@ aliases = ["syncing", "cloud sync"]
                     [![badge](https://img)](https://ci).\n- item one\n- [ ] a task\n| a | b |\n|---|---|\n";
         assert_eq!(
             squash(&readable(page)),
-            "Title Bold and em with code, a link and badge. item one a task a b"
+            "Title Bold and em with code, a link and . item one a task a b"
         );
     }
 
@@ -1205,6 +1779,229 @@ aliases = ["syncing", "cloud sync"]
         assert_eq!(
             sentences("Fast, e.g. very fast. Has v1.2 now! Really? yes."),
             vec!["Fast, e.g. very fast.", "Has v1.2 now!", "Really? yes."]
+        );
+    }
+
+    #[test]
+    fn a_bare_angle_bracket_is_text() {
+        let readme = "# R\n\nBinary size is <5 MB.\n\n## Limitations\n\n- Crashes on resize -> see #12\n\
+                      - Split panes are Linux only\n";
+        assert_eq!(run(readme, "terminal", &[], &[]), vec![]);
+        assert_eq!(
+            squash(&readable(
+                "Run `a < b` first.\n\n## Themes\n\nThen `c > d` and `Vec<T>`."
+            )),
+            "Run a < b first. Themes Then c > d and Vec<T>."
+        );
+        assert_eq!(
+            squash(&readable("Before\n\n```\nif a < b {\n```\n\nThemes > all")),
+            "Before if a < b { Themes > all"
+        );
+        let html = "<html><p>Use ruff&gt;=0.15,&lt;0.16 here.</p><p>Safe fixes &amp; more, use --fix.</p>\
+                    <p>Done &gt; ok</p></html>";
+        assert!(quote_on_page("Safe fixes & more, use --fix.", html));
+        assert!(quote_on_page("Use ruff>=0.15,<0.16 here.", html));
+    }
+
+    #[test]
+    fn images_and_link_definitions_are_not_text() {
+        let readme = "[split view]: https://github.com/o/r/actions/workflows/tests.yml/badge.svg\n\
+                      [l3]: https://example.org\n\n![dark mode](img/x.png) [![Tabbed](https://img)](https://ci)\n\n\
+                      Sync between devices.\n";
+        assert_eq!(
+            run(readme, "terminal", &[], &[]),
+            vec![("sync".into(), State::Yes, "Sync between devices.".into())]
+        );
+        assert!(!quote_on_page("dark mode", readme));
+        assert!(!quote_on_page("[split view]: https://github.com", readme));
+        let page =
+            "Docs: [HTML], [PDF] and ![Logo] or [other].\n\n[html]: https://x\n[PDF]: https://y\n[logo]: l.png\n";
+        assert_eq!(squash(&readable(page)), "Docs: HTML, PDF and or [other].");
+    }
+
+    #[test]
+    fn inline_tags_leave_no_space_and_autolinks_keep_their_address() {
+        let page = "Open a preview on <kbd>Space</kbd>.\n\nUse <https://x.org/docs> or <me@x.org> for docs.\n\n\
+                    One<br>two <!-- a > b --> three.";
+        assert_eq!(
+            squash(&readable(page)),
+            "Open a preview on Space. Use https://x.org/docs or me@x.org for docs. One two three."
+        );
+        assert!(quote_on_page("Open a preview on Space.", page));
+        assert!(!quote_on_page("Open a preview on Space .", page));
+        assert!(quote_on_page("Use https://x.org/docs or me@x.org for docs.", page));
+        let html = "<!DOCTYPE html><html><body><p>Run <code>uv</code>, then <a href=\"x\">go</a>.</p></body></html>";
+        assert_eq!(squash(&readable(html)), "Run uv, then go.");
+    }
+
+    #[test]
+    fn quotes_match_whole_words_of_the_text_a_reader_sees() {
+        assert!(!quote_on_page("tui", "It is intuitive."));
+        assert!(quote_on_page("a TUI.", "It has a TUI."));
+        let html = "<!DOCTYPE html><html><head><script>flags = 'copilot_a11y_mcp_status'</script></head>\
+                    <body><p>A pager.</p></body></html>";
+        assert!(!quote_on_page("mcp", html));
+        assert!(!quote_on_page("<p>A pager.</p>", html));
+        assert!(quote_in_topics("self-hosted", &["rust".into(), "self-hosted".into()]));
+        assert!(quote_in_topics("Self hosted", &["self-hosted".into()]));
+        assert!(!quote_in_topics("mcp", &["rust".into(), "mcp-server".into()]));
+        assert!(!quote_in_topics("", &["rust".into()]));
+    }
+
+    #[test]
+    fn only_markdown_readmes_are_read() {
+        assert!(is_markdown("README.md"));
+        assert!(is_markdown("docs/Readme.MARKDOWN"));
+        assert!(is_markdown("README"));
+        assert!(!is_markdown("README.asciidoc"));
+        assert!(!is_markdown("README.adoc"));
+        assert!(!is_markdown("README.rst"));
+        assert!(!is_markdown("README.org"));
+    }
+
+    #[test]
+    fn missing_and_planned_wording_gives_no_yes() {
+        let missing = [
+            "Split panes were removed in version 2.",
+            "We dropped support for themes in 0.5.",
+            "Split panes are deprecated and will be removed.",
+            "Support for split panes is missing.",
+            "Themes are unsupported.",
+            "Themes are out of scope.",
+            "Themes are only in the Pro version.",
+            "Split panes are behind a feature flag.",
+            "Split panes are experimental.",
+            "Rust extensions can add split panes.",
+        ];
+        for sentence in missing {
+            assert_eq!(run(sentence, "terminal", &[], &[]), vec![], "{sentence}");
+        }
+        let planned = [
+            "We would like to add themes in the future.",
+            "Themes will be added in a future release.",
+            "Split panes are on the wishlist.",
+            "Split panes are WIP.",
+            "Split panes are still in progress.",
+            "Split panes are under development.",
+            "Help wanted: themes.",
+            "Split panes, soon.",
+        ];
+        for sentence in planned {
+            let found = run(sentence, "terminal", &[], &[]);
+            assert!(
+                !found.is_empty() && found.iter().all(|(_, state, _)| *state == State::Planned),
+                "{sentence}: {found:?}"
+            );
+        }
+        assert_eq!(run("It syncs as soon as you save.", "terminal", &[], &[]), vec![]);
+        assert_eq!(
+            run(
+                "Split panes in every window and soon sync between devices.",
+                "terminal",
+                &[],
+                &[]
+            ),
+            vec![
+                (
+                    "splits".into(),
+                    State::Yes,
+                    "Split panes in every window and soon sync between devices.".into()
+                ),
+                (
+                    "sync".into(),
+                    State::Planned,
+                    "Split panes in every window and soon sync between devices.".into()
+                ),
+            ]
+        );
+        assert_eq!(run("Left out on purpose: themes.", "terminal", &[], &[]), vec![]);
+        assert_eq!(
+            run("Themes apply as soon as you save.", "terminal", &[], &[]),
+            vec![("themes".into(), State::Yes, "Themes apply as soon as you save.".into())]
+        );
+        assert_eq!(
+            run("Themes are available via plugin.", "terminal", &[], &[]),
+            vec![("plugins".into(), State::Yes, "Themes are available via plugin.".into())]
+        );
+        assert_eq!(
+            run("Plugins add split panes.", "terminal", &[], &[]),
+            vec![("plugins".into(), State::Yes, "Plugins add split panes.".into())]
+        );
+    }
+
+    #[test]
+    fn planned_words_reach_only_their_own_clause_and_lead_line() {
+        assert_eq!(
+            run("Split panes are planned but themes are done.", "terminal", &[], &[]),
+            vec![
+                (
+                    "splits".into(),
+                    State::Planned,
+                    "Split panes are planned but themes are done.".into()
+                ),
+                (
+                    "themes".into(),
+                    State::Yes,
+                    "Split panes are planned but themes are done.".into()
+                ),
+            ]
+        );
+        let readme = "# DeckCraft\n\n## What works today\n\nDeckCraft is in alpha, heading for beta (see the \
+                      roadmap). Today it can:\n\n- Use themes for every deck\n- Show split panes\n";
+        assert_eq!(
+            run(readme, "terminal", &[], &[]),
+            vec![
+                ("splits".into(), State::Yes, "Show split panes".into()),
+                ("themes".into(), State::Yes, "Use themes for every deck".into()),
+            ]
+        );
+        let readme = "# Tick: a todo app\n\nIt has themes.\n\n## Features\n\n- Split panes\n- Sync between devices\n\n\
+                      ## Todo\n\n- Tab bar\n";
+        assert_eq!(
+            run(readme, "terminal", &[], &[]),
+            vec![
+                ("tabs".into(), State::Planned, "Tab bar".into()),
+                ("splits".into(), State::Yes, "Split panes".into()),
+                ("themes".into(), State::Yes, "It has themes.".into()),
+                ("sync".into(), State::Yes, "Sync between devices".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn topics_must_name_a_feature_exactly_and_say_what_the_app_does() {
+        let found = run(
+            "",
+            "terminal",
+            &["themes", "syncing", "cloud-sync", "gpu-acceleration", "tabbed", "rust"],
+            &[],
+        );
+        assert_eq!(found, vec![("sync".into(), State::Yes, "cloud-sync".into())]);
+    }
+
+    #[test]
+    fn disclaimers_packaging_ideas_and_link_rows_give_no_draft() {
+        let readme = "# R\n\nWebsite · Docs · Themes · Community\n\nA demo with split panes · theme R Dark · build 1f2e\n\n\
+                      - 2026-05-18: Added the dark mode theme\n\n## Disclaimer\n\nKeep a backup of your themes.\n\n\
+                      ## Packaging and releases\n\nSync the tab bar offline.\n\n## What this is, and isn't\n\n\
+                      Only split panes.\n\n## Ideas for spin-offs\n\nSync between devices.\n\n\
+                      ## What it does not cover\n\nThemes.\n\n## Benchmark\n\nWith split panes.\n\n\
+                      ## Table of contents\n\n- Tab bar\n";
+        assert_eq!(run(readme, "terminal", &[], &[]), vec![]);
+        assert_eq!(run("A Cargo plugin for linting.", "terminal", &[], &[]), vec![]);
+    }
+
+    #[test]
+    fn emoji_shortcodes_are_not_text() {
+        assert_eq!(
+            squash(&readable(
+                ":paintbrush: Themes :+1::tada: at 12:30:00, see std::fs or `:x:`."
+            )),
+            "Themes at 12:30:00, see std::fs or :x:."
+        );
+        assert_eq!(
+            run("- :crossed_swords: Split panes\n", "terminal", &[], &[]),
+            vec![("splits".into(), State::Yes, "Split panes".into())]
         );
     }
 

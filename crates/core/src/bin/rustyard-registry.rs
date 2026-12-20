@@ -44,8 +44,8 @@
 //!
 //!   rustyard-registry suggest <registry-dir> <index.json> [<id>...] [--write | --ignore-claims]
 //!       Drafts claims for the named applications, or every one in the
-//!       index, from the README on their default branch and their GitHub
-//!       topics (see `suggest`), and prints them as TOML with the heading
+//!       index, from the README on their default branch, when it is
+//!       Markdown, and their GitHub topics (see `suggest`), and prints them as TOML with the heading
 //!       each sentence is under. Features an application already has a claim
 //!       for get no draft. `--write` adds the drafts to the end of
 //!       `claims/<id>.toml` and writes nothing for an application whose file
@@ -55,8 +55,10 @@
 //!
 //!   rustyard-registry quotes <registry-dir> [<id>...]
 //!       Fetches the evidence of every claim with a quote and checks that the
-//!       quote is on the page. Pages that cannot be fetched are listed apart
-//!       and do not fail the check; a missing quote does.
+//!       quote is on the page, or for a claim drawn from GitHub topics, that
+//!       it is one of the repository's topics. A missing quote or a page that
+//!       is gone (HTTP 404 or 410) fails the check; pages that cannot be
+//!       fetched for another reason are listed apart and do not.
 //!
 //!   rustyard-registry attach <registry-dir> <index.json> <out.json>
 //!       Writes `index.json` with the registry's features and claims in
@@ -1242,7 +1244,7 @@ fn suggest_claims(dir: &Path, index: &Path, o: &SuggestOptions) -> Result<(), Ve
         let Some((owner, repo)) = manifest.github() else {
             continue;
         };
-        let words = match repo_words(owner, repo) {
+        let mut words = match repo_words(owner, repo) {
             Ok(w) => w,
             Err(e) => {
                 eprintln!("{id}: could not fetch: {e}");
@@ -1250,6 +1252,10 @@ fn suggest_claims(dir: &Path, index: &Path, o: &SuggestOptions) -> Result<(), Ve
                 continue;
             }
         };
+        if let Some((path, _)) = words.readme.as_ref().filter(|(path, _)| !suggest::is_markdown(path)) {
+            eprintln!("{id}: {path} is not Markdown, so only the topics are read");
+            words.readme = None;
+        }
         let claimed: Vec<String> = match o.ignore_claims {
             true => Vec::new(),
             false => claims
@@ -1367,13 +1373,14 @@ fn append_claims(
 }
 
 /// Every quote in the claims of the named applications, or of all, must be
-/// on its evidence page. A page that cannot be fetched is reported apart and
-/// does not fail the check.
+/// on its evidence page, or among the repository's topics for a claim drawn
+/// from them. A page that is gone fails the check; one that cannot be
+/// fetched for another reason is reported apart and does not.
 fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
     let (manifests, incumbents, _) = validate(dir)?;
     let (_, claims) = features(dir, &manifests, &incumbents)?;
     select(manifests, ids)?;
-    let mut pages: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+    let mut pages: BTreeMap<String, Evidence> = BTreeMap::new();
     let (mut found, mut missing, mut unfetched) = (0, Vec::new(), Vec::new());
     for (id, list) in claims
         .iter()
@@ -1383,17 +1390,29 @@ fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
             let Some(quote) = &claim.quote else {
                 continue;
             };
-            let url = suggest::raw_url(&claim.evidence);
-            let page = pages
-                .entry(url.clone())
-                .or_insert_with(|| net::get_text(&url).map_err(|e| e.to_string()));
-            match page {
-                Ok(text) if suggest::quote_on_page(quote, text) => found += 1,
-                Ok(_) => missing.push(format!(
-                    "{id}/{}: {quote:?} is not on {}",
-                    claim.feature, claim.evidence
-                )),
-                Err(e) => unfetched.push(format!("{id}/{}: {e}", claim.feature)),
+            let topics = topics_evidence(claim);
+            let key = match topics {
+                Some((owner, repo)) => format!("topics of {owner}/{repo}"),
+                None => suggest::raw_url(&claim.evidence),
+            };
+            let evidence = pages.entry(key).or_insert_with(|| match topics {
+                Some((owner, repo)) => match github::repo(owner, repo) {
+                    Ok(Some(r)) => Evidence::Topics(r.topics),
+                    Ok(None) => Evidence::Gone,
+                    Err(e) => Evidence::Unfetched(e.to_string()),
+                },
+                None => match github::page(&suggest::raw_url(&claim.evidence)) {
+                    Ok(Some(text)) => Evidence::Text(text),
+                    Ok(None) => Evidence::Gone,
+                    Err(e) => Evidence::Unfetched(e.to_string()),
+                },
+            });
+            match quote_check(quote, evidence) {
+                QuoteCheck::Found => found += 1,
+                QuoteCheck::Missing(why) => {
+                    missing.push(format!("{id}/{}: {quote:?} {why} {}", claim.feature, claim.evidence))
+                }
+                QuoteCheck::Unchecked(e) => unfetched.push(format!("{id}/{}: {e}", claim.feature)),
             }
         }
     }
@@ -1412,6 +1431,48 @@ fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
         0 => Ok(()),
         n => Err(vec![format!("{n} quotes are not on their pages")]),
     }
+}
+
+/// What a quote is checked against.
+enum Evidence {
+    Text(String),
+    /// A repository's GitHub topics.
+    Topics(Vec<String>),
+    /// The page or repository is gone: HTTP 404 or 410.
+    Gone,
+    /// The page could not be fetched, for this reason.
+    Unfetched(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum QuoteCheck {
+    Found,
+    /// Why not, to put before the evidence link.
+    Missing(&'static str),
+    Unchecked(String),
+}
+
+fn quote_check(quote: &str, evidence: &Evidence) -> QuoteCheck {
+    match evidence {
+        Evidence::Text(text) if suggest::quote_on_page(quote, text) => QuoteCheck::Found,
+        Evidence::Text(_) => QuoteCheck::Missing("is not on"),
+        Evidence::Topics(topics) if suggest::quote_in_topics(quote, topics) => QuoteCheck::Found,
+        Evidence::Topics(_) => QuoteCheck::Missing("is not a topic of"),
+        Evidence::Gone => QuoteCheck::Missing("is quoted from a page that is gone:"),
+        Evidence::Unfetched(e) => QuoteCheck::Unchecked(e.clone()),
+    }
+}
+
+/// The repository whose topics a claim was drawn from: an upstream claim
+/// whose evidence is the repository itself, as topic drafts have.
+fn topics_evidence(claim: &Claim) -> Option<(&str, &str)> {
+    if claim.source != ClaimSource::Upstream {
+        return None;
+    }
+    let rest = claim.evidence.strip_prefix("https://github.com/")?;
+    let (owner, repo) = rest.strip_suffix('/').unwrap_or(rest).split_once('/')?;
+    let plain = |s: &str| !s.is_empty() && !s.contains(['/', '#', '?']);
+    (plain(owner) && plain(repo)).then_some((owner, repo))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<String>> {
@@ -2110,6 +2171,51 @@ mod tests {
         let claims = rustyard_core::features::parse_claims(&after, &manifests[0], &features).unwrap();
         assert_eq!(claims[0].quote.as_deref(), Some("Pick a \"theme\"."));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_gone_page_or_a_missing_topic_fails_the_quote_check() {
+        let page = Evidence::Text("It has a TUI.".into());
+        assert_eq!(quote_check("It has a TUI.", &page), QuoteCheck::Found);
+        assert!(matches!(
+            quote_check("tui", &Evidence::Text("intuitive".into())),
+            QuoteCheck::Missing(_)
+        ));
+        assert!(matches!(
+            quote_check("It has a TUI.", &Evidence::Gone),
+            QuoteCheck::Missing(_)
+        ));
+        let topics = Evidence::Topics(vec!["cli".into(), "tui".into()]);
+        assert_eq!(quote_check("tui", &topics), QuoteCheck::Found);
+        assert!(matches!(quote_check("mcp", &topics), QuoteCheck::Missing(_)));
+        let offline = Evidence::Unfetched("timed out".into());
+        assert_eq!(quote_check("tui", &offline), QuoteCheck::Unchecked("timed out".into()));
+    }
+
+    #[test]
+    fn upstream_claims_on_the_repository_are_checked_against_its_topics() {
+        let claim = |source, evidence: &str| Claim {
+            feature: "tui".into(),
+            state: State::Yes,
+            source,
+            evidence: evidence.into(),
+            quote: Some("tui".into()),
+            checked: None,
+            note: None,
+            os: Vec::new(),
+        };
+        let root = claim(ClaimSource::Upstream, "https://github.com/o/r");
+        assert_eq!(topics_evidence(&root), Some(("o", "r")));
+        assert_eq!(
+            topics_evidence(&claim(ClaimSource::Upstream, "https://github.com/o/r/")),
+            Some(("o", "r"))
+        );
+        let file = claim(ClaimSource::Upstream, "https://github.com/o/r/blob/abc/README.md");
+        assert_eq!(topics_evidence(&file), None);
+        assert_eq!(
+            topics_evidence(&claim(ClaimSource::Extracted, "https://github.com/o/r")),
+            None
+        );
     }
 
     fn manifests(name: &str) -> Vec<Manifest> {

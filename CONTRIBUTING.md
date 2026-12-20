@@ -122,7 +122,7 @@ The rules:
 - Claims with `source = "extracted"` are labelled "From the project's pages".
 - Claims drafted with AI are welcome when every quote is exact. They stay labelled "not checked" until a person opens each page and sets `checked`.
 
-To draft claims for an app, let the registry tool read its README and GitHub topics. It uses no AI: it looks for sentences that name a feature the way search reads them, and skips sentences that say the app lacks it, sections about limits, comparisons or installing, and code. It needs an index for the list of apps, such as [`/api/v1/index.json`](https://rustyard.store/api/v1/index.json):
+To draft claims for an app, let the registry tool read its README and GitHub topics. It uses no AI: it looks for sentences that name a feature the way search reads them, and skips sentences that say the app lacks it, sections about limits, comparisons or installing, and code. A sentence about an experimental or paid feature, or one a plugin adds, gets no draft. It reads only Markdown READMEs, and only topics that say what the app does, such as `tui` or `self-hosted`. It needs an index for the list of apps, such as [`/api/v1/index.json`](https://rustyard.store/api/v1/index.json):
 
 ```
 curl -sO https://rustyard.store/api/v1/index.json
@@ -137,7 +137,7 @@ To check that every quote is still on its page:
 cargo run -q -p rustyard-core --bin rustyard-registry -- quotes registry [<id>...]
 ```
 
-It fetches each evidence page, compares the quote with the page as a reader sees it (no tags, link targets or Markdown marks), lists every quote it cannot find and fails if there is one. A page it cannot fetch is listed apart and does not fail the check.
+It fetches each evidence page, compares the quote word for word with the page as a reader sees it (no tags, images, link targets or Markdown marks), lists every quote it cannot find and fails if there is one. A claim drawn from GitHub topics is checked against the repository's topics. A page that is gone fails the check too. A page it cannot fetch for another reason is listed apart and does not fail it.
 
 To add a feature to the list, add a `[[feature]]` to `registry/features.toml`:
 

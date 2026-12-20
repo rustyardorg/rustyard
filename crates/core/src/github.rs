@@ -337,6 +337,31 @@ pub fn languages(owner: &str, name: &str) -> Result<BTreeMap<String, u64>> {
     Ok(api(&format!("/repos/{owner}/{name}/languages"))?.unwrap_or_default())
 }
 
+/// The text of an evidence page, on GitHub or anywhere else, or `None` when
+/// the page is gone (HTTP 404 or 410).
+#[cfg(not(feature = "net"))]
+pub fn page(url: &str) -> Result<Option<String>> {
+    net::get_text(url).map(Some)
+}
+
+/// The text of an evidence page, on GitHub or anywhere else, or `None` when
+/// the page is gone (HTTP 404 or 410).
+#[cfg(feature = "net")]
+pub fn page(url: &str) -> Result<Option<String>> {
+    use std::io::Read;
+    let resp = net::client()?.get(url).timeout(Duration::from_secs(60)).send()?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        bail!("{url}: HTTP {status}");
+    }
+    let mut body = String::new();
+    resp.take(32 * 1024 * 1024).read_to_string(&mut body)?;
+    Ok(Some(body))
+}
+
 /// `None` if the file does not exist.
 #[cfg(not(feature = "net"))]
 pub fn raw_file(owner: &str, name: &str, branch: &str, path: &str) -> Result<Option<String>> {
