@@ -2600,11 +2600,15 @@ fn search_data(index: &Index) -> String {
     data.to_string().replace('<', "\\u003c")
 }
 
-/// The words a query can name a feature by.
+/// The words a query can name a feature by, and the categories it is about,
+/// which pick the chips each category offers.
 fn search_feature(f: &Feature) -> Value {
     let mut feature = json!({ "id": f.id, "name": f.name });
     if !f.aliases.is_empty() {
         feature["aliases"] = json!(f.aliases);
+    }
+    if !f.applies_to.is_empty() {
+        feature["applies_to"] = json!(f.applies_to);
     }
     feature
 }
@@ -3166,33 +3170,27 @@ fn home(index: &Index) -> String {
 const FEATURES_SHOWN: usize = 10;
 
 /// Under the catalog's count, for apps left out because no claim speaks of a
-/// feature pressed. crates/site-web fills it in.
-const UNKNOWN_LINE: &str = r#"<p id="unknown" class="unknown" hidden><span></span> <button type="button">Show them too</button></p>
+/// feature pressed. crates/site-web fills it in, and hides it only from
+/// sight while it is empty, so screen readers keep it as a live region.
+const UNKNOWN_LINE: &str = r#"<p id="unknown" class="unknown sr" aria-live="polite"><span></span> <button type="button" hidden>Show them too</button></p>
 "#;
 
 /// A chip under the categories for each feature some app is known to have,
 /// most known first. Pressing chips narrows the catalog to apps known to have
 /// all of them, which needs the search, so crates/site-web shows the row once
-/// it has loaded. Nothing when no app is known to have a feature.
+/// it has loaded, with the chips the category picked offers. Nothing when no
+/// app is known to have a feature.
 fn feature_chips(index: &Index) -> String {
-    let mut features: Vec<api::FeatureRecord> = api::features_for(index, None)
-        .into_iter()
-        .filter(|f| f.apps > 0)
-        .collect();
+    let features = api::offered_features(index, None);
     if features.is_empty() {
         return String::new();
     }
-    features.sort_by_key(|f| std::cmp::Reverse(f.apps));
     let mut html =
         String::from(r#"<div id="feature-chips" class="chips feats" role="group" aria-label="Features" hidden>"#);
     for f in &features {
-        let applies = match f.applies_to.is_empty() {
-            true => String::new(),
-            false => format!(r#" data-applies="{}""#, esc(&f.applies_to.join(" "))),
-        };
         let _ = write!(
             html,
-            r#"<button type="button" data-feature="{}"{applies} aria-pressed="false">{}</button>"#,
+            r#"<button type="button" data-feature="{}" aria-pressed="false">{}</button>"#,
             esc(&f.id),
             esc(&f.name)
         );
@@ -4788,8 +4786,22 @@ statement = "https://a.example/statement"
         let data: Value = serde_json::from_str(&search_data(&index)).unwrap();
         for f in data["features"].as_array().unwrap() {
             let keys: Vec<&str> = f.as_object().unwrap().keys().map(String::as_str).collect();
-            assert!(keys.iter().all(|k| ["id", "name", "aliases"].contains(k)), "{keys:?}");
+            assert!(
+                keys.iter().all(|k| ["id", "name", "aliases", "applies_to"].contains(k)),
+                "{keys:?}"
+            );
         }
+        let lsp = data["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "lsp")
+            .unwrap();
+        assert_eq!(
+            lsp["applies_to"],
+            json!(["development", "productivity", "terminal"]),
+            "the catalog offers chips by category"
+        );
         let claims: Vec<&Value> = data["apps"]
             .as_array()
             .unwrap()
@@ -6205,10 +6217,7 @@ statement = "https://a.example/statement"
             row.contains(r#"class="chips feats" role="group" aria-label="Features" hidden>"#),
             "hidden until the search has loaded"
         );
-        let known: Vec<api::FeatureRecord> = api::features_for(&index, None)
-            .into_iter()
-            .filter(|f| f.apps > 0)
-            .collect();
+        let known = api::offered_features(&index, None);
         assert!(known.len() < index.features.len(), "a feature no app is known to have");
         let chips: Vec<&str> = row
             .split(r#"data-feature=""#)
@@ -6223,9 +6232,8 @@ statement = "https://a.example/statement"
         );
         assert!(row.contains(r#"data-feature="vim-keybindings" aria-pressed="false">Vim keybindings</button>"#));
         assert!(
-            row.contains(
-                r#"data-feature="lsp" data-applies="development productivity terminal" aria-pressed="false">"#
-            )
+            !row.contains("data-applies"),
+            "crates/site-web picks the chips for each category from the search data"
         );
         assert!(row.ends_with(
             r#"<button type="button" id="more-features" class="more" aria-expanded="false">More features</button>"#
@@ -6238,6 +6246,10 @@ statement = "https://a.example/statement"
                 "applications</p>\n{UNKNOWN_LINE}<div class=\"grid\" id=\"grid\">"
             )),
             "the line about apps no claim speaks of sits under the count"
+        );
+        assert!(
+            UNKNOWN_LINE.starts_with(r#"<p id="unknown" class="unknown sr" aria-live="polite">"#),
+            "screen readers hear the line when it changes, so it is never hidden from them"
         );
     }
 

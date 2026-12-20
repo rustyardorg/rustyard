@@ -47,9 +47,25 @@ struct Hit {
     cover: String,
 }
 
-/// The apps to show, and the line under the count with its button when
-/// apps are left out, or kept, only because no claim speaks of a feature.
-type Results = (Vec<Hit>, Option<(String, &'static str)>);
+/// The apps to show, and what is said of the features pressed.
+#[derive(Default)]
+struct Results {
+    hits: Vec<Hit>,
+    /// The line under the count with its button when apps are left out, or
+    /// kept, only because no claim speaks of a feature.
+    unknown: Option<(String, &'static str)>,
+    /// What to say when the features pressed leave no app.
+    nothing: Option<String>,
+}
+
+/// What the catalog says when it shows no app.
+struct Empty {
+    el: HtmlElement,
+    title: HtmlElement,
+    /// The page's own heading, for a search no feature narrows.
+    nothing_found: String,
+    hint: Option<HtmlElement>,
+}
 
 /// The line under the count about apps no claim speaks of.
 struct Unknown {
@@ -63,7 +79,7 @@ struct Catalog {
     document: Document,
     grid: Element,
     count: Element,
-    none: HtmlElement,
+    none: Empty,
     shelves: Vec<HtmlElement>,
     cat_chips: Vec<HtmlElement>,
     feature_chips: Vec<HtmlElement>,
@@ -92,6 +108,10 @@ struct Catalog {
     need: RefCell<Vec<String>>,
     include_unknown: Cell<bool>,
     features_open: Cell<bool>,
+    /// A chip released while only being pressed kept it in sight. It stays
+    /// until the row is folded or the category changes, so it does not
+    /// vanish from under the pointer and keyboard focus.
+    released: RefCell<Option<String>>,
     os: RefCell<String>,
     active: Cell<i64>,
 }
@@ -102,7 +122,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
     };
     let by_id = |id: &str| document.get_element_by_id(id);
     let html = |id: &str| by_id(id).and_then(|el| el.dyn_into::<HtmlElement>().ok());
-    let (Some(count), Some(none)) = (by_id("count"), html("none")) else {
+    let (Some(count), Some(none)) = (by_id("count"), html("none").and_then(empty)) else {
         return;
     };
     let field = |id: &str| by_id(id).and_then(|el| el.dyn_into::<HtmlInputElement>().ok());
@@ -166,6 +186,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         need: RefCell::new(need_ids(&param("need"))),
         include_unknown: Cell::new(param("include_unknown") == "1"),
         features_open: Cell::new(false),
+        released: RefCell::new(None),
         os: RefCell::new(String::new()),
         active: Cell::new(-1),
     });
@@ -221,6 +242,16 @@ fn cover(document: &Document, card: &HtmlElement) -> Option<HtmlElement> {
     Some(cover)
 }
 
+fn empty(el: HtmlElement) -> Option<Empty> {
+    let title: HtmlElement = first(el.query_selector("h3"))?;
+    Some(Empty {
+        nothing_found: title.text_content().unwrap_or_default(),
+        hint: first(el.query_selector("p")),
+        title,
+        el,
+    })
+}
+
 fn unknown_line(document: &Document) -> Option<Unknown> {
     let line: HtmlElement = document.get_element_by_id("unknown")?.dyn_into().ok()?;
     Some(Unknown {
@@ -230,10 +261,27 @@ fn unknown_line(document: &Document) -> Option<Unknown> {
     })
 }
 
-/// Whether a feature chip applies to `category`: every chip does when no
-/// category is picked, and a chip with no `data-applies` applies to all.
-fn applies(chip: &Element, category: &str) -> bool {
-    category.is_empty() || data(chip, "applies").is_none_or(|a| a.split(' ').any(|c| c == category))
+/// The feature chips in the order they stand, each with whether it shows.
+/// Those `offered` come first, in that order: the first [`FEATURES_SHOWN`],
+/// or all once `open`. The rest of `all` follow in the page's order, shown
+/// only while pressed. A chip in `need` or `released` always shows.
+fn arrange<'a>(
+    offered: &'a [String],
+    all: &'a [String],
+    need: &[String],
+    released: Option<&str>,
+    open: bool,
+) -> Vec<(&'a str, bool)> {
+    let kept = |id: &str| need.iter().any(|n| n == id) || released == Some(id);
+    let first = offered
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), open || i < FEATURES_SHOWN || kept(id)));
+    let rest = all
+        .iter()
+        .filter(|id| !offered.contains(id))
+        .map(|id| (id.as_str(), kept(id)));
+    first.chain(rest).collect()
 }
 
 fn js_trim(s: &str) -> String {
@@ -302,7 +350,10 @@ impl Catalog {
                     cover: String::new(),
                 })
                 .collect();
-            return (hits, None);
+            return Results {
+                hits,
+                ..Results::default()
+            };
         };
         if !self.need.borrow().is_empty() {
             return self.found(search, query);
@@ -317,7 +368,10 @@ impl Catalog {
                 cover: String::new(),
             })
             .collect();
-        (hits, None)
+        Results {
+            hits,
+            ..Results::default()
+        }
     }
 
     /// Apps known to have every feature pressed, as `rustyard search --need`
@@ -353,14 +407,18 @@ impl Catalog {
                 }
             })
             .collect();
-        (hits, search.unknown_line(&q, &found, kept))
+        Results {
+            hits,
+            unknown: search.unknown_line(&q, &found, kept),
+            nothing: search.nothing_known(&q),
+        }
     }
 
     fn show(self: &Rc<Self>) {
         let query = self.query();
         let (category, os) = (self.category.borrow().clone(), self.os.borrow().clone());
         let mut shown = Vec::new();
-        let (hits, unknown) = self.hits(&query);
+        let Results { hits, unknown, nothing } = self.hits(&query);
         for hit in hits {
             let Some(card) = self.cards.get(&hit.id) else {
                 continue;
@@ -390,7 +448,7 @@ impl Catalog {
             shown.push(card.el.clone());
         }
         let query = js_trim(&query);
-        self.offer(&query, &shown[..shown.len().min(3)], shown.len());
+        self.offer(&query, &shown[..shown.len().min(3)], shown.len(), nothing.as_deref());
         let key = |el: &HtmlElement, k: &str| data(el, k);
         match self.sort.as_ref().map(|s| s.value()).as_deref() {
             Some("stars") => shown.sort_by(|a, b| {
@@ -422,10 +480,22 @@ impl Catalog {
             let next = (PAGE as i64).min(n as i64 - limit as i64);
             more.set_text_content(Some(&format!("Show {next} more")));
         }
-        self.none.set_hidden(n > 0);
+        self.say_none(n == 0, nothing.as_deref());
         self.say_unknown(unknown);
         for shelf in &self.shelves {
             shelf.set_hidden(!query.is_empty());
+        }
+    }
+
+    /// Shows the empty state when `empty`: what no app is known to have when
+    /// features are pressed, else the page's advice on other words.
+    fn say_none(&self, empty: bool, nothing: Option<&str>) {
+        let none = &self.none;
+        none.el.set_hidden(!empty);
+        none.title
+            .set_text_content(Some(nothing.unwrap_or(&none.nothing_found)));
+        if let Some(hint) = &none.hint {
+            hint.set_hidden(nothing.is_some());
         }
     }
 
@@ -433,7 +503,8 @@ impl Catalog {
         let Some(u) = &self.unknown else {
             return;
         };
-        u.line.set_hidden(unknown.is_none());
+        let _ = u.line.class_list().toggle_with_force("sr", unknown.is_none());
+        u.button.set_hidden(unknown.is_none());
         let (text, button) = unknown.unwrap_or_default();
         u.text.set_text_content(Some(&text));
         u.button.set_text_content(Some(button));
@@ -498,7 +569,9 @@ impl Catalog {
         Some(span)
     }
 
-    fn offer(&self, query: &str, top: &[HtmlElement], total: usize) {
+    /// Drops the best matches down under the hero's search. `nothing` is
+    /// what to say when the features pressed leave no app.
+    fn offer(&self, query: &str, top: &[HtmlElement], total: usize, nothing: Option<&str>) {
         let (Some(suggest), Some(input)) = (&self.suggest, &self.input) else {
             return;
         };
@@ -533,10 +606,10 @@ impl Catalog {
                 rows.push(&row);
             }
         }
-        let label = if total > 0 {
-            format!("See all {}", plural(total, "result", "results"))
-        } else {
-            format!("Nothing found for “{query}”")
+        let label = match (total, nothing) {
+            (0, Some(nothing)) => nothing.to_owned(),
+            (0, None) => format!("Nothing found for “{query}”"),
+            _ => format!("See all {}", plural(total, "result", "results")),
         };
         if let Some(row) = self
             .span("all", &label)
@@ -597,6 +670,7 @@ impl Catalog {
     fn pick(self: &Rc<Self>, value: String) {
         self.limit.set(PAGE);
         self.category.replace(value);
+        self.released.replace(None);
         self.press_categories();
         self.release_features_elsewhere();
         self.arrange_features();
@@ -627,10 +701,11 @@ impl Catalog {
 
     /// Releases pressed features that do not apply to the category picked.
     fn release_features_elsewhere(&self) {
+        let Some(search) = &self.search else {
+            return;
+        };
         let category = self.category.borrow().clone();
-        self.need
-            .borrow_mut()
-            .retain(|id| self.feature_chip(id).is_some_and(|chip| applies(chip, &category)));
+        self.need.borrow_mut().retain(|id| search.applies(id, &category));
         self.press_features();
     }
 
@@ -645,24 +720,36 @@ impl Catalog {
         }
     }
 
-    /// Shows the chips that apply to the category picked: the first
-    /// [`FEATURES_SHOWN`] and those pressed, or all of them once opened.
+    /// Shows the chips the category picked offers, those some app in it is
+    /// known to have, most such apps first: the first [`FEATURES_SHOWN`] and
+    /// those pressed, or all of them once opened.
     fn arrange_features(&self) {
-        let category = self.category.borrow().clone();
-        let need = self.need.borrow();
+        let (Some(features), Some(search)) = (&self.features, &self.search) else {
+            return;
+        };
+        let offered = search.offered(&self.category.borrow());
+        let all: Vec<String> = self.feature_chips.iter().filter_map(|c| data(c, "feature")).collect();
         let open = self.features_open.get();
-        let mut applying = 0;
-        for chip in &self.feature_chips {
-            let shown = if applies(chip, &category) {
-                applying += 1;
-                open || applying <= FEATURES_SHOWN || data(chip, "feature").is_some_and(|id| need.contains(&id))
-            } else {
-                false
+        let need = self.need.borrow();
+        let released = self.released.borrow();
+        let order = arrange(&offered, &all, &need, released.as_deref(), open);
+        let standing: Vec<String> = elements::<Element>(features.query_selector_all("[data-feature]"))
+            .iter()
+            .filter_map(|c| data(c, "feature"))
+            .collect();
+        let moved = !order.iter().map(|(id, _)| *id).eq(standing.iter().map(String::as_str));
+        for (id, shown) in &order {
+            let Some(chip) = self.feature_chip(id) else {
+                continue;
             };
+            // Only when the order changes: moving a chip takes focus off it.
+            if moved {
+                let _ = features.insert_before(chip, self.more_features.as_ref().map(|m| m.as_ref()));
+            }
             chip.set_hidden(!shown);
         }
         if let Some(more) = &self.more_features {
-            more.set_hidden(applying <= FEATURES_SHOWN);
+            more.set_hidden(offered.len() <= FEATURES_SHOWN);
             more.set_text_content(Some(if open { "Fewer features" } else { "More features" }));
             let _ = more.set_attribute("aria-expanded", if open { "true" } else { "false" });
         }
@@ -674,6 +761,7 @@ impl Catalog {
             match need.iter().position(|n| n == id) {
                 Some(at) => {
                     need.remove(at);
+                    self.released.replace(Some(id.to_owned()));
                 }
                 None => need.push(id.to_owned()),
             }
@@ -791,6 +879,7 @@ impl Catalog {
             let c = self.clone();
             on(more, "click", move |_| {
                 c.features_open.set(!c.features_open.get());
+                c.released.replace(None);
                 c.arrange_features();
             });
         }
@@ -848,5 +937,57 @@ mod tests {
         assert_eq!(total(1, "grep", 24), "1 result for “grep”");
         assert_eq!(total(0, "zzz", 24), "0 results for “zzz”");
         assert_eq!(total(48, "git", 24), "Showing 24 of 48 results for “git”");
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn offers_the_chips_of_the_category_in_its_order() {
+        let all = ids(&["plugins", "themes", "sql", "pdf", "splits"]);
+        let offered = ids(&["splits", "themes"]);
+        assert_eq!(
+            arrange(&offered, &all, &[], None, false),
+            [
+                ("splits", true),
+                ("themes", true),
+                ("plugins", false),
+                ("sql", false),
+                ("pdf", false)
+            ],
+            "features no app in the category is known to have stay out"
+        );
+        assert_eq!(
+            arrange(&offered, &all, &ids(&["sql"]), None, false)[3],
+            ("sql", true),
+            "pressed"
+        );
+    }
+
+    #[test]
+    fn a_chip_past_the_first_stays_while_pressed_and_just_released() {
+        let all: Vec<String> = (0..FEATURES_SHOWN + 3).map(|i| format!("f{i}")).collect();
+        let shown = |need: &[String], released: Option<&str>, open: bool| -> Vec<String> {
+            arrange(&all, &all, need, released, open)
+                .into_iter()
+                .filter(|(_, shown)| *shown)
+                .map(|(id, _)| id.to_owned())
+                .collect()
+        };
+        let last = all.last().unwrap();
+        assert_eq!(shown(&[], None, false), all[..FEATURES_SHOWN]);
+        assert_eq!(shown(&[], None, true), all);
+        assert!(shown(std::slice::from_ref(last), None, false).contains(last));
+        assert!(shown(&[], Some(last), false).contains(last), "released, still in place");
+        let order: Vec<&str> = arrange(&all, &all, &[], Some(last), false)
+            .iter()
+            .map(|(id, _)| *id)
+            .collect();
+        assert_eq!(
+            order,
+            all.iter().map(String::as_str).collect::<Vec<_>>(),
+            "nothing moves"
+        );
     }
 }

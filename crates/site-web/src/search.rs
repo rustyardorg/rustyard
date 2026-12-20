@@ -7,6 +7,7 @@ use rustyard_core::features::Feature;
 use rustyard_core::platform::Os;
 use rustyard_core::registry::Index;
 use rustyard_core::search::{self, Found, Hit, Query};
+use rustyard_core::wording;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -73,6 +74,8 @@ fn hit_json(h: &Hit) -> Value {
 }
 
 /// A search for the catalog: `need` holds feature ids, comma separated.
+/// With a system picked in `works_on`, claims are read for that system, as
+/// the API's `os` does, else for the visitor's `os`.
 pub fn query_for(
     text: &str,
     os: Option<Os>,
@@ -83,7 +86,7 @@ pub fn query_for(
 ) -> Query {
     Query {
         text: text.to_owned(),
-        os,
+        os: works_on.or(os),
         filter: search::Filter {
             os: works_on,
             ..search::Filter::default()
@@ -127,65 +130,59 @@ impl Search {
     /// What a card says of the features `q` needs, when it does not fully
     /// have them all: "Split panes partly, Themes unknown".
     pub fn cover_note(&self, coverage: &Coverage) -> String {
-        let mut parts = Vec::new();
-        if !coverage.partly.is_empty() {
-            parts.push(format!("{} partly", and_list(&self.names(&coverage.partly))));
-        }
-        if !coverage.unknown.is_empty() {
-            parts.push(format!("{} unknown", and_list(&self.names(&coverage.unknown))));
-        }
-        parts.join(", ")
+        wording::coverage_note(&self.index, coverage, false)
     }
 
     /// The line under the count when apps are left out, or kept, only
     /// because no claim says whether they have a needed feature, and what
-    /// its button says. `None` when no app is.
+    /// its button says. `kept` counts such apps among the hits. `None` when
+    /// no app is.
     pub fn unknown_line(&self, q: &Query, found: &Found, kept: usize) -> Option<(String, &'static str)> {
-        let features = or_list(&self.names(&q.need));
-        if q.include_unknown {
-            return match kept {
-                0 => None,
-                1 => Some((
-                    format!("1 of these apps has no claim yet for {features}: unknown, not missing."),
-                    "Hide it",
-                )),
-                n => Some((
-                    format!("{n} of these apps have no claim yet for {features}: unknown, not missing."),
-                    "Hide them",
-                )),
-            };
+        let listed = found.hits.len();
+        match q.include_unknown {
+            true => {
+                wording::unknown_line(&self.index, &q.need, kept, listed, true).map(|line| (line, hide_unknown(kept)))
+            }
+            false => {
+                let left_out = found.unknown_left_out;
+                wording::unknown_line(&self.index, &q.need, left_out, listed, false)
+                    .map(|line| (line, wording::show_unknown(left_out)))
+            }
         }
-        let more = if found.hits.is_empty() { "" } else { " more" };
-        let (apps, button) = match found.unknown_left_out {
-            0 => return None,
-            1 => (format!("1{more} app has"), "Show it too"),
-            n => (format!("{n}{more} apps have"), "Show them too"),
-        };
-        Some((
-            format!("{apps} no claim yet for {features}: unknown, not missing."),
-            button,
-        ))
     }
 
-    fn names(&self, ids: &[String]) -> Vec<String> {
-        ids.iter().map(|id| self.index.feature_name(id).to_owned()).collect()
+    /// What to say when the features `q` needs leave no app. `None` when it
+    /// needs none.
+    pub fn nothing_known(&self, q: &Query) -> Option<String> {
+        if q.need.is_empty() {
+            return None;
+        }
+        let narrowed = !q.text.trim().is_empty() || q.category.is_some() || q.filter.os.is_some();
+        Some(wording::nothing_known(&self.index, &q.need, narrowed))
+    }
+
+    /// The features to offer as chips for `category`, or for every app when
+    /// it is empty: those some app there is known to have, most such apps
+    /// first.
+    pub fn offered(&self, category: &str) -> Vec<String> {
+        let category = Some(category).filter(|c| !c.is_empty());
+        api::offered_features(&self.index, category)
+            .into_iter()
+            .map(|f| f.id)
+            .collect()
+    }
+
+    /// Whether the feature `id` is about apps of `category`. Every feature is
+    /// when no category is picked.
+    pub fn applies(&self, id: &str, category: &str) -> bool {
+        self.index
+            .feature(id)
+            .is_some_and(|f| category.is_empty() || f.applies_to_category(Some(category)))
     }
 }
 
-fn and_list(items: &[String]) -> String {
-    join(items, "and")
-}
-
-fn or_list(items: &[String]) -> String {
-    join(items, "or")
-}
-
-fn join(items: &[String], word: &str) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} {word} {last}", rest.join(", ")),
-    }
+fn hide_unknown(kept: usize) -> &'static str {
+    if kept == 1 { "Hide it" } else { "Hide them" }
 }
 
 pub fn parse_os(os: &str) -> Option<Os> {
@@ -355,6 +352,70 @@ mod tests {
     }
 
     #[test]
+    fn a_system_picked_reads_claims_for_that_system() {
+        let mut index = with_claims();
+        let alacritty = index.apps.iter_mut().find(|a| a.id() == "alacritty").unwrap();
+        assert!(alacritty.supports(Os::Windows) && alacritty.supports(Os::Macos));
+        let claim = alacritty
+            .meta
+            .features
+            .iter_mut()
+            .find(|c| c.feature == "vim-keybindings")
+            .unwrap();
+        claim.os = vec![Os::Windows];
+        let site = Search::from_index(index);
+        let find = |os: &str, works_on: &str| {
+            let found: Value =
+                serde_json::from_str(&site.find_json("alacritty", os, "", works_on, "vim-keybindings", false)).unwrap();
+            ids(&found).contains(&"alacritty")
+        };
+        assert!(find("macos", "windows"), "a Mac visitor looking for Windows apps");
+        assert!(find("windows", ""));
+        assert!(!find("macos", ""));
+        assert!(!find("windows", "macos"));
+    }
+
+    #[test]
+    fn says_so_when_no_app_is_known_to_have_what_is_pressed() {
+        let site = Search::from_index(with_claims());
+        let nothing = |text: &str, category: &str, works_on: Option<Os>, need: &str| {
+            site.nothing_known(&query_for(text, Some(Os::Linux), category, works_on, need, false))
+        };
+        assert_eq!(nothing("", "", None, ""), None);
+        assert_eq!(
+            nothing("", "", None, "splits,tabs").as_deref(),
+            Some("No app is known to have Split panes and Tabs.")
+        );
+        let narrowed = Some("No app known to have Split panes matches this search.");
+        assert_eq!(nothing("grep", "", None, "splits").as_deref(), narrowed);
+        assert_eq!(nothing("", "terminal", None, "splits").as_deref(), narrowed);
+        assert_eq!(nothing("", "", Some(Os::Windows), "splits").as_deref(), narrowed);
+    }
+
+    #[test]
+    fn offers_the_features_known_in_the_category_picked() {
+        let index = with_claims();
+        let site = Search::from_index(index.clone());
+        for category in ["", "terminal", "development", "productivity"] {
+            let want: Vec<String> = api::offered_features(&index, Some(category).filter(|c| !c.is_empty()))
+                .into_iter()
+                .map(|f| f.id)
+                .collect();
+            assert_eq!(site.offered(category), want, "{category}");
+        }
+        let terminal = site.offered("terminal");
+        assert!(terminal.contains(&"vim-keybindings".to_string()), "{terminal:?}");
+        assert!(
+            !terminal.contains(&"lsp".to_string()),
+            "no terminal is known to have it"
+        );
+        assert!(site.offered("productivity").is_empty());
+        assert!(site.applies("lsp", "terminal") && site.applies("lsp", ""));
+        assert!(!site.applies("lsp", "media"));
+        assert!(!site.applies("no-such-feature", ""));
+    }
+
+    #[test]
     fn needs_are_read_from_a_list() {
         assert_eq!(need_ids("splits, themes,,splits"), ["splits", "themes"]);
         assert!(need_ids("").is_empty());
@@ -411,6 +472,30 @@ mod tests {
         );
         let (two, _) = line("vim-keybindings,splits", false, "").unwrap();
         assert!(two.contains("for Vim keybindings or Split panes:"), "{two}");
+        let one = |include_unknown: bool| {
+            let q = query_for("", None, "", None, "themes", include_unknown);
+            let found = Found {
+                hits: Vec::new(),
+                read: Vec::new(),
+                read_without: Vec::new(),
+                unknown_left_out: 1,
+            };
+            site.unknown_line(&q, &found, 1)
+        };
+        assert_eq!(
+            one(false),
+            Some((
+                "1 app has no claim yet for Themes: unknown, not missing.".into(),
+                "Show it too"
+            ))
+        );
+        assert_eq!(
+            one(true),
+            Some((
+                "1 of these apps has no claim yet for Themes: unknown, not missing.".into(),
+                "Hide it"
+            ))
+        );
         let (none_known, _) = line("collaboration,tui", false, "").unwrap();
         assert!(
             none_known.starts_with(&format!("{} apps have", site.index.apps.len())),
