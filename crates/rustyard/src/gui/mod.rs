@@ -580,18 +580,28 @@ fn unofficial<'a>(app: &App) -> Element<'a, Message> {
     }
 }
 
-/// "Verified build", with what it means on hover.
-fn verified_build<'a>(app: &App) -> Option<Element<'a, Message>> {
-    let note = app.verified_build_note()?;
-    Some(
-        tooltip(
-            pill("Verified build", Tone::Patina),
-            container(text(note).size(12)).padding([7, 10]).style(style::hint),
-            tooltip::Position::Bottom,
-        )
-        .gap(6)
-        .into(),
-    )
+/// Verified or Unverified build, and Vulnerable dependencies, each with
+/// what it means on hover.
+fn trust_marks<'a>(app: &App) -> [Option<Element<'a, Message>>; 2] {
+    let build = match (app.verified_build_note(), app.unverified_build_note()) {
+        (Some(note), _) => Some(("Verified build", Tone::Patina, note)),
+        (None, Some(note)) => Some(("Unverified build", Tone::Warn, note)),
+        (None, None) => None,
+    };
+    let advisories = app
+        .advisories_note()
+        .map(|note| ("Vulnerable dependencies", Tone::Warn, note));
+    [build, advisories].map(|mark| {
+        mark.map(|(label, tone, note)| {
+            tooltip(
+                pill(label, tone),
+                container(text(note).size(12)).padding([7, 10]).style(style::hint),
+                tooltip::Position::Bottom,
+            )
+            .gap(6)
+            .into()
+        })
+    })
 }
 
 /// "Partly Rust" and how much of the code is Rust.

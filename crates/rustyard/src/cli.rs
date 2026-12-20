@@ -591,7 +591,10 @@ pub fn run(cmd: Command) -> Result<()> {
             if let Some(n) = a.partial_rust_note() {
                 println!("  {n}");
             }
-            if let Some(n) = a.verified_build_note() {
+            for n in [a.verified_build_note(), a.unverified_build_note(), a.advisories_note()]
+                .into_iter()
+                .flatten()
+            {
                 println!("  {n}");
             }
             println!("  Repository: {}", a.manifest.repository);

@@ -11,6 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Pass,
+    /// Found something people are told about, such as a crate with a known
+    /// vulnerability. It does not stop the listing.
+    Noted,
     /// Where the app comes from could not be confirmed. That does not stop
     /// the listing: without proof of its build it goes without the Verified
     /// build badge.
@@ -26,6 +29,7 @@ impl Outcome {
     fn icon(self) -> &'static str {
         match self {
             Outcome::Pass => "✅",
+            Outcome::Noted => "⚠️",
             Outcome::Unproven => "➖",
             Outcome::Wait => "⏳",
             Outcome::Human => "👀",
@@ -173,11 +177,11 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
     let head = match outcome {
         Outcome::Pass if auto => "✅ Every check passed. It merges on its own once CI passes.".to_string(),
         Outcome::Pass => "✅ Every check passed. Ready for a maintainer's review.".to_string(),
-        Outcome::Unproven if auto => "✅ Every check that decides passed. It merges on its own once CI passes. \
-             ➖ marks what could not be confirmed: it does not stop the listing."
+        Outcome::Noted | Outcome::Unproven if auto => "✅ Every check that decides passed. It merges on its own once CI passes. \
+             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
             .to_string(),
-        Outcome::Unproven => "✅ Every check that decides passed. Ready for a maintainer's review. \
-             ➖ marks what could not be confirmed: it does not stop the listing."
+        Outcome::Noted | Outcome::Unproven => "✅ Every check that decides passed. Ready for a maintainer's review. \
+             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
             .to_string(),
         Outcome::Wait => match &until {
             Some(t) => format!("⏳ Not yet: this check runs again on its own after {t}."),
@@ -279,7 +283,7 @@ fn tip(check: &str, outcome: Outcome) -> Option<&'static str> {
              [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance), \
              so anyone can check they were built from this source. Rustyard then shows the **Verified build** badge."
         }
-        VIRUSTOTAL if outcome == Outcome::Fail => {
+        VIRUSTOTAL if outcome >= Outcome::Human => {
             "if an engine flags a file by mistake, ask that vendor to review it \
              (for Microsoft Defender, [submit the file](https://www.microsoft.com/en-us/wdsi/filesubmission))."
         }

@@ -57,6 +57,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
+#[path = "rustyard-registry/advisories.rs"]
+mod advisories;
 #[path = "rustyard-registry/audit.rs"]
 mod audit;
 #[path = "rustyard-registry/icon.rs"]
@@ -380,6 +382,7 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             attested: Vec::new(),
             uploaded_by_actions: if settled { Vec::new() } else { uploaded_by_actions },
             verified_build: None,
+            advisories: Vec::new(),
             funding,
         },
         manifest: m,
@@ -467,6 +470,77 @@ fn hold_weaker_releases(apps: &mut [App], before: &BTreeMap<String, App>, policy
             app.id(),
             format!("Rustyard keeps offering {old} until this is resolved."),
         );
+        *app = with_repo_facts(prev, app);
+    }
+}
+
+/// VirusTotal requests one build may spend on new releases. The free key
+/// allows 4 a minute and 500 a day; releases past it wait for a later build.
+const SCAN_BUDGET: u32 = 16;
+
+/// A new project's new release without the Verified build badge is offered
+/// only once VirusTotal has scanned its files: nothing shows they were built
+/// from the source the New app check read. A flagged release is held for a
+/// maintainer; one still being scanned waits quietly for a later build (the
+/// daily one at the latest), with the previous release offered meanwhile.
+fn hold_unscanned_releases(
+    apps: &mut [App],
+    before: &BTreeMap<String, App>,
+    policy: &Policy,
+    alerts: &mut Alerts,
+    vt: &mut dyn review::Scanner,
+    budget: &mut u32,
+) {
+    for app in apps.iter_mut() {
+        let Some(prev) = before.get(app.id()) else { continue };
+        let fresh = app.meta.latest_version.clone().unwrap_or_default();
+        if !app.new_project()
+            || app.meta.verified_build == Some(true)
+            || app.meta.latest_version == prev.meta.latest_version
+            || policy.accepts_version(app.id(), &fresh)
+        {
+            continue;
+        }
+        let mut flagged = Vec::new();
+        let mut unscanned = Vec::new();
+        for f in review::files(&app.manifest, &app.meta.assets) {
+            if *budget == 0 {
+                unscanned.push(f.name);
+                continue;
+            }
+            *budget -= 1;
+            match review::scan_file(&f, vt, 0).1 {
+                review::Verdict::Done(scan) if scan.clean() => {}
+                review::Verdict::Done(scan) => {
+                    flagged.push(format!("{} ({} of {} engines)", f.name, scan.flagged, scan.engines));
+                }
+                review::Verdict::Pending | review::Verdict::Failed(_) => unscanned.push(f.name),
+            }
+        }
+        let old = prev.meta.latest_version.clone().unwrap_or_default();
+        if !flagged.is_empty() {
+            alerts.add(
+                app.id(),
+                format!(
+                    "Held: VirusTotal flags {fresh}'s {}. If that is a mistake, add \
+                     `[[accept]] app = \"{}\" version = \"{fresh}\"` to security.toml",
+                    flagged.join(", "),
+                    app.id()
+                ),
+            );
+            alerts.add(
+                app.id(),
+                format!("Rustyard keeps offering {old} until this is resolved."),
+            );
+        } else if !unscanned.is_empty() {
+            println!(
+                "{}: offering {old} until VirusTotal has scanned {fresh}'s {}",
+                app.id(),
+                unscanned.join(", ")
+            );
+        } else {
+            continue;
+        }
         *app = with_repo_facts(prev, app);
     }
 }
@@ -982,7 +1056,7 @@ fn verdict(review: &Path, parts: &Path, out: &Path, auto: bool) -> Result<(), Ve
     };
     std::fs::write(out, &v.comment).map_err(|e| vec![format!("{}: {e}", out.display())])?;
     let outcome = match v.outcome {
-        audit::Outcome::Pass | audit::Outcome::Unproven => "pass",
+        audit::Outcome::Pass | audit::Outcome::Noted | audit::Outcome::Unproven => "pass",
         audit::Outcome::Wait => "wait",
         audit::Outcome::Human => "human",
         audit::Outcome::Fail => "fail",
@@ -1307,6 +1381,14 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
     apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
     let mut budget = verified::BUDGET;
     verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
+    let db = if resolved.is_empty() {
+        None
+    } else {
+        advisories::Db::download()
+            .inspect_err(|e| println!("advisory database not read, so apps keep their advisories: {e}"))
+            .ok()
+    };
+    advisories::mark(&mut resolved, &before, db.as_ref(), &mut advisories::GitHub);
     apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
@@ -1315,6 +1397,13 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
         github::attested(owner, repo, sha).map_err(|e| e.to_string())
     });
     hold_weaker_releases(&mut apps, &before, &policy, &mut alerts);
+    match review::VirusTotal::from_env() {
+        Some(mut vt) => {
+            let mut budget = SCAN_BUDGET;
+            hold_unscanned_releases(&mut apps, &before, &policy, &mut alerts, &mut vt, &mut budget);
+        }
+        None => println!("VIRUSTOTAL_API_KEY is not set: new releases are offered without a scan"),
+    }
     let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
         .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
         .map(|r| self_update::Release {
@@ -2165,6 +2254,70 @@ mod tests {
         let mut apps = [fresh];
         hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut Alerts::default());
         assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v2"));
+    }
+
+    struct Vt(virustotal::Lookup);
+
+    impl review::Scanner for Vt {
+        fn lookup(&mut self, _: &str) -> Result<virustotal::Lookup, String> {
+            Ok(self.0.clone())
+        }
+        fn download(&mut self, _: &str) -> Result<Vec<u8>, String> {
+            Ok(b"file".to_vec())
+        }
+        fn upload(&mut self, _: &str, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn wait(&mut self) {}
+    }
+
+    fn scanned(answer: virustotal::Lookup, verified: Option<bool>, budget: u32) -> (App, Alerts) {
+        let before = BTreeMap::from([("tool".to_string(), new_project(&[TAR]))]);
+        let mut fresh = new_project(&[TAR]);
+        fresh.meta.latest_version = Some("v2".into());
+        fresh.meta.verified_build = verified;
+        let mut apps = [fresh];
+        let mut alerts = Alerts::default();
+        let mut budget = budget;
+        hold_unscanned_releases(
+            &mut apps,
+            &before,
+            &Policy::default(),
+            &mut alerts,
+            &mut Vt(answer),
+            &mut budget,
+        );
+        let [app] = apps;
+        (app, alerts)
+    }
+
+    #[test]
+    fn a_new_release_without_a_verified_build_waits_for_a_clean_scan() {
+        let scan = |defender: bool| {
+            virustotal::Lookup::Done(virustotal::Scan {
+                sha256: SHA.into(),
+                flagged: u32::from(defender),
+                engines: 60,
+                defender,
+            })
+        };
+        let version = |(app, _): &(App, Alerts)| app.meta.latest_version.clone().unwrap();
+        assert_eq!(version(&scanned(scan(false), Some(false), 9)), "v2");
+        assert_eq!(version(&scanned(scan(true), Some(true), 9)), "v2");
+
+        let (app, alerts) = scanned(scan(true), Some(false), 9);
+        assert_eq!(app.meta.latest_version.as_deref(), Some("v1"));
+        assert!(
+            alerts.0["tool"][0].starts_with("Held: VirusTotal flags v2's"),
+            "{:?}",
+            alerts.0
+        );
+
+        for (answer, budget) in [(virustotal::Lookup::Unknown, 9), (scan(false), 0)] {
+            let (app, alerts) = scanned(answer, None, budget);
+            assert_eq!(app.meta.latest_version.as_deref(), Some("v1"));
+            assert!(alerts.0.is_empty(), "a scan that has not finished opens no issue");
+        }
     }
 
     #[test]

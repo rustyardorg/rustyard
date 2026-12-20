@@ -461,8 +461,9 @@ a.stat:hover { background: var(--hover); color: var(--body); }
 .count { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .count .i { color: var(--orange); width: 15px; height: 15px; }
 
-/* Labels beside a name: an outlined pill, amber for Unofficial and New
-   project, the link colour for Partly Rust, green for Verified build. */
+/* Labels beside a name: an outlined pill, amber for Unofficial, New
+   project, Unverified build and Vulnerable dependencies, the link colour
+   for Partly Rust, green for Verified build. */
 .flag {
   display: inline-flex; align-items: center; gap: 5px; margin-left: 10px;
   font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0; white-space: nowrap;
