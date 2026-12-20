@@ -429,6 +429,28 @@ pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord>
         .collect()
 }
 
+/// The features worth offering as filters for a category, or for every app
+/// with `None`: those at least one app there is known to have, at least in
+/// part, most such apps first. `apps` counts only apps in the category.
+pub fn offered_features(index: &Index, category: Option<&str>) -> Vec<FeatureRecord> {
+    let in_category = |a: &&App| category.is_none_or(|c| a.manifest.category.as_deref() == Some(c));
+    let mut offered: Vec<FeatureRecord> = features_for(index, category)
+        .into_iter()
+        .map(|mut f| {
+            f.apps = index
+                .apps
+                .iter()
+                .filter(in_category)
+                .filter(|a| a.meta.features.iter().any(|c| c.feature == f.id && c.state.has()))
+                .count();
+            f
+        })
+        .filter(|f| f.apps > 0)
+        .collect();
+    offered.sort_by_key(|f| std::cmp::Reverse(f.apps));
+    offered
+}
+
 pub fn detail(index: &Index, app: &App) -> AppDetail {
     AppDetail {
         app: record(index, app),
@@ -862,6 +884,29 @@ mod tests {
         assert!(splits.cells[1].evidence.as_ref().unwrap().url.starts_with("https://"));
         let only = compare(&index, &apps, &[index.feature("splits").unwrap()]);
         assert_eq!(only.features.len(), 1);
+    }
+
+    #[test]
+    fn filters_offer_only_features_known_in_the_category() {
+        let index = crate::search::feature_tests::index();
+        let terminal: Vec<(String, usize)> = offered_features(&index, Some("terminal"))
+            .into_iter()
+            .map(|f| (f.id, f.apps))
+            .collect();
+        assert!(!terminal.is_empty());
+        assert!(terminal.windows(2).all(|w| w[0].1 >= w[1].1), "{terminal:?}");
+        for (id, apps) in &terminal {
+            let known = index
+                .apps
+                .iter()
+                .filter(|a| a.manifest.category.as_deref() == Some("terminal"))
+                .filter(|a| a.meta.features.iter().any(|c| &c.feature == id && c.state.has()))
+                .count();
+            assert_eq!(*apps, known, "{id}");
+        }
+        assert!(offered_features(&index, Some("games")).is_empty());
+        let all = offered_features(&index, None);
+        assert!(all.len() >= terminal.len() && all.iter().all(|f| f.apps > 0));
     }
 
     #[test]
