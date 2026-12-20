@@ -140,9 +140,8 @@ impl Search {
     pub fn unknown_line(&self, q: &Query, found: &Found, kept: usize) -> Option<(String, &'static str)> {
         let listed = found.hits.len();
         match q.include_unknown {
-            true => {
-                wording::unknown_line(&self.index, &q.need, kept, listed, true).map(|line| (line, hide_unknown(kept)))
-            }
+            true => wording::unknown_line(&self.index, &q.need, kept, listed, true)
+                .map(|line| (line, wording::hide_unknown(kept))),
             false => {
                 let left_out = found.unknown_left_out;
                 wording::unknown_line(&self.index, &q.need, left_out, listed, false)
@@ -179,10 +178,6 @@ impl Search {
             .feature(id)
             .is_some_and(|f| category.is_empty() || f.applies_to_category(Some(category)))
     }
-}
-
-fn hide_unknown(kept: usize) -> &'static str {
-    if kept == 1 { "Hide it" } else { "Hide them" }
 }
 
 pub fn parse_os(os: &str) -> Option<Os> {

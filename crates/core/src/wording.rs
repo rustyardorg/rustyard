@@ -91,6 +91,11 @@ pub fn show_unknown(unknown: usize) -> &'static str {
     if unknown == 1 { "Show it too" } else { "Show them too" }
 }
 
+/// The label of the button that takes those apps out of the list again.
+pub fn hide_unknown(unknown: usize) -> &'static str {
+    if unknown == 1 { "Hide it" } else { "Hide them" }
+}
+
 /// What to say when a search that needs features lists nothing. `narrowed`
 /// is whether words or other filters narrowed it as well.
 pub fn nothing_known(index: &Index, need: &[String], narrowed: bool) -> String {
@@ -161,6 +166,7 @@ mod tests {
         assert_eq!(unknown_line(&index, &need, 0, 2, false), None);
         assert_eq!(show_unknown(1), "Show it too");
         assert_eq!(show_unknown(2), "Show them too");
+        assert_eq!(hide_unknown(1), "Hide it");
         assert_eq!(
             nothing_known(&index, &need, true),
             "No app known to have Split panes and Vim keybindings matches this search."

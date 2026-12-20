@@ -40,8 +40,7 @@ fn cut_names(note: &str, names: &str, room: usize) -> String {
 /// the apps no claim speaks of or hides them.
 fn unknown_button(unknown: Unknown) -> (&'static str, bool) {
     match unknown.left_out {
-        0 if unknown.listed == 1 => ("Hide it", false),
-        0 => ("Hide them", false),
+        0 => (wording::hide_unknown(unknown.listed), false),
         n => (wording::show_unknown(n), true),
     }
 }
