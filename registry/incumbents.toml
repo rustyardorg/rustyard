@@ -2109,3 +2109,16 @@ maker = "Mojang"
 aliases = ["Minecraft Launcher", "Minecraft: Java Edition"]
 apps = ["Minecraft", "Minecraft Launcher"]
 
+[[incumbent]]
+id = "bruno"
+name = "Bruno"
+aliases = ["usebruno"]
+commands = ["bru"]
+apps = ["Bruno"]
+
+[[incumbent]]
+id = "hoppscotch"
+name = "Hoppscotch"
+commands = ["hopp"]
+apps = ["Hoppscotch"]
+
