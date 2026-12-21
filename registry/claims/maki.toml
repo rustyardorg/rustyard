@@ -38,7 +38,7 @@ quote = "Use --print --output-format stream-json to run UI-less."
 state = "yes"
 source = "extracted"
 evidence = "https://github.com/tontinton/maki/blob/main/README.md"
-quote = "SSRF protection on webfetch calls."
+quote = "Sandbox limited by time & memory."
 
 [plugins]
 state = "yes"
