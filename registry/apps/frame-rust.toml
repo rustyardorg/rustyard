@@ -1,0 +1,17 @@
+name = "frame-rust"
+repository = "https://github.com/aliumutidiz/frame-rust"
+description = "A lightweight live wallpaper engine for Windows 10 and 11: video, web pages, Live2D, apps and Wallpaper Engine scenes."
+category = "system"
+icon = "https://raw.githubusercontent.com/aliumutidiz/frame-rust/HEAD/crates/ui/assets/logo.png"
+gui = true
+alternatives_to = [
+  { name = "wallpaper-engine", relation = "partial",
+    notes = "Plays videos, images, GIFs, web pages, Live2D models and apps as wallpapers on their own, and pauses for fullscreen apps, on battery and when the screen is locked. Wallpaper Engine scenes and Steam Workshop items still need Wallpaper Engine installed from Steam, because it loads them from there, and its README says some scene effects, 3D lighting and shadows can look different. Its docs do not mention an editor for making wallpapers. Keep Wallpaper Engine if you make wallpapers or a scene you use renders wrong. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-21" },
+]
+
+[install.windows]
+type = "msi"
+asset_pattern = "frame-rust-*-win64-setup.msi"
+arches = ["x86_64"]

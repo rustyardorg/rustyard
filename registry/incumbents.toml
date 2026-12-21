@@ -2121,3 +2121,25 @@ name = "Prism Launcher"
 aliases = ["PrismLauncher"]
 commands = ["prismlauncher"]
 apps = ["Prism Launcher", "PrismLauncher"]
+
+[[incumbent]]
+id = "wallpaper-engine"
+name = "Wallpaper Engine"
+aliases = ["live wallpaper"]
+apps = ["Wallpaper Engine"]
+os = ["windows"]
+
+[[incumbent]]
+id = "bcuninstaller"
+name = "Bulk Crap Uninstaller"
+aliases = ["BCUninstaller", "BCU"]
+apps = ["BCUninstaller", "Bulk Crap Uninstaller"]
+os = ["windows"]
+
+[[incumbent]]
+id = "revo-uninstaller"
+name = "Revo Uninstaller"
+maker = "VS Revo Group"
+aliases = ["Revo Uninstaller Pro"]
+apps = ["Revo Uninstaller", "Revo Uninstaller Pro"]
+os = ["windows"]
