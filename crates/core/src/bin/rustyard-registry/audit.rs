@@ -124,6 +124,11 @@ pub const DEPENDENCIES: &str = "Dependencies";
 pub const FLAGS: &str = "Red flags";
 pub const SOURCE: &str = "Source review";
 pub const SANDBOX: &str = "Sandbox run";
+pub const JOBS: [(&str, &[&str]); 3] = [
+    ("inspect", &[DEPENDENCIES, FLAGS, BUILD]),
+    ("source", &[SOURCE]),
+    ("sandbox", &[SANDBOX]),
+];
 
 pub struct Verdict {
     pub comment: String,
@@ -161,8 +166,9 @@ pub const RECHECK: &str = "<!-- rustyard-review-recheck: ";
 
 /// The comment and the verdict for `apps` with the `parts` other jobs wrote.
 /// `auto`: a maintainer added the `merge` label, so a pull request whose
-/// source review is clean merges once CI passes.
-pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option<Verdict> {
+/// source review is clean merges once CI passes. `others`: files the pull
+/// request changes besides adding apps, which that label does not merge.
+pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &[String]) -> Option<Verdict> {
     if apps.is_empty() {
         return None;
     }
@@ -201,16 +207,20 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
         .flat_map(|a| &a.checks)
         .filter(|c| c.name == SOURCE)
         .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted));
+    let auto = auto && others.is_empty();
+    let merges = if !others.is_empty() {
+        by_hand(others)
+    } else if auto {
+        "It merges once CI passes.".to_string()
+    } else {
+        "A maintainer adds the `merge` label to merge it.".to_string()
+    };
     let head = match outcome {
-        Outcome::Pass if auto => "✅ Every check passed. It merges once CI passes.".to_string(),
-        Outcome::Pass => "✅ Every check passed. A maintainer adds the `merge` label to merge it.".to_string(),
-        Outcome::Noted | Outcome::Unproven if auto => "✅ Every check that decides passed. It merges once CI passes. \
+        Outcome::Pass => format!("✅ Every check passed. {merges}"),
+        Outcome::Noted | Outcome::Unproven => format!(
+            "✅ Every check that decides passed. {merges} \
              ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
-            .to_string(),
-        Outcome::Noted | Outcome::Unproven => "✅ Every check that decides passed. \
-             A maintainer adds the `merge` label to merge it. \
-             ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
-            .to_string(),
+        ),
         Outcome::Human if auto && source_clean => format!(
             "👀 A maintainer added the `merge` label, which accepts these, so it merges once CI passes:\n\n{}",
             reasons(&apps, outcome)
@@ -219,6 +229,9 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
             Some(t) => format!("⏳ Not yet: this check runs again on its own after {t}."),
             None => "⏳ Not yet: a maintainer can re-run this check later.".to_string(),
         },
+        Outcome::Human if !others.is_empty() => {
+            format!("👀 A maintainer decides on:\n\n{}\n{merges}", reasons(&apps, outcome))
+        }
         Outcome::Human => format!("👀 A maintainer decides on:\n\n{}", reasons(&apps, outcome)),
         Outcome::Fail => format!(
             "❌ Not ready to merge:\n\n{}\nA maintainer will look at it with you.",
@@ -273,6 +286,19 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
         outcome,
         until,
     })
+}
+
+fn by_hand(others: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let shown: Vec<String> = others.iter().take(SHOWN).map(|f| format!("`{}`", plain(f))).collect();
+    let more = match others.len().saturating_sub(SHOWN) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!(
+        "It changes more than new apps ({}{more}), so a maintainer reads those changes and merges it by hand.",
+        shown.join(", ")
+    )
 }
 
 /// One line for each check that gave `outcome`, the one that decides the verdict.
@@ -819,6 +845,10 @@ fn suspicious_write(path: &str, home: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    fn verdict(apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option<Verdict> {
+        super::verdict(apps, parts, auto, &[])
+    }
+
     fn app(id: &str, outcomes: &[Outcome]) -> AppReview {
         AppReview {
             id: id.into(),
@@ -875,6 +905,36 @@ mod tests {
         assert!(v.comment.contains("https://rustyard.store/apps/tool/"));
         let v = verdict(vec![app("tool", &[Outcome::Pass])], passed("tool"), false).unwrap();
         assert!(v.comment.contains("adds the `merge` label to merge it"));
+    }
+
+    #[test]
+    fn changes_beyond_new_apps_are_named_and_merged_by_hand() {
+        let others = ["registry/apps/listed.toml".to_string(), "registry/security.toml".into()];
+        let mut unclean = passed("tool");
+        unclean.retain(|p| p.check.name != SOURCE);
+        for parts in [passed("tool"), unclean] {
+            let apps = vec![app("tool", &[Outcome::Pass])];
+            let v = super::verdict(apps, parts, true, &others).unwrap();
+            assert!(
+                v.comment.contains(
+                    "It changes more than new apps (`registry/apps/listed.toml`, `registry/security.toml`), \
+                     so a maintainer reads those changes and merges it by hand."
+                ),
+                "{}",
+                v.comment
+            );
+            assert!(!v.comment.contains("merges once CI passes"), "{}", v.comment);
+            assert!(!v.comment.contains("to merge it"), "{}", v.comment);
+        }
+    }
+
+    #[test]
+    fn every_later_check_has_one_job() {
+        let mut owned: Vec<&str> = JOBS.iter().flat_map(|(_, checks)| *checks).copied().collect();
+        let mut expected: Vec<&str> = LATER_CHECKS.into_iter().chain([BUILD]).collect();
+        owned.sort();
+        expected.sort();
+        assert_eq!(owned, expected);
     }
 
     #[test]

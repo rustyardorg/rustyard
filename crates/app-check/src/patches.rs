@@ -267,9 +267,8 @@ fn has_symlink(dir: &Path) -> bool {
 }
 
 fn tree(dir: &Path) -> BTreeSet<String> {
-    let mut paths = Vec::new();
-    crate::collect::walk(dir, dir, &mut paths);
-    paths
+    crate::collect::walk(dir)
+        .files
         .into_iter()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .filter(|p| !PACKAGING.contains(&p.as_str()))
