@@ -4,7 +4,7 @@ category = "development"
 binaries = ["wasmtime"]
 
 [packages]
-winget = "BytecodeAlliance.Wasmtime"
+winget = "BytecodeAlliance.Wasmtime.Portable"
 scoop = "wasmtime"
 homebrew = "wasmtime"
 pacman = "wasmtime"
