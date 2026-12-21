@@ -2123,6 +2123,15 @@ commands = ["prismlauncher"]
 apps = ["Prism Launcher", "PrismLauncher"]
 
 [[incumbent]]
+id = "everything"
+name = "Everything"
+maker = "voidtools"
+aliases = ["voidtools everything"]
+commands = ["es", "everything"]
+apps = ["Everything"]
+os = ["windows"]
+
+[[incumbent]]
 id = "bruno"
 name = "Bruno"
 aliases = ["usebruno"]
