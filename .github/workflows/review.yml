@@ -7,8 +7,11 @@ name: New app check
 #   the release is and, for a new project, VirusTotal's verdict.
 # - source: cargo-deny on its dependencies, each crate it builds from a copy
 #   in its repository compared with crates.io, and Claude reading its source
-#   and those copies' changes at the release tag, unless another check failed,
-#   within daily limits.
+#   and those copies' changes at the release tag, unless another check failed.
+#   Claude is paid for, so it reads the source only when a maintainer adds
+#   the `source review` label. Every other run reuses the pull request's last
+#   review of the same release, or leaves the source review paused, and the
+#   free checks run as usual.
 # - sandbox: its Linux programs run with --help, --version and no
 #   arguments, with no network and fake credentials, under strace.
 # - verdict: one comment with every check. When every check passes, or only
@@ -46,14 +49,15 @@ permissions: {}
 
 # Adding any other label must not cancel a check that is running.
 concurrency:
-  group: review-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'recheck' && format('-{0}', github.run_id) || '' }}
+  group: review-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'recheck' && github.event.label.name != 'source review' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   review:
     if: >-
       github.event.action != 'closed' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'recheck')
+      (github.event.action != 'labeled' || github.event.label.name == 'recheck' ||
+      github.event.label.name == 'source review')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -139,35 +143,25 @@ jobs:
             echo "::notice::No manifest changed since the last check: its verdict ($outcome) stands."
             echo "previous=$outcome" >> "$GITHUB_OUTPUT"
           fi
-      # The source review is paid for. Someone without write access gets it
-      # for at most 5 runs a day, and everyone together for 100; past that,
-      # a maintainer re-runs the check, which these limits do not count.
-      - name: Limit the Claude review
+      - name: Run Claude only when a maintainer asks
         id: limit
         if: steps.read.outputs.apps != '0'
         env:
           GH_TOKEN: ${{ github.token }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-          ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          TRIGGERED_BY: ${{ github.triggering_actor }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELED: ${{ github.event.action == 'labeled' && github.event.label.name == 'source review' }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
+          asked=false
+          if [ "$LABELED" = true ]; then
+            if [ "$ATTEMPT" = 1 ]; then
+              asked=true
+            elif grep -qx 'source review' <<<"$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"; then
+              asked=true
+            fi
+          fi
           limit=""
-          case "$ASSOCIATION" in
-            OWNER | MEMBER | COLLABORATOR) ;;
-            *)
-              if [ "$TRIGGERED_BY" = "$AUTHOR" ]; then
-                since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-                runs="repos/$GITHUB_REPOSITORY/actions/workflows/review.yml/runs?per_page=1&created=%3E%3D$since"
-                mine=$(gh api "$runs&actor=$AUTHOR" --jq .total_count)
-                all=$(gh api "$runs" --jq .total_count)
-                if [ "$mine" -gt 5 ]; then
-                  limit="this account started more than 5 checks in the last day. A maintainer can re-run it."
-                elif [ "$all" -gt 100 ]; then
-                  limit="more than 100 checks ran in the last day. A maintainer can re-run it."
-                fi
-              fi
-              ;;
-          esac
+          [ "$asked" = true ] || limit="paused. A maintainer starts it with the source review label."
           echo "claude_limit=$limit" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
@@ -230,15 +224,26 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq rpm2cpio cpio p7zip-full
           bash .github/app-check/crates.sh review/review.json "$RUNNER_TEMP/crates"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/source-reviews
+          key: source-review-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: source-review-${{ github.event.pull_request.number }}-
       - name: Review the source
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_LIMIT: ${{ needs.review.outputs.claude_limit }}
+          SOURCE_REVIEWS: ${{ runner.temp }}/source-reviews
         run: |
           cargo build -q -p rustyard-app-check
-          mkdir -p parts
+          mkdir -p parts "$SOURCE_REVIEWS"
           target/debug/rustyard-app-check source review/review.json "$RUNNER_TEMP/src" "$RUNNER_TEMP/crates" \
             "$GITHUB_WORKSPACE/.github/app-check/deny.toml" parts/source.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.review.outputs.claude_limit == ''
+        with:
+          path: ${{ runner.temp }}/source-reviews
+          key: source-review-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-source
@@ -362,6 +367,7 @@ jobs:
           label "waiting on author" d93f0b "The author's turn: the New app check found something to fix, or a maintainer asked for changes"
           label "ready to merge" 0e8a16 "Every New app check passed: it merges itself once CI passes"
           label "checking" ededed "The New app check is running or waiting for VirusTotal"
+          label "source review" 5319e7 "A maintainer asks Claude to read the source: the New app check takes it off when done"
           case "$OUTCOME" in
             pass) keep="ready to merge" ;;
             wait) keep="checking" ;;
@@ -381,6 +387,14 @@ jobs:
             jq -e --arg l "$l" 'index($l) != null' <<<"$current" > /dev/null || continue
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$l" '$l | @uri')" > /dev/null
           done
+      - name: Take off the source review label
+        if: >-
+          always() && github.event.action == 'labeled' && github.event.label.name == 'source review' &&
+          steps.verdict.outputs.outcome != 'wait'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/source%20review" > /dev/null 2>&1 || true
       - name: Take off the recheck label
         if: >-
           always() && needs.review.outputs.all_added == 'true' &&
