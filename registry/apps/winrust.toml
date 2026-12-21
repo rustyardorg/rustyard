@@ -1,0 +1,6 @@
+name = "WinRust"
+repository = "https://github.com/The-Rustceeans/WinRust"
+alternatives_to = ["file-explorer"]
+category = "system"
+gui = true
+keywords = ["windows-shell", "taskbar", "file-manager", "ntfs", "task-manager"]
