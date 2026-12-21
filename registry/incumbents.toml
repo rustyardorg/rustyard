@@ -2109,3 +2109,8 @@ maker = "Mojang"
 aliases = ["Minecraft Launcher", "Minecraft: Java Edition"]
 apps = ["Minecraft", "Minecraft Launcher"]
 
+[[incumbent]]
+id = "orbitdrop"
+name = "OrbitDrop"
+apps = ["OrbitDrop"]
+os = ["windows"]
