@@ -2187,3 +2187,9 @@ commands = []
 id = "antigen"
 name = "Antigen"
 commands = []
+
+[[incumbent]]
+id = "manim"
+name = "Manim"
+aliases = ["Manim Community", "manimce", "manimgl"]
+commands = ["manim", "manimgl"]
