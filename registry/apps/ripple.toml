@@ -4,3 +4,10 @@ alternatives_to = ["droppy"]
 category = "productivity"
 gui = true
 keywords = ["dynamic-island", "notch", "overlay", "clipboard", "notifications"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Ripple-Windows-v*.zip"
+
+[install.linux]
+type = "appimage"

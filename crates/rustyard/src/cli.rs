@@ -9,6 +9,7 @@ use rustyard_core::platform::Os;
 use rustyard_core::receipts::{self, Method};
 use rustyard_core::registry::{self, Index};
 use rustyard_core::search::LicenseFamily;
+use rustyard_core::wording::{self, and_list};
 use rustyard_core::{Result, api, bail, oxidize, pathenv, replace, search, self_install, self_update, version};
 use std::collections::BTreeSet;
 use std::io::{IsTerminal, Write};
@@ -185,6 +186,7 @@ pub enum SelfCommand {
     Uninstall {
         /// Also uninstall the apps Rustyard installed, except those that came
         /// with an installer of their own: remove these under Installed apps.
+        /// Invalid receipts stop removal before it starts.
         #[arg(long)]
         apps: bool,
     },
@@ -196,6 +198,30 @@ pub(crate) fn install_self(paths: &Paths) -> Result<self_install::Installed> {
         bail!("cannot find where Rustyard is installed");
     };
     self_install::install(paths, VERSION, &exe)
+}
+
+fn uninstall_receipts(paths: &Paths) -> Result<Vec<receipts::Receipt>> {
+    let (apps, bad) = receipts::scan(paths);
+    if !bad.is_empty() {
+        if bad.contains(&paths.receipts) {
+            bail!(
+                "Nothing was removed. Check access to the receipts folder {} and retry.",
+                paths.receipts.display()
+            );
+        }
+        let files = bad
+            .iter()
+            .map(|p| match receipts::misfiled_hint(p) {
+                Some(hint) => format!("{} ({hint})", p.display()),
+                None => p.display().to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n  ");
+        bail!(
+            "Nothing was removed. Check these installation receipts before retrying:\n  {files}\nFor a damaged receipt, reinstall the app to keep a .toml.bad backup, or move the file outside the receipts folder. Rustyard cannot uninstall an app without its receipt.\nTo remove only Rustyard and keep all apps, omit --apps."
+        );
+    }
+    Ok(apps)
 }
 
 /// Needs neither the registry nor the network.
@@ -217,7 +243,7 @@ fn run_self(cmd: SelfCommand) -> Result<()> {
             let mut names_left = false;
             if apps {
                 let (mut notes, mut again, mut first) = (Vec::new(), Vec::new(), Vec::new());
-                for r in receipts::load_all(&paths) {
+                for r in uninstall_receipts(&paths)? {
                     match install::remove(&r, &paths, true) {
                         Ok(out) => {
                             let had_names = replace::has_names(&paths, &r);
@@ -1202,19 +1228,6 @@ pub(crate) fn compared_apps<'a>(ctx: &'a Ctx, names: &[String]) -> Result<Vec<&'
     Ok(apps)
 }
 
-fn and_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
-    let items: Vec<&str> = items.into_iter().collect();
-    match items.as_slice() {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-fn feature_names(index: &Index, ids: &[String]) -> String {
-    and_list(ids.iter().map(|id| index.feature_name(id)))
-}
-
 /// Says which features the words named, as they only rank and never filter.
 /// An error about features, with `hint` added when a name was unknown.
 pub(crate) fn with_hint(error: String, hint: &str) -> String {
@@ -1224,13 +1237,22 @@ pub(crate) fn with_hint(error: String, hint: &str) -> String {
     }
 }
 
-fn or_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
-    let items: Vec<&str> = items.into_iter().collect();
-    match items.as_slice() {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+fn coverage_tag(index: &Index, c: &api::Coverage) -> String {
+    wording::coverage_note(index, c, true)
+}
+
+fn nothing_found(index: &Index, q: &search::Query) -> String {
+    if q.need.is_empty() {
+        return format!("Nothing found for \"{}\".", q.text.trim());
     }
+    let narrowed = !q.text.trim().is_empty() || !q.without.is_empty() || q.filter != search::Filter::default();
+    wording::nothing_known(index, &q.need, narrowed)
+}
+
+fn unknown_line(index: &Index, found: &search::Found, q: &search::Query) -> Option<String> {
+    let them = if found.unknown_left_out == 1 { "it" } else { "them" };
+    wording::unknown_line(index, &q.need, found.unknown_left_out, found.hits.len(), false)
+        .map(|line| format!("{line} Add --include-unknown to list {them}."))
 }
 
 /// What the words of a search were read as, when that ranks apps.
@@ -1261,62 +1283,6 @@ fn ranking_lines(found: &search::Found, q: &search::Query) -> Vec<String> {
         ));
     }
     lines
-}
-
-fn coverage_tag(index: &Index, c: &api::Coverage) -> String {
-    let names = |ids: &[String]| feature_names(index, ids);
-    let asked = c.has.len() + c.partly.len() + c.lacks.len() + c.planned.len() + c.unknown.len();
-    let has = c.has.len() + c.partly.len();
-    let plural = if asked == 1 { "" } else { "s" };
-    let mut parts = Vec::new();
-    if has > 0 {
-        parts.push(format!("{has} of {asked} feature{plural}"));
-    }
-    if !c.partly.is_empty() {
-        parts.push(format!("{} partly", names(&c.partly)));
-    }
-    if !c.lacks.is_empty() {
-        parts.push(format!("lacks {}", names(&c.lacks)));
-    }
-    if !c.planned.is_empty() {
-        parts.push(format!("{} planned", names(&c.planned)));
-    }
-    if !c.unknown.is_empty() {
-        parts.push(format!("{} unknown", names(&c.unknown)));
-    }
-    parts.join(", ")
-}
-
-fn nothing_found(index: &Index, q: &search::Query) -> String {
-    let text = q.text.trim();
-    if q.need.is_empty() {
-        return format!("Nothing found for \"{text}\".");
-    }
-    let needed = feature_names(index, &q.need);
-    let narrowed = !text.is_empty() || !q.without.is_empty() || q.filter != search::Filter::default();
-    match narrowed {
-        false => format!("No app is known to have {needed}."),
-        true => format!("No app known to have {needed} matches this search."),
-    }
-}
-
-fn unknown_line(index: &Index, found: &search::Found, q: &search::Query) -> Option<String> {
-    let more = if found.hits.is_empty() { "" } else { " more" };
-    let (apps, them) = match found.unknown_left_out {
-        0 => return None,
-        1 => (format!("1{more} app has"), "it"),
-        n => (format!("{n}{more} apps have"), "them"),
-    };
-    let ids: Vec<&str> = q
-        .need
-        .iter()
-        .filter_map(|id| index.feature(id))
-        .map(|f| f.name.as_str())
-        .collect();
-    Some(format!(
-        "{apps} no claim yet for {}: unknown, not missing. Add --include-unknown to list {them}.",
-        or_list(ids)
-    ))
 }
 
 fn resolution_lines(r: &api::Resolution) -> Vec<String> {
@@ -1471,6 +1437,24 @@ pub(crate) mod tests {
         assert!(
             help.contains("except those that came with an installer of their own"),
             "{help}"
+        );
+    }
+
+    #[test]
+    fn bulk_uninstall_reports_all_bad_receipts_before_removing_anything() {
+        let dir = std::env::temp_dir().join(format!("rustyard-test-bulk-{}", std::process::id()));
+        let paths = Paths::under(dir.clone());
+        assert!(uninstall_receipts(&paths).unwrap().is_empty());
+        std::fs::create_dir_all(&paths.receipts).unwrap();
+        for name in ["one.toml", "two.toml"] {
+            std::fs::write(paths.receipts.join(name), "broken = [").unwrap();
+        }
+        let result = uninstall_receipts(&paths);
+        std::fs::remove_dir_all(dir).unwrap();
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("one.toml") && message.contains("two.toml"),
+            "{message}"
         );
     }
 

@@ -7,6 +7,7 @@ mod chrome;
 mod dialog;
 mod icons;
 mod library;
+mod needs;
 mod onboard;
 mod own;
 mod pixels;
@@ -153,12 +154,28 @@ struct Found {
     partial: Vec<String>,
 }
 
-/// Discover's results for `query` against `index`, as positions in its app
-/// list, so a frame does not search again.
+/// Discover's results for `query` and the features asked for against
+/// `index`, as positions in its app list, so a frame does not search again.
 struct Searched {
     query: String,
+    need: Vec<String>,
+    include_unknown: bool,
     index: std::sync::Weak<Index>,
     hits: Vec<(usize, Replaces)>,
+    unknown: needs::Unknown,
+    /// Whether the words alone find any app, asked only when the features
+    /// leave none.
+    words_find: bool,
+}
+
+/// The features offered as filters for a category, or for all apps, kept
+/// between frames.
+struct Offered {
+    text: String,
+    category: Option<String>,
+    index: std::sync::Weak<Index>,
+    /// Each feature's id, with how many of the apps are known to have it.
+    features: Vec<(String, usize)>,
 }
 
 /// The program a search hit replaces, and how closely.
@@ -169,6 +186,7 @@ enum Message {
     Onboard(onboard::Act),
     Sort(Sort),
     DesktopOnly(bool),
+    FilterSearch(SearchFilters),
     ToggleCategories,
     /// Show the featured app at this place, or the next one when `None`.
     Feature(Option<usize>),
@@ -182,6 +200,15 @@ enum Message {
     FilterInstalled(String),
     /// Show only one category on Discover, or all of them.
     Category(Option<String>),
+    /// Require this feature, by id, in the list shown, or stop requiring it.
+    Need(String),
+    ClearNeeds,
+    /// Also list apps no claim speaks of for a feature required.
+    IncludeUnknown(bool),
+    /// Open the Features menu, or close it.
+    ToggleFeatures,
+    /// The words typed to find a feature in the menu.
+    FindFeature(String),
     Open(String),
     Back,
     ToggleTech,
@@ -273,6 +300,7 @@ struct Rustyard {
     detail: Option<String>,
     query: String,
     searched: std::cell::RefCell<Option<Searched>>,
+    offered: std::cell::RefCell<Option<Offered>>,
     installed_query: String,
     /// The category Discover shows, or all.
     category: Option<String>,
@@ -330,8 +358,32 @@ struct Rustyard {
     walk: Option<onboard::Walk>,
     sort: Sort,
     desktop_only: bool,
+    /// Ids of the features every app listed must be known to have.
+    need: Vec<String>,
+    include_unknown: bool,
+    features_open: bool,
+    /// What was typed in the Features menu to find one.
+    feature_find: String,
+    search_filters: SearchFilters,
     categories_open: bool,
     featured: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct SearchFilters {
+    desktop: bool,
+    current_os: bool,
+}
+
+impl Rustyard {
+    fn available_here(&self, app: &App) -> bool {
+        app.supports(self.host.platform.os) || matches!(self.plans.get(app.id()), Some(Ok(_)))
+    }
+
+    fn matches_search_filters(&self, app: &App) -> bool {
+        (!self.search_filters.desktop || app.manifest.gui)
+            && (!self.search_filters.current_os || self.available_here(app))
+    }
 }
 
 /// How a category page orders its apps.
@@ -926,6 +978,7 @@ impl Rustyard {
             detail: None,
             query: String::new(),
             searched: std::cell::RefCell::new(None),
+            offered: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
             system_dark: None,
@@ -953,6 +1006,11 @@ impl Rustyard {
             walk: None,
             sort: Sort::Popular,
             desktop_only: false,
+            need: Vec::new(),
+            include_unknown: false,
+            features_open: false,
+            feature_find: String::new(),
+            search_filters: SearchFilters::default(),
             categories_open: false,
             featured: 0,
         };
@@ -1458,6 +1516,51 @@ mod tests {
             Some(Message::FocusSearch)
         ));
         assert!(shortcut(press("f", Modifiers::empty())).is_none());
+    }
+
+    #[test]
+    fn search_filters_combine_and_clear_without_losing_the_query() {
+        let mut app = opened();
+        let mut candidate = app.index.apps[0].clone();
+        let os = app.host.platform.os;
+        candidate.meta.platforms.clear();
+        candidate.manifest.gui = false;
+        let _ = app.update(Message::Query("editor".into()));
+        assert!(app.matches_search_filters(&candidate));
+        let _ = app.update(Message::More);
+        let _ = app.update(Message::FilterSearch(SearchFilters {
+            desktop: true,
+            current_os: true,
+        }));
+        assert_eq!(app.shown, PAGE);
+        candidate.manifest.gui = true;
+        assert!(!app.matches_search_filters(&candidate));
+        let id = candidate.id().to_owned();
+        app.plans.insert(id.clone(), Err("no package".into()));
+        assert!(!app.matches_search_filters(&candidate));
+        let plan = Plan {
+            id: id.clone(),
+            name: candidate.manifest.name.clone(),
+            version: "1".into(),
+            action: Action::Package {
+                manager: Manager::Cargo,
+                package: id.clone(),
+                update: false,
+            },
+            verification: Verification::PackageManager,
+            notes: vec![],
+            elevated: false,
+        };
+        app.plans.insert(id.clone(), Ok(plan));
+        assert!(app.matches_search_filters(&candidate));
+        app.plans.remove(&id);
+        candidate.meta.platforms.push(os);
+        assert!(app.matches_search_filters(&candidate));
+        candidate.manifest.gui = false;
+        assert!(!app.matches_search_filters(&candidate));
+        let _ = app.update(Message::FilterSearch(SearchFilters::default()));
+        assert!(app.matches_search_filters(&candidate));
+        assert_eq!(app.query, "editor");
     }
 
     #[test]
