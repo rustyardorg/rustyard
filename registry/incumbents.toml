@@ -2187,3 +2187,10 @@ commands = []
 id = "antigen"
 name = "Antigen"
 commands = []
+
+[[incumbent]]
+id = "vinyl"
+name = "Vinyl"
+aliases = ["Vinyl for Mac"]
+apps = ["Vinyl"]
+os = ["macos"]

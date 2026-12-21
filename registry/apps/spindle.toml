@@ -1,0 +1,16 @@
+name = "Spindle"
+repository = "https://github.com/svviitzerland/spindle"
+category = "system"
+icon = "https://raw.githubusercontent.com/svviitzerland/spindle/HEAD/docs/icon.png"
+keywords = ["wallpaper", "live-wallpaper", "turntable", "vinyl", "record", "now-playing", "album-art", "lyrics", "spotify", "apple-music", "menu-bar"]
+alternatives_to = [
+  { name = "vinyl", relation = "partial",
+    notes = "A turntable as the desktop wallpaper that shows the cover of what is playing in Spotify or Apple Music, stops when you pause, shows synced lyrics, launches at login and rests when the desktop is covered. It has eight path-traced rooms, coloured pressings and a lock screen still. Missing: Vinyl's mode that hides the room and sets the turntable on your own wallpaper, choosing which displays show it, and its three lyric styles (Spindle has one, marked experimental). The first time a scene is shown it takes most of a minute to render, and the build is signed ad hoc, so macOS warns on first open. Keep Vinyl if you want the turntable over your own wallpaper or a notarized app. Compared from Vinyl's published feature list, not by running it.",
+    compared_on = "macos",
+    checked = "2026-12-22" },
+]
+gui = true
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Spindle-*.dmg"
