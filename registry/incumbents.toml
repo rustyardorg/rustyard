@@ -495,6 +495,12 @@ commands = ["obs"]
 apps = ["OBS Studio", "OBS"]
 
 [[incumbent]]
+id = "nvidia-app"
+name = "NVIDIA App"
+aliases = ["GeForce Experience", "ShadowPlay", "NVIDIA Instant Replay"]
+apps = ["NVIDIA App", "GeForce Experience"]
+
+[[incumbent]]
 id = "obsidian"
 name = "Obsidian"
 commands = ["obsidian"]
@@ -981,6 +987,26 @@ commands = ["taskmgr"]
 os = ["windows"]
 
 [[incumbent]]
+id = "windows-clipboard"
+name = "Windows Clipboard History"
+maker = "Microsoft"
+aliases = ["Windows Clipboard", "Win+V", "TextInputHost"]
+os = ["windows"]
+
+[[incumbent]]
+id = "ditto"
+name = "Ditto"
+aliases = ["Ditto Clipboard Manager"]
+apps = ["Ditto"]
+os = ["windows"]
+
+[[incumbent]]
+id = "copyq"
+name = "CopyQ"
+commands = ["copyq"]
+apps = ["CopyQ"]
+
+[[incumbent]]
 id = "homebrew"
 name = "Homebrew"
 aliases = ["brew"]
@@ -1209,6 +1235,13 @@ apps = ["YouTube Music"]
 id = "discord"
 name = "Discord"
 apps = ["Discord"]
+
+[[incumbent]]
+id = "microsoft-teams"
+name = "Microsoft Teams"
+maker = "Microsoft"
+aliases = ["Teams", "MS Teams"]
+apps = ["Microsoft Teams", "Microsoft Teams (work or school)", "Microsoft Teams classic"]
 
 [[incumbent]]
 id = "whatsapp"
@@ -2016,3 +2049,63 @@ commands = ["pkill"]
 id = "gobgp"
 name = "GoBGP"
 commands = ["gobgpd", "gobgp"]
+
+[[incumbent]]
+id = "mqtt-explorer"
+name = "MQTT Explorer"
+maker = "Thomas Nordquist"
+aliases = ["MQTTExplorer"]
+apps = ["MQTT Explorer"]
+
+[[incumbent]]
+id = "mqttx"
+name = "MQTTX"
+maker = "EMQ"
+aliases = ["MQTT X"]
+commands = ["mqttx"]
+apps = ["MQTTX"]
+
+[[incumbent]]
+id = "docs-mcp-server"
+name = "Grounded Docs MCP Server"
+aliases = ["docs-mcp-server", "Grounded Docs"]
+commands = ["docs-mcp-server"]
+
+[[incumbent]]
+id = "deepl"
+name = "DeepL"
+aliases = ["DeepL Translate", "DeepL for Windows"]
+apps = ["DeepL"]
+
+[[incumbent]]
+id = "minidlna"
+name = "MiniDLNA"
+aliases = ["ReadyMedia"]
+commands = ["minidlnad", "minidlna"]
+apps = ["MiniDLNA", "ReadyMedia"]
+
+[[incumbent]]
+id = "universal-media-server"
+name = "Universal Media Server"
+aliases = ["UMS"]
+apps = ["Universal Media Server"]
+
+[[incumbent]]
+id = "gerbera"
+name = "Gerbera"
+aliases = ["MediaTomb"]
+commands = ["gerbera"]
+apps = ["Gerbera"]
+
+[[incumbent]]
+id = "serviio"
+name = "Serviio"
+apps = ["Serviio", "Serviio Console"]
+
+[[incumbent]]
+id = "minecraft"
+name = "Minecraft"
+maker = "Mojang"
+aliases = ["Minecraft Launcher", "Minecraft: Java Edition"]
+apps = ["Minecraft", "Minecraft Launcher"]
+

@@ -7,6 +7,7 @@ mod chrome;
 mod dialog;
 mod icons;
 mod library;
+mod needs;
 mod onboard;
 mod own;
 mod pixels;
@@ -153,11 +154,39 @@ struct Found {
     partial: Vec<String>,
 }
 
+/// Discover's results for `query` and the features asked for against
+/// `index`, as positions in its app list, so a frame does not search again.
+struct Searched {
+    query: String,
+    need: Vec<String>,
+    include_unknown: bool,
+    index: std::sync::Weak<Index>,
+    hits: Vec<(usize, Replaces)>,
+    unknown: needs::Unknown,
+    /// Whether the words alone find any app, asked only when the features
+    /// leave none.
+    words_find: bool,
+}
+
+/// The features offered as filters for a category, or for all apps, kept
+/// between frames.
+struct Offered {
+    text: String,
+    category: Option<String>,
+    index: std::sync::Weak<Index>,
+    /// Each feature's id, with how many of the apps are known to have it.
+    features: Vec<(String, usize)>,
+}
+
+/// The program a search hit replaces, and how closely.
+type Replaces = Option<(String, Relation)>;
+
 #[derive(Debug, Clone)]
 enum Message {
     Onboard(onboard::Act),
     Sort(Sort),
     DesktopOnly(bool),
+    FilterSearch(SearchFilters),
     ToggleCategories,
     /// Show the featured app at this place, or the next one when `None`.
     Feature(Option<usize>),
@@ -171,6 +200,15 @@ enum Message {
     FilterInstalled(String),
     /// Show only one category on Discover, or all of them.
     Category(Option<String>),
+    /// Require this feature, by id, in the list shown, or stop requiring it.
+    Need(String),
+    ClearNeeds,
+    /// Also list apps no claim speaks of for a feature required.
+    IncludeUnknown(bool),
+    /// Open the Features menu, or close it.
+    ToggleFeatures,
+    /// The words typed to find a feature in the menu.
+    FindFeature(String),
     Open(String),
     Back,
     ToggleTech,
@@ -261,6 +299,8 @@ struct Rustyard {
     page: Page,
     detail: Option<String>,
     query: String,
+    searched: std::cell::RefCell<Option<Searched>>,
+    offered: std::cell::RefCell<Option<Offered>>,
     installed_query: String,
     /// The category Discover shows, or all.
     category: Option<String>,
@@ -318,8 +358,32 @@ struct Rustyard {
     walk: Option<onboard::Walk>,
     sort: Sort,
     desktop_only: bool,
+    /// Ids of the features every app listed must be known to have.
+    need: Vec<String>,
+    include_unknown: bool,
+    features_open: bool,
+    /// What was typed in the Features menu to find one.
+    feature_find: String,
+    search_filters: SearchFilters,
     categories_open: bool,
     featured: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct SearchFilters {
+    desktop: bool,
+    current_os: bool,
+}
+
+impl Rustyard {
+    fn available_here(&self, app: &App) -> bool {
+        app.supports(self.host.platform.os) || matches!(self.plans.get(app.id()), Some(Ok(_)))
+    }
+
+    fn matches_search_filters(&self, app: &App) -> bool {
+        (!self.search_filters.desktop || app.manifest.gui)
+            && (!self.search_filters.current_os || self.available_here(app))
+    }
 }
 
 /// How a category page orders its apps.
@@ -353,6 +417,27 @@ fn stands_in(mut listing: Vec<Listed<'_>>) -> (Relation, Vec<Listed<'_>>) {
 
 /// How long a featured app stays before the next one.
 const FEATURE_TIME: Duration = Duration::from_secs(6);
+
+/// Frames for slow motion: about 30 a second.
+const AMBIENT: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// A `Tick` every `AMBIENT`, from a thread of its own that ends once the
+/// subscription is dropped.
+fn ambient_ticks() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async |mut tx: iced::futures::channel::mpsc::Sender<Message>| {
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(AMBIENT);
+                match tx.try_send(Message::Tick(std::time::Instant::now())) {
+                    Err(e) if e.is_disconnected() => break,
+                    // The last one is not handled yet: skip this one.
+                    _ => {}
+                }
+            }
+        });
+        iced::futures::future::pending::<()>().await;
+    })
+}
 
 fn rotate() -> Task<Message> {
     work(|| std::thread::sleep(FEATURE_TIME), |()| Message::Feature(None))
@@ -541,6 +626,46 @@ fn pill<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Messa
         .padding([1, 7])
         .style(style::pill(tone))
         .into()
+}
+
+/// "Unofficial", with what it means on hover: the app page says it in
+/// full, but lists only have room for the word.
+fn unofficial<'a>(app: &App) -> Element<'a, Message> {
+    let tag = pill("Unofficial", Tone::Warn);
+    match app.unofficial_note() {
+        Some(note) => tooltip(
+            tag,
+            container(text(note).size(12)).padding([7, 10]).style(style::hint),
+            tooltip::Position::Bottom,
+        )
+        .gap(6)
+        .into(),
+        None => tag,
+    }
+}
+
+/// Verified or Unverified build, and Vulnerable dependencies, each with
+/// what it means on hover.
+fn trust_marks<'a>(app: &App) -> [Option<Element<'a, Message>>; 2] {
+    let build = match (app.verified_build_note(), app.unverified_build_note()) {
+        (Some(note), _) => Some(("Verified build", Tone::Patina, note)),
+        (None, Some(note)) => Some(("Unverified build", Tone::Warn, note)),
+        (None, None) => None,
+    };
+    let advisories = app
+        .advisories_note()
+        .map(|note| ("Vulnerable dependencies", Tone::Warn, note));
+    [build, advisories].map(|mark| {
+        mark.map(|(label, tone, note)| {
+            tooltip(
+                pill(label, tone),
+                container(text(note).size(12)).padding([7, 10]).style(style::hint),
+                tooltip::Position::Bottom,
+            )
+            .gap(6)
+            .into()
+        })
+    })
 }
 
 /// "Partly Rust" and how much of the code is Rust.
@@ -852,6 +977,8 @@ impl Rustyard {
             page: Page::Discover,
             detail: None,
             query: String::new(),
+            searched: std::cell::RefCell::new(None),
+            offered: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
             system_dark: None,
@@ -879,6 +1006,11 @@ impl Rustyard {
             walk: None,
             sort: Sort::Popular,
             desktop_only: false,
+            need: Vec::new(),
+            include_unknown: false,
+            features_open: false,
+            feature_find: String::new(),
+            search_filters: SearchFilters::default(),
             categories_open: false,
             featured: 0,
         };
@@ -911,14 +1043,20 @@ impl Rustyard {
     fn subscription(&self) -> iced::Subscription<Message> {
         // Frames run while a bar moves, and for the first two frames, which
         // tell the renderer the window was presented.
-        let moving =
-            self.run.as_ref().is_some_and(|r| !r.hidden && r.moving()) || self.frames < 2 || self.walk.is_some();
+        let moving = self.run.as_ref().is_some_and(|r| !r.hidden && r.moving())
+            || self.frames < 2
+            || self.walk.as_ref().is_some_and(|w| !w.settled());
+        // A walkthrough waiting for a click only drifts: every screen refresh
+        // (120 a second on many laptops) would redraw it for nothing.
+        let ambient = !moving && self.walk.is_some();
         iced::Subscription::batch([
             iced::system::theme_changes().map(Message::SystemTheme),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size.width)),
             iced::keyboard::listen().filter_map(shortcut),
             if moving {
                 iced::window::frames().map(Message::Tick)
+            } else if ambient {
+                iced::Subscription::run(ambient_ticks)
             } else {
                 iced::Subscription::none()
             },
@@ -1077,7 +1215,8 @@ impl Rustyard {
         ))
     }
 
-    fn view(&self) -> Element<'_, Message> {
+    /// The sidebar and the page, and whether the Oxidize bar is under it.
+    fn body(&self) -> (Element<'_, Message>, bool) {
         let content = match &self.detail {
             Some(id) => self.detail_view(id),
             None => match self.page {
@@ -1106,12 +1245,20 @@ impl Rustyard {
         let main = smooth::smooth(scrollable(page).id(iced::widget::Id::new(PAGE_SCROLL)).height(FILL));
         let divider = container(Space::new()).width(1).height(FILL).style(style::divider);
         let strip = container(chrome::strip(true));
-        let body = row![self.sidebar(), divider, column![strip, main, bar]];
+        (
+            row![self.sidebar(), divider, column![strip, main, bar]].into(),
+            bar_shown,
+        )
+    }
 
-        let mut layers = stack![body].width(FILL).height(FILL);
-        if let Some(walk) = &self.walk {
-            layers = layers.push(opaque(self.walk_view(walk)));
-        }
+    fn view(&self) -> Element<'_, Message> {
+        // The walkthrough covers the whole window, so the page under it is
+        // neither built nor drawn: it would cost every one of its frames.
+        let (base, bar_shown) = match &self.walk {
+            Some(walk) => (opaque(self.walk_view(walk)), false),
+            None => self.body(),
+        };
+        let mut layers = stack![base].width(FILL).height(FILL);
         if let Some((msg, error)) = &self.notice {
             let toast = container(
                 row![
@@ -1369,6 +1516,51 @@ mod tests {
             Some(Message::FocusSearch)
         ));
         assert!(shortcut(press("f", Modifiers::empty())).is_none());
+    }
+
+    #[test]
+    fn search_filters_combine_and_clear_without_losing_the_query() {
+        let mut app = opened();
+        let mut candidate = app.index.apps[0].clone();
+        let os = app.host.platform.os;
+        candidate.meta.platforms.clear();
+        candidate.manifest.gui = false;
+        let _ = app.update(Message::Query("editor".into()));
+        assert!(app.matches_search_filters(&candidate));
+        let _ = app.update(Message::More);
+        let _ = app.update(Message::FilterSearch(SearchFilters {
+            desktop: true,
+            current_os: true,
+        }));
+        assert_eq!(app.shown, PAGE);
+        candidate.manifest.gui = true;
+        assert!(!app.matches_search_filters(&candidate));
+        let id = candidate.id().to_owned();
+        app.plans.insert(id.clone(), Err("no package".into()));
+        assert!(!app.matches_search_filters(&candidate));
+        let plan = Plan {
+            id: id.clone(),
+            name: candidate.manifest.name.clone(),
+            version: "1".into(),
+            action: Action::Package {
+                manager: Manager::Cargo,
+                package: id.clone(),
+                update: false,
+            },
+            verification: Verification::PackageManager,
+            notes: vec![],
+            elevated: false,
+        };
+        app.plans.insert(id.clone(), Ok(plan));
+        assert!(app.matches_search_filters(&candidate));
+        app.plans.remove(&id);
+        candidate.meta.platforms.push(os);
+        assert!(app.matches_search_filters(&candidate));
+        candidate.manifest.gui = false;
+        assert!(!app.matches_search_filters(&candidate));
+        let _ = app.update(Message::FilterSearch(SearchFilters::default()));
+        assert!(app.matches_search_filters(&candidate));
+        assert_eq!(app.query, "editor");
     }
 
     #[test]

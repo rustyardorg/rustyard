@@ -22,7 +22,10 @@
 //!       Applications that are not established (see `policy::established`)
 //!       are marked as new projects, and the file each platform installs is
 //!       checked for a GitHub build attestation; files seen before keep the
-//!       answer they had.
+//!       answer they had. Every application gets the Verified build badge
+//!       when its downloaded files came from GitHub Actions in its repository
+//!       (see `verified`). An application that cannot be looked up keeps its
+//!       previous entry, with an alert, unless many fail at once.
 //!
 //!       With `--compat compat.json`, the compatibility tests there that
 //!       describe each offered release go into the index (see `compat`);
@@ -39,36 +42,72 @@
 //!       from `<base-dir>` must have `notes`, `compared_on` and `checked`.
 //!       Pull requests run it with the base branch's registry. Offline.
 //!
+//!   rustyard-registry suggest <registry-dir> <index.json> [<id>...] [--write | --ignore-claims]
+//!       Drafts claims for the named applications, or every one in the
+//!       index, from the README on their default branch, when it is
+//!       Markdown, and their GitHub topics (see `suggest`), and prints them as TOML with the heading
+//!       each sentence is under. Features an application already has a claim
+//!       for get no draft. `--write` adds the drafts to the end of
+//!       `claims/<id>.toml` and writes nothing for an application whose file
+//!       would then fail the checks. `--ignore-claims` drafts every feature
+//!       as if there were no claims yet, to compare drafts with them; it
+//!       cannot write.
+//!
+//!   rustyard-registry quotes <registry-dir> [<id>...]
+//!       Fetches the evidence of every claim with a quote and checks that the
+//!       quote is on the page, or for an upstream claim on the repository
+//!       itself, that it is one of its topics or in its description. A page
+//!       is read as HTML when it starts as one or its link is not a Markdown
+//!       file. A missing quote or a page that
+//!       is gone (HTTP 404 or 410) fails the check; pages that cannot be
+//!       fetched for another reason are listed apart and do not.
+//!
+//!   rustyard-registry attach <registry-dir> <index.json> <out.json>
+//!       Writes `index.json` with the registry's features and claims in
+//!       place of its own. Offline. CI uses it to test feature search on the
+//!       bundled index, which has none.
+//!
 //! Set GITHUB_TOKEN to avoid the anonymous API rate limit.
 
 use rustyard_core::assets::{self, Filter, Resolution};
-use rustyard_core::manifest::{Kind, Manifest, Source};
+use rustyard_core::features::{Claim, Feature, Source as ClaimSource, State};
+use rustyard_core::manifest::{Kind, Manifest, Source, is_valid_icon};
 use rustyard_core::pkgmgr::Manager;
 use rustyard_core::platform::{Os, Platform};
 use rustyard_core::policy::{Policy, established, now_secs, rfc3339};
 use rustyard_core::registry::{self, App, Incumbent, Index, Meta, RustShare, SCHEMA, normalize};
 use rustyard_core::virustotal;
-use rustyard_core::{compat, funding, github, net, self_update, version};
-use serde::Deserialize;
+use rustyard_core::{compat, funding, github, net, self_update, suggest, version};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
+#[path = "rustyard-registry/advisories.rs"]
+mod advisories;
 #[path = "rustyard-registry/audit.rs"]
 mod audit;
+#[path = "rustyard-registry/icon.rs"]
+mod icon;
 #[path = "rustyard-registry/review.rs"]
 mod review;
+#[path = "rustyard-registry/verified.rs"]
+mod verified;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["validate", dir] => validate(Path::new(dir)).map(|(apps, inc, policy)| {
+        ["validate", dir] => validate(Path::new(dir)).and_then(|(apps, inc, policy)| {
+            let (features, claims) = features(Path::new(dir), &apps, &inc)?;
             println!(
-                "{} manifests, {} incumbents and {} blocks are valid.",
+                "{} manifests, {} incumbents, {} blocks, {} features and claims for {} applications are valid.",
                 apps.len(),
                 inc.len(),
-                policy.block.len()
+                policy.block.len(),
+                features.len(),
+                claims.len()
             );
+            Ok(())
         }),
         ["build", dir, out, rest @ ..] => match build_options(rest) {
             Some(o) => build(Path::new(dir), Path::new(out), &o),
@@ -89,8 +128,16 @@ fn main() -> ExitCode {
             verdict(Path::new(review), Path::new(parts), Path::new(out), !rest.is_empty())
         }
         ["partials", base, dir, ids @ ..] => partials(Path::new(base), Path::new(dir), ids, &rfc3339(now_secs())[..10]),
+        ["suggest", dir, index, rest @ ..] => match suggest_options(rest) {
+            Some(o) => suggest_claims(Path::new(dir), Path::new(index), &o),
+            None => Err(vec![
+                "usage: suggest <dir> <index.json> [<id>...] [--write | --ignore-claims]".into(),
+            ]),
+        },
+        ["quotes", dir, ids @ ..] => quotes(Path::new(dir), ids),
+        ["attach", dir, index, out] => attach(Path::new(dir), Path::new(index), Path::new(out)),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | verdict <review.json> <parts-dir> <out.md> [--auto] | partials <base-dir> <dir> [<id>...]"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | verdict <review.json> <parts-dir> <out.md> [--auto] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json>"
                 .into(),
         ]),
     };
@@ -240,8 +287,66 @@ fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Policy), Vec<S
     };
     let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
     errors.extend(policy.validate(&ids).into_iter().map(|p| format!("security.toml: {p}")));
+    if let Err(e) = features(dir, &manifests, &incumbents) {
+        errors.extend(e);
+    }
     if errors.is_empty() {
         Ok((manifests, incumbents, policy))
+    } else {
+        Err(errors)
+    }
+}
+
+type Claims = BTreeMap<String, Vec<Claim>>;
+
+/// `features.toml` and the claims in `claims/`, checked against the
+/// manifests. Both are optional, so test registries need neither.
+fn features(
+    dir: &Path,
+    manifests: &[Manifest],
+    incumbents: &[Incumbent],
+) -> Result<(Vec<Feature>, Claims), Vec<String>> {
+    let features = match std::fs::read_to_string(dir.join("features.toml")) {
+        Ok(t) => rustyard_core::features::parse_features(&t, incumbents)
+            .map_err(|e| e.into_iter().map(|e| format!("features.toml: {e}")).collect::<Vec<_>>())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(vec![format!("features.toml: {e}")]),
+    };
+    let mut files: Vec<_> = match std::fs::read_dir(dir.join("claims")) {
+        Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(vec![format!("claims: {e}")]),
+    };
+    files.sort();
+    let mut errors = Vec::new();
+    let mut claims = Claims::new();
+    for path in files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".toml") else {
+            errors.push(format!("claims/{name}: only <app id>.toml files belong here"));
+            continue;
+        };
+        let Some(app) = manifests.iter().find(|m| m.id == id) else {
+            errors.push(format!("claims/{name}: no application `{id}` in apps/"));
+            continue;
+        };
+        let parsed = std::fs::read_to_string(&path)
+            .map_err(|e| vec![e.to_string()])
+            .and_then(|t| rustyard_core::features::parse_claims(&t, app, &features));
+        let today = &rfc3339(now_secs())[..10];
+        match parsed {
+            Ok(c) if c.is_empty() => errors.push(format!("claims/{name}: no claims")),
+            Ok(c) if c.iter().any(|c| c.checked.as_deref().is_some_and(|d| d > today)) => {
+                errors.push(format!("claims/{name}: a `checked` date is after today"))
+            }
+            Ok(c) => {
+                claims.insert(id.to_string(), c);
+            }
+            Err(e) => errors.extend(e.into_iter().map(|e| format!("claims/{name}: {e}"))),
+        }
+    }
+    if errors.is_empty() {
+        Ok((features, claims))
     } else {
         Err(errors)
     }
@@ -315,6 +420,13 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         return Ok(None);
     }
     let release = picked.release;
+    let default_branch = info.default_branch.clone();
+    let release_by_actions: Vec<String> = release
+        .iter()
+        .flat_map(|r| &r.assets)
+        .filter(|a| a.uploader.as_ref().is_some_and(|u| u.kind == "Bot"))
+        .map(|a| a.name.clone())
+        .collect();
     let uploaded_by_actions = release.as_ref().map(by_actions).unwrap_or_default();
     let found = files(&m, release.as_ref());
     let Files {
@@ -323,6 +435,22 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         lines,
     } = found?;
     report.extend(lines);
+
+    let icon = m
+        .icon
+        .clone()
+        .or_else(|| {
+            (info.owner.kind == "Organization")
+                .then(|| format!("https://avatars.githubusercontent.com/u/{}?s=128&v=4", info.owner.id))
+        })
+        .or_else(|| {
+            let found = repo_icon(owner, repo, &info.default_branch, &m);
+            report.push(match &found {
+                Some(url) => format!("icon from the repository: {url}"),
+                None => "no icon: set `icon` in the manifest to show one".into(),
+            });
+            found
+        });
 
     let app = App {
         meta: Meta {
@@ -338,11 +466,9 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             released_at: release.and_then(|r| r.published_at),
             assets: assets_kept,
             tested: Vec::new(),
+            features: Vec::new(),
             platforms,
-            icon: m.icon.clone().or_else(|| {
-                (info.owner.kind == "Organization")
-                    .then(|| format!("https://avatars.githubusercontent.com/u/{}?s=128&v=4", info.owner.id))
-            }),
+            icon,
             unofficial: m.unofficial.clone(),
             keywords: m.keywords.clone(),
             partial_rust: share == RustShare::Partial,
@@ -352,6 +478,8 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
             new_project: !settled,
             attested: Vec::new(),
             uploaded_by_actions: if settled { Vec::new() } else { uploaded_by_actions },
+            verified_build: None,
+            advisories: Vec::new(),
             funding,
         },
         manifest: m,
@@ -361,6 +489,8 @@ fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
         report,
         warn,
         funding_unknown,
+        by_actions: release_by_actions,
+        default_branch,
     }))
 }
 
@@ -441,12 +571,100 @@ fn hold_weaker_releases(apps: &mut [App], before: &BTreeMap<String, App>, policy
     }
 }
 
+/// VirusTotal requests one build may spend on new releases. The free key
+/// allows 4 a minute and 500 a day; releases past it wait for a later build.
+const SCAN_BUDGET: u32 = 16;
+
+/// A new project's new release without the Verified build badge is offered
+/// only once VirusTotal has scanned its files: nothing shows they were built
+/// from the source the New app check read. A flagged release is held for a
+/// maintainer; one still being scanned waits quietly for a later build (the
+/// daily one at the latest), with the previous release offered meanwhile.
+fn hold_unscanned_releases(
+    apps: &mut [App],
+    before: &BTreeMap<String, App>,
+    policy: &Policy,
+    alerts: &mut Alerts,
+    vt: &mut dyn review::Scanner,
+    budget: &mut u32,
+) {
+    for app in apps.iter_mut() {
+        let Some(prev) = before.get(app.id()) else { continue };
+        let fresh = app.meta.latest_version.clone().unwrap_or_default();
+        if !app.new_project()
+            || app.meta.verified_build == Some(true)
+            || app.meta.latest_version == prev.meta.latest_version
+            || policy.accepts_version(app.id(), &fresh)
+        {
+            continue;
+        }
+        let mut flagged = Vec::new();
+        let mut unscanned = Vec::new();
+        for f in review::files(&app.manifest, &app.meta.assets) {
+            if *budget == 0 {
+                unscanned.push(f.name);
+                continue;
+            }
+            *budget -= 1;
+            match review::scan_file(&f, vt, 0).1 {
+                review::Verdict::Done(scan) if scan.clean() => {}
+                review::Verdict::Done(scan) => {
+                    flagged.push(format!("{} ({} of {} engines)", f.name, scan.flagged, scan.engines));
+                }
+                review::Verdict::Pending | review::Verdict::Failed(_) => unscanned.push(f.name),
+            }
+        }
+        let old = prev.meta.latest_version.clone().unwrap_or_default();
+        if !flagged.is_empty() {
+            alerts.add(
+                app.id(),
+                format!(
+                    "Held: VirusTotal flags {fresh}'s {}. If that is a mistake, add \
+                     `[[accept]] app = \"{}\" version = \"{fresh}\"` to security.toml",
+                    flagged.join(", "),
+                    app.id()
+                ),
+            );
+            alerts.add(
+                app.id(),
+                format!("Rustyard keeps offering {old} until this is resolved."),
+            );
+        } else if !unscanned.is_empty() {
+            println!(
+                "{}: offering {old} until VirusTotal has scanned {fresh}'s {}",
+                app.id(),
+                unscanned.join(", ")
+            );
+        } else {
+            continue;
+        }
+        *app = with_repo_facts(prev, app);
+    }
+}
+
 fn describe(p: Provenance) -> &'static str {
     match p {
         Provenance::Person => "uploaded by a person",
         Provenance::Actions => "uploaded by GitHub Actions",
         Provenance::Attested => "attested by GitHub",
     }
+}
+
+/// An icon among the repository's own files, for an application with no
+/// `icon` and no organisation avatar.
+fn repo_icon(owner: &str, repo: &str, branch: &str, m: &Manifest) -> Option<String> {
+    let paths = github::file_paths(owner, repo, branch)
+        .map_err(|e| eprintln!("{}: listing files for an icon: {e}", m.id))
+        .ok()?;
+    let mut names = vec![m.id.as_str(), m.name.as_str(), repo];
+    names.extend(m.binaries.iter().map(String::as_str));
+    icon::find(
+        &paths,
+        &names,
+        |path| format!("https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{path}"),
+        |url| net::get_bytes(url, icon::MAX_BYTES).ok(),
+    )
+    .filter(|url| is_valid_icon(url))
 }
 
 /// The files of `release` that the index keeps, the systems they install on,
@@ -591,6 +809,9 @@ struct Resolved {
     warn: Vec<String>,
     /// The funding file could not be read, so `app.meta.funding` says nothing.
     funding_unknown: bool,
+    /// The name of each release file GitHub Actions uploaded.
+    by_actions: Vec<String>,
+    default_branch: String,
 }
 
 #[derive(Debug, Default)]
@@ -841,7 +1062,7 @@ fn sandbox_report(review: &Path, runs: &Path, out: &Path) -> Result<(), Vec<Stri
         let check = |o, d: String| audit::Check::new(audit::SANDBOX, o, d);
         let c = if target.linux.is_none() {
             if target.downloads {
-                check(audit::Outcome::Human, "No Linux x86-64 build to run.".into())
+                check(audit::Outcome::Unproven, "No Linux x86-64 build to run.".into())
             } else {
                 check(
                     audit::Outcome::Pass,
@@ -901,7 +1122,7 @@ fn sandbox_check(dir: &Path) -> audit::Check {
         );
     }
     if started.is_empty() {
-        return check(Outcome::Human, "None of its programs started in the sandbox.".into());
+        return check(Outcome::Unproven, "None of its programs started in the sandbox.".into());
     }
     started.sort();
     started.dedup();
@@ -932,7 +1153,7 @@ fn verdict(review: &Path, parts: &Path, out: &Path, auto: bool) -> Result<(), Ve
     };
     std::fs::write(out, &v.comment).map_err(|e| vec![format!("{}: {e}", out.display())])?;
     let outcome = match v.outcome {
-        audit::Outcome::Pass => "pass",
+        audit::Outcome::Pass | audit::Outcome::Noted | audit::Outcome::Unproven => "pass",
         audit::Outcome::Wait => "wait",
         audit::Outcome::Human => "human",
         audit::Outcome::Fail => "fail",
@@ -940,6 +1161,333 @@ fn verdict(review: &Path, parts: &Path, out: &Path, auto: bool) -> Result<(), Ve
     println!("outcome={outcome}");
     println!("until={}", v.until.unwrap_or_default());
     Ok(())
+}
+
+struct SuggestOptions<'a> {
+    ids: Vec<&'a str>,
+    write: bool,
+    ignore_claims: bool,
+}
+
+fn suggest_options<'a>(args: &[&'a str]) -> Option<SuggestOptions<'a>> {
+    let mut o = SuggestOptions {
+        ids: Vec::new(),
+        write: false,
+        ignore_claims: false,
+    };
+    for arg in args {
+        match *arg {
+            "--write" => o.write = true,
+            "--ignore-claims" => o.ignore_claims = true,
+            flag if flag.starts_with("--") => return None,
+            id => o.ids.push(id),
+        }
+    }
+    (!(o.write && o.ignore_claims)).then_some(o)
+}
+
+/// What an application's repository says about it: its README at the
+/// default branch's newest commit, and its topics.
+struct RepoWords {
+    commit: String,
+    readme: Option<(String, String)>,
+    topics: Vec<String>,
+}
+
+fn repo_words(owner: &str, repo: &str) -> Result<RepoWords, String> {
+    let found = github::repo(owner, repo)
+        .map_err(|e| e.to_string())?
+        .ok_or("the repository is not on GitHub")?;
+    let commit = github::head_commit(owner, repo, &found.default_branch)
+        .map_err(|e| e.to_string())?
+        .ok_or("the default branch has no commit")?;
+    let readme = match github::readme_path(owner, repo, &commit).map_err(|e| e.to_string())? {
+        Some(path) => github::raw_file(owner, repo, &commit, &path)
+            .map_err(|e| e.to_string())?
+            .map(|text| (path, text)),
+        None => None,
+    };
+    Ok(RepoWords {
+        commit,
+        readme,
+        topics: found.topics,
+    })
+}
+
+/// Drafts claims for the named applications, or all in the index, from
+/// their READMEs and GitHub topics, and prints them. With `write`, appends
+/// them to each application's claims file once the whole file still passes
+/// the checks.
+fn suggest_claims(dir: &Path, index: &Path, o: &SuggestOptions) -> Result<(), Vec<String>> {
+    let (manifests, incumbents, _) = validate(dir)?;
+    let (features, claims) = features(dir, &manifests, &incumbents)?;
+    let bytes = std::fs::read(index).map_err(|e| vec![format!("{}: {e}", index.display())])?;
+    let index = Index::parse(&bytes).map_err(|e| vec![format!("{}: {e}", index.display())])?;
+    let missing: Vec<String> = o
+        .ids
+        .iter()
+        .filter(|id| !index.apps.iter().any(|a| a.manifest.id == **id))
+        .map(|id| format!("no application `{id}` in the index"))
+        .collect();
+    if !missing.is_empty() {
+        return Err(missing);
+    }
+    let chosen = index
+        .apps
+        .iter()
+        .filter(|a| o.ids.is_empty() || o.ids.contains(&a.manifest.id.as_str()));
+    let (mut drafted, mut apps, mut errors) = (0, 0, Vec::new());
+    for app in chosen {
+        let id = app.manifest.id.as_str();
+        let Some(manifest) = manifests.iter().find(|m| m.id == id) else {
+            eprintln!("{id}: left out: not in {}", dir.join("apps").display());
+            continue;
+        };
+        let Some((owner, repo)) = manifest.github() else {
+            continue;
+        };
+        let mut words = match repo_words(owner, repo) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("{id}: could not fetch: {e}");
+                errors.push(format!("{id}: could not fetch: {e}"));
+                continue;
+            }
+        };
+        if let Some((path, _)) = words.readme.as_ref().filter(|(path, _)| !suggest::is_markdown(path)) {
+            eprintln!("{id}: {path} is not Markdown, so only the topics are read");
+            words.readme = None;
+        }
+        let claimed: Vec<String> = match o.ignore_claims {
+            true => Vec::new(),
+            false => claims
+                .get(id)
+                .into_iter()
+                .flatten()
+                .chain(&app.meta.features)
+                .map(|c| c.feature.clone())
+                .collect(),
+        };
+        let repository = format!("https://github.com/{owner}/{repo}");
+        let evidence = words
+            .readme
+            .as_ref()
+            .map(|(path, _)| suggest::permalink(owner, repo, &words.commit, path));
+        let sources = suggest::Sources {
+            category: manifest.category.as_deref(),
+            repository: &repository,
+            readme: evidence.as_deref().zip(words.readme.as_ref().map(|(_, t)| t.as_str())),
+            topics: &words.topics,
+            claimed: &claimed,
+        };
+        let found = suggest::suggest(&features, &sources);
+        if found.is_empty() {
+            continue;
+        }
+        match suggestions_toml(id, &found) {
+            Ok(text) => print!("{text}"),
+            Err(e) => {
+                errors.push(format!("{id}: {e}"));
+                continue;
+            }
+        }
+        drafted += found.len();
+        apps += 1;
+        if o.write
+            && let Err(e) = append_claims(dir, manifest, &features, &found)
+        {
+            errors.extend(e);
+        }
+    }
+    eprintln!("{drafted} suggested claims for {apps} applications.");
+    if errors.is_empty() { Ok(()) } else { Err(errors) }
+}
+
+fn suggestions_toml(id: &str, found: &[suggest::Suggestion]) -> Result<String, String> {
+    let mut out = format!("# {id}: {} suggested, for claims/{id}.toml\n", found.len());
+    for s in found {
+        let from = match (s.claim.source, s.headings.as_slice()) {
+            (ClaimSource::Upstream, _) => "From the repository's GitHub topics".to_string(),
+            (_, []) => "From the README, before any heading".to_string(),
+            (_, headings) => format!("From the README, under \"{}\"", headings.join(" > ")),
+        };
+        out.push_str(&format!("\n# {from}\n{}", claim_toml(&s.claim)?));
+    }
+    out.push('\n');
+    Ok(out)
+}
+
+/// The fields of a claim a draft has, in the order claims files use.
+#[derive(Serialize)]
+struct DraftEntry<'a> {
+    state: State,
+    source: ClaimSource,
+    evidence: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quote: Option<&'a str>,
+}
+
+fn claim_toml(claim: &Claim) -> Result<String, String> {
+    let entry = DraftEntry {
+        state: claim.state,
+        source: claim.source,
+        evidence: &claim.evidence,
+        quote: claim.quote.as_deref(),
+    };
+    let table = BTreeMap::from([(claim.feature.as_str(), entry)]);
+    toml::to_string(&table).map_err(|e| format!("`{}`: {e}", claim.feature))
+}
+
+/// Adds drafts to the end of `claims/<id>.toml`, leaving what is there as it
+/// is. Writes nothing unless the whole file passes the checks.
+fn append_claims(
+    dir: &Path,
+    manifest: &Manifest,
+    features: &[Feature],
+    found: &[suggest::Suggestion],
+) -> Result<(), Vec<String>> {
+    let name = format!("claims/{}.toml", manifest.id);
+    let path = dir.join(&name);
+    let mut text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(vec![format!("{name}: {e}")]),
+    };
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for s in found {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&claim_toml(&s.claim).map_err(|e| vec![format!("{name}: {e}")])?);
+    }
+    if let Err(errors) = rustyard_core::features::parse_claims(&text, manifest, features) {
+        return Err(errors
+            .into_iter()
+            .map(|e| format!("{name}: {e}; nothing written"))
+            .collect());
+    }
+    let written = std::fs::create_dir_all(dir.join("claims")).and_then(|()| std::fs::write(&path, text));
+    written.map_err(|e| vec![format!("{name}: {e}")])?;
+    eprintln!("{name}: added {}", found.len());
+    Ok(())
+}
+
+/// Every quote in the claims of the named applications, or of all, must be
+/// on its evidence page, or for an upstream claim on the repository itself
+/// one of its topics or in its description. A page that is gone fails the
+/// check; one that cannot be fetched for another reason is reported apart
+/// and does not.
+fn quotes(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
+    let (manifests, incumbents, _) = validate(dir)?;
+    let (_, claims) = features(dir, &manifests, &incumbents)?;
+    select(manifests, ids)?;
+    let mut pages: BTreeMap<String, Evidence> = BTreeMap::new();
+    let (mut found, mut missing, mut unfetched) = (0, Vec::new(), Vec::new());
+    for (id, list) in claims
+        .iter()
+        .filter(|(id, _)| ids.is_empty() || ids.contains(&id.as_str()))
+    {
+        for claim in list {
+            let Some(quote) = &claim.quote else {
+                continue;
+            };
+            let repository = repository_evidence(claim);
+            let key = match repository {
+                Some((owner, repo)) => format!("repository {owner}/{repo}"),
+                None => suggest::raw_url(&claim.evidence),
+            };
+            let evidence = pages.entry(key).or_insert_with(|| match repository {
+                Some((owner, repo)) => match github::repo(owner, repo) {
+                    Ok(Some(r)) => Evidence::Repository {
+                        topics: r.topics,
+                        description: r.description.unwrap_or_default(),
+                    },
+                    Ok(None) => Evidence::Gone,
+                    Err(e) => Evidence::Unfetched(e.to_string()),
+                },
+                None => match github::page(&suggest::raw_url(&claim.evidence)) {
+                    Ok(Some(text)) => Evidence::Text(text),
+                    Ok(None) => Evidence::Gone,
+                    Err(e) => Evidence::Unfetched(e.to_string()),
+                },
+            });
+            match quote_check(quote, &claim.evidence, evidence) {
+                QuoteCheck::Found => found += 1,
+                QuoteCheck::Missing(why) => {
+                    missing.push(format!("{id}/{}: {quote:?} {why} {}", claim.feature, claim.evidence))
+                }
+                QuoteCheck::Unchecked(e) => unfetched.push(format!("{id}/{}: {e}", claim.feature)),
+            }
+        }
+    }
+    for m in &missing {
+        println!("missing: {m}");
+    }
+    for u in &unfetched {
+        println!("could not fetch: {u}");
+    }
+    println!(
+        "{found} quotes are on their pages, {} are not, and {} were not checked because their page could not be fetched.",
+        missing.len(),
+        unfetched.len()
+    );
+    match missing.len() {
+        0 => Ok(()),
+        n => Err(vec![format!("{n} quotes are not on their pages")]),
+    }
+}
+
+/// What a quote is checked against.
+enum Evidence {
+    Text(String),
+    /// A repository's GitHub topics and description.
+    Repository {
+        topics: Vec<String>,
+        description: String,
+    },
+    /// The page or repository is gone: HTTP 404 or 410.
+    Gone,
+    /// The page could not be fetched, for this reason.
+    Unfetched(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum QuoteCheck {
+    Found,
+    /// Why not, to put before the evidence link.
+    Missing(&'static str),
+    Unchecked(String),
+}
+
+/// Whether `quote` is in `evidence`, fetched from the link `url`.
+fn quote_check(quote: &str, url: &str, evidence: &Evidence) -> QuoteCheck {
+    match evidence {
+        Evidence::Text(text) if suggest::quote_on_page(quote, text, url) => QuoteCheck::Found,
+        Evidence::Text(_) => QuoteCheck::Missing("is not on"),
+        Evidence::Repository { topics, description }
+            if suggest::quote_in_topics(quote, topics) || suggest::quote_in_description(quote, description) =>
+        {
+            QuoteCheck::Found
+        }
+        Evidence::Repository { .. } => QuoteCheck::Missing("is neither a topic of nor in the description of"),
+        Evidence::Gone => QuoteCheck::Missing("is quoted from a page that is gone:"),
+        Evidence::Unfetched(e) => QuoteCheck::Unchecked(e.clone()),
+    }
+}
+
+/// The repository whose topics or description a claim was drawn from: an
+/// upstream claim whose evidence is the repository itself, as topic drafts
+/// have.
+fn repository_evidence(claim: &Claim) -> Option<(&str, &str)> {
+    if claim.source != ClaimSource::Upstream {
+        return None;
+    }
+    let rest = claim.evidence.strip_prefix("https://github.com/")?;
+    let (owner, repo) = rest.strip_suffix('/').unwrap_or(rest).split_once('/')?;
+    let plain = |s: &str| !s.is_empty() && !s.contains(['/', '#', '?']);
+    (plain(owner) && plain(repo)).then_some((owner, repo))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<String>> {
@@ -1183,6 +1731,55 @@ fn sample(manifests: &[Manifest], n: usize) -> BTreeSet<String> {
     ids.into_iter().step_by(step).take(n).map(str::to_string).collect()
 }
 
+/// More applications than this failing at once is not about them, but
+/// about GitHub or the build (an exhausted rate limit): the build fails.
+const MAX_FAILED: usize = 10;
+
+/// An application that could not be looked up keeps its previous entry, and
+/// a maintainer is told, so one app cannot stop the index for every other.
+fn keep_failed(
+    failed: Vec<(String, String)>,
+    before: &BTreeMap<String, App>,
+    policy: &Policy,
+    alerts: &mut Alerts,
+) -> Result<Vec<App>, Vec<String>> {
+    if failed.len() > MAX_FAILED {
+        return Err(failed.into_iter().map(|(_, why)| why).collect());
+    }
+    let mut kept = Vec::new();
+    for (id, why) in failed {
+        alerts.add(&id, format!("Not looked up: {why}"));
+        match before.get(&id).filter(|prev| !release_blocked(prev, policy)) {
+            Some(prev) => {
+                let version = prev.meta.latest_version.as_deref().unwrap_or("its previous entry");
+                alerts.add(
+                    &id,
+                    format!("Rustyard keeps offering {version} until this is resolved."),
+                );
+                kept.push(prev.clone());
+            }
+            None => alerts.add(&id, "Left out: there is no previous entry to keep.".into()),
+        }
+    }
+    Ok(kept)
+}
+
+/// `index` with the features and claims of the registry in `dir` in place
+/// of its own, offline. CI uses it to test feature search on a real index.
+fn attach(dir: &Path, index: &Path, out: &Path) -> Result<(), Vec<String>> {
+    let (manifests, incumbents, _) = validate(dir)?;
+    let (features, mut claims) = features(dir, &manifests, &incumbents)?;
+    let at = |e: String| vec![format!("{}: {e}", index.display())];
+    let bytes = std::fs::read(index).map_err(|e| at(e.to_string()))?;
+    let mut index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
+    for app in &mut index.apps {
+        app.meta.features = claims.remove(app.id()).unwrap_or_default();
+    }
+    index.features = features;
+    index.validate().map_err(|e| vec![e.to_string()])?;
+    write_json(out, &index)
+}
+
 fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<String>> {
     let BuildOptions {
         previous,
@@ -1191,6 +1788,7 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
         compat,
     } = *options;
     let (manifests, incumbents, policy) = validate(dir)?;
+    let (features, mut claims) = features(dir, &manifests, &incumbents)?;
     let compat = match compat {
         Some(p) => {
             let at = |e: String| vec![format!("{}: {e}", p.display())];
@@ -1220,7 +1818,18 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
     };
     println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
     let mut alerts = Alerts::default();
-    let resolved = resolve(changed, &policy)?;
+    let (mut resolved, failed) = resolve_each(changed, &policy);
+    apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
+    let mut budget = verified::BUDGET;
+    verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
+    let db = if resolved.is_empty() {
+        None
+    } else {
+        advisories::Db::download()
+            .inspect_err(|e| println!("advisory database not read, so apps keep their advisories: {e}"))
+            .ok()
+    };
+    advisories::mark(&mut resolved, &before, db.as_ref(), &mut advisories::GitHub);
     apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
@@ -1229,6 +1838,13 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
         github::attested(owner, repo, sha).map_err(|e| e.to_string())
     });
     hold_weaker_releases(&mut apps, &before, &policy, &mut alerts);
+    match review::VirusTotal::from_env() {
+        Some(mut vt) => {
+            let mut budget = SCAN_BUDGET;
+            hold_unscanned_releases(&mut apps, &before, &policy, &mut alerts, &mut vt, &mut budget);
+        }
+        None => println!("VIRUSTOTAL_API_KEY is not set: new releases are offered without a scan"),
+    }
     let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
         .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
         .map(|r| self_update::Release {
@@ -1239,6 +1855,7 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
     for a in &mut apps {
         assets::prune(&a.manifest, &mut a.meta.assets);
         a.meta.tested = tests_of(a, compat.as_ref());
+        a.meta.features = claims.remove(a.id()).unwrap_or_default();
     }
     apps.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
     let index = Index {
@@ -1248,6 +1865,7 @@ fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<Strin
         incumbents,
         rustyard,
         blocked: policy.block.clone(),
+        features,
     };
     index.validate().map_err(|e| vec![e.to_string()])?;
     let json = serde_json::to_string(&index).map_err(|e| vec![e.to_string()])?;
@@ -1375,24 +1993,34 @@ fn check_attestations(
 
 /// Fetch and check every application, printing what each installs per platform.
 fn resolve(manifests: Vec<Manifest>, policy: &Policy) -> Result<Vec<Resolved>, Vec<String>> {
-    let mut results: Vec<Result<Option<Resolved>, String>> = Vec::new();
+    let (resolved, failed) = resolve_each(manifests, policy);
+    if failed.is_empty() {
+        Ok(resolved)
+    } else {
+        Err(failed.into_iter().map(|(_, why)| why).collect())
+    }
+}
+
+/// Like [`resolve`], with each application that failed apart: its id and why.
+fn resolve_each(manifests: Vec<Manifest>, policy: &Policy) -> (Vec<Resolved>, Vec<(String, String)>) {
+    let mut results: Vec<(String, Result<Option<Resolved>, String>)> = Vec::new();
     for chunk in manifests.chunks(8) {
         let batch: Vec<_> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
                 .cloned()
-                .map(|m| s.spawn(move || enrich(m, policy)))
+                .map(|m| (m.id.clone(), s.spawn(move || enrich(m, policy))))
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| Err("worker panicked".into())))
+                .map(|(id, h)| (id, h.join().unwrap_or_else(|_| Err("worker panicked".into()))))
                 .collect()
         });
         results.extend(batch);
     }
     let mut resolved = Vec::new();
-    let mut errors = Vec::new();
-    for r in results {
+    let mut failed = Vec::new();
+    for (id, r) in results {
         match r {
             Ok(Some(r)) => {
                 let app = &r.app;
@@ -1411,15 +2039,19 @@ fn resolve(manifests: Vec<Manifest>, policy: &Policy) -> Result<Vec<Resolved>, V
                     println!("    {line}");
                 }
                 if app.meta.platforms.is_empty() && app.manifest.kind == Kind::Application {
-                    errors.push(format!("{}: no installation method on any platform", app.manifest.id));
+                    failed.push((
+                        id,
+                        format!("{}: no installation method on any platform", app.manifest.id),
+                    ));
+                    continue;
                 }
                 resolved.push(r);
             }
             Ok(None) => {}
-            Err(e) => errors.push(e),
+            Err(e) => failed.push((id, e)),
         }
     }
-    if errors.is_empty() { Ok(resolved) } else { Err(errors) }
+    (resolved, failed)
 }
 
 /// Whether the crate `name` on crates.io is the program from this repository.
@@ -1471,6 +2103,13 @@ mod tests {
         assert_eq!(changed.len(), 2);
     }
 
+    #[test]
+    fn a_sandbox_that_started_nothing_does_not_stop_the_listing() {
+        let c = sandbox_check(Path::new("/nonexistent/rustyard-sandbox-runs"));
+        assert_eq!(c.outcome, audit::Outcome::Unproven);
+        assert_eq!(c.detail, "None of its programs started in the sandbox.");
+    }
+
     fn registry(name: &str, apps: &[(&str, &str)]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("rustyard-registry-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1487,6 +2126,142 @@ mod tests {
         )
         .unwrap();
         dir
+    }
+
+    #[test]
+    fn drafts_made_without_the_claims_cannot_be_written() {
+        let o = suggest_options(&["one", "two", "--write"]).unwrap();
+        assert_eq!(o.ids, ["one", "two"]);
+        assert!(o.write && !o.ignore_claims);
+        assert!(suggest_options(&["one", "--ignore-claims"]).is_some_and(|o| o.ignore_claims));
+        assert!(suggest_options(&["one", "--write", "--ignore-claims"]).is_none());
+        assert!(suggest_options(&["--force"]).is_none());
+    }
+
+    #[test]
+    fn drafts_are_added_after_the_claims_already_there_or_not_at_all() {
+        let dir = registry("append", &[("one", "a/one")]);
+        let features = vec![
+            Feature {
+                id: "themes".into(),
+                name: "Themes".into(),
+                aliases: Vec::new(),
+                applies_to: Vec::new(),
+                description: None,
+                renamed_from: Vec::new(),
+            },
+            Feature {
+                id: "tabs".into(),
+                name: "Tabs".into(),
+                aliases: Vec::new(),
+                applies_to: Vec::new(),
+                description: None,
+                renamed_from: Vec::new(),
+            },
+        ];
+        let (manifests, _, _) = validate(&dir).unwrap();
+        let before = "[tabs]\nstate = \"no\"\nsource = \"maintainer\"\nevidence = \"https://github.com/a/one\"\nquote = \"No tabs\"";
+        std::fs::create_dir_all(dir.join("claims")).unwrap();
+        std::fs::write(dir.join("claims/one.toml"), before).unwrap();
+        let draft = |evidence: &str| suggest::Suggestion {
+            claim: Claim {
+                feature: "themes".into(),
+                state: State::Yes,
+                source: ClaimSource::Extracted,
+                evidence: evidence.into(),
+                quote: Some("Pick a \"theme\".".into()),
+                checked: None,
+                note: None,
+                os: Vec::new(),
+            },
+            headings: Vec::new(),
+        };
+        let bad = append_claims(&dir, &manifests[0], &features, &[draft("https://example.org/")]).unwrap_err();
+        assert!(bad[0].contains("nothing written"), "{bad:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("claims/one.toml")).unwrap(), before);
+        let evidence = "https://github.com/a/one/blob/0123abc/README.md";
+        append_claims(&dir, &manifests[0], &features, &[draft(evidence)]).unwrap();
+        let after = std::fs::read_to_string(dir.join("claims/one.toml")).unwrap();
+        assert!(after.starts_with(&format!("{before}\n\n[themes]\n")), "{after}");
+        let claims = rustyard_core::features::parse_claims(&after, &manifests[0], &features).unwrap();
+        assert_eq!(claims[0].quote.as_deref(), Some("Pick a \"theme\"."));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_gone_page_or_a_missing_topic_fails_the_quote_check() {
+        let readme = "https://github.com/o/r/blob/abc/README.md";
+        let page = Evidence::Text("It has a TUI.".into());
+        assert_eq!(quote_check("It has a TUI.", readme, &page), QuoteCheck::Found);
+        assert!(matches!(
+            quote_check("tui", readme, &Evidence::Text("intuitive".into())),
+            QuoteCheck::Missing(_)
+        ));
+        assert!(matches!(
+            quote_check("It has a TUI.", readme, &Evidence::Gone),
+            QuoteCheck::Missing(_)
+        ));
+        let root = "https://github.com/o/r";
+        let repository = Evidence::Repository {
+            topics: vec!["cli".into(), "tui".into()],
+            description: "A cat(1) clone with wings.".into(),
+        };
+        assert_eq!(quote_check("tui", root, &repository), QuoteCheck::Found);
+        assert_eq!(
+            quote_check("A cat(1) clone with wings.", root, &repository),
+            QuoteCheck::Found
+        );
+        assert!(matches!(quote_check("mcp", root, &repository), QuoteCheck::Missing(_)));
+        assert!(matches!(
+            quote_check("clone with win", root, &repository),
+            QuoteCheck::Missing(_)
+        ));
+        let offline = Evidence::Unfetched("timed out".into());
+        assert_eq!(
+            quote_check("tui", root, &offline),
+            QuoteCheck::Unchecked("timed out".into())
+        );
+    }
+
+    #[test]
+    fn a_markdown_readme_that_shows_html_is_read_as_markdown() {
+        let page = Evidence::Text("# Tpl\n\nIt writes `<html>` and has [themes][t].\n\n[t]: https://x/themes\n".into());
+        let readme = "https://github.com/o/r/blob/abc/README.md";
+        assert_eq!(
+            quote_check("It writes <html> and has themes.", readme, &page),
+            QuoteCheck::Found
+        );
+        let html = Evidence::Text("<!-- built -->\n<head></head><p>It has <b>themes</b>.</p>".into());
+        assert_eq!(
+            quote_check("It has themes.", "https://example.org/docs/", &html),
+            QuoteCheck::Found
+        );
+    }
+
+    #[test]
+    fn upstream_claims_on_the_repository_are_checked_against_its_topics() {
+        let claim = |source, evidence: &str| Claim {
+            feature: "tui".into(),
+            state: State::Yes,
+            source,
+            evidence: evidence.into(),
+            quote: Some("tui".into()),
+            checked: None,
+            note: None,
+            os: Vec::new(),
+        };
+        let root = claim(ClaimSource::Upstream, "https://github.com/o/r");
+        assert_eq!(repository_evidence(&root), Some(("o", "r")));
+        assert_eq!(
+            repository_evidence(&claim(ClaimSource::Upstream, "https://github.com/o/r/")),
+            Some(("o", "r"))
+        );
+        let file = claim(ClaimSource::Upstream, "https://github.com/o/r/blob/abc/README.md");
+        assert_eq!(repository_evidence(&file), None);
+        assert_eq!(
+            repository_evidence(&claim(ClaimSource::Extracted, "https://github.com/o/r")),
+            None
+        );
     }
 
     fn manifests(name: &str) -> Vec<Manifest> {
@@ -1881,6 +2656,8 @@ mod tests {
             report: vec![],
             warn: vec![],
             funding_unknown: false,
+            by_actions: vec![],
+            default_branch: "main".into(),
         }
     }
 
@@ -1901,6 +2678,33 @@ mod tests {
             "{}",
             alerts.markdown()
         );
+    }
+
+    #[test]
+    fn an_app_that_fails_keeps_its_entry_without_stopping_the_build() {
+        let prev = app("v1", Some(1), Some(9), &[]);
+        let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
+        let mut alerts = Alerts::default();
+        let failed = vec![
+            ("tool".to_string(), "tool: not mainly Rust".to_string()),
+            ("fresh".to_string(), "fresh: repository not found".to_string()),
+        ];
+        let kept = keep_failed(failed, &before, &Policy::default(), &mut alerts).unwrap();
+        assert_eq!(kept, [prev]);
+        let md = alerts.markdown();
+        assert!(
+            md.contains("### tool\n\n- Not looked up: tool: not mainly Rust\n- Rustyard keeps offering v1"),
+            "{md}"
+        );
+        assert!(
+            md.contains("### fresh\n\n- Not looked up: fresh: repository not found\n- Left out"),
+            "{md}"
+        );
+
+        let many: Vec<_> = (0..=MAX_FAILED)
+            .map(|i| (format!("a{i}"), "rate limited".to_string()))
+            .collect();
+        assert!(keep_failed(many, &before, &Policy::default(), &mut Alerts::default()).is_err());
     }
 
     #[test]
@@ -2036,6 +2840,70 @@ mod tests {
         let mut apps = [fresh];
         hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut Alerts::default());
         assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v2"));
+    }
+
+    struct Vt(virustotal::Lookup);
+
+    impl review::Scanner for Vt {
+        fn lookup(&mut self, _: &str) -> Result<virustotal::Lookup, String> {
+            Ok(self.0.clone())
+        }
+        fn download(&mut self, _: &str) -> Result<Vec<u8>, String> {
+            Ok(b"file".to_vec())
+        }
+        fn upload(&mut self, _: &str, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn wait(&mut self) {}
+    }
+
+    fn scanned(answer: virustotal::Lookup, verified: Option<bool>, budget: u32) -> (App, Alerts) {
+        let before = BTreeMap::from([("tool".to_string(), new_project(&[TAR]))]);
+        let mut fresh = new_project(&[TAR]);
+        fresh.meta.latest_version = Some("v2".into());
+        fresh.meta.verified_build = verified;
+        let mut apps = [fresh];
+        let mut alerts = Alerts::default();
+        let mut budget = budget;
+        hold_unscanned_releases(
+            &mut apps,
+            &before,
+            &Policy::default(),
+            &mut alerts,
+            &mut Vt(answer),
+            &mut budget,
+        );
+        let [app] = apps;
+        (app, alerts)
+    }
+
+    #[test]
+    fn a_new_release_without_a_verified_build_waits_for_a_clean_scan() {
+        let scan = |defender: bool| {
+            virustotal::Lookup::Done(virustotal::Scan {
+                sha256: SHA.into(),
+                flagged: u32::from(defender),
+                engines: 60,
+                defender,
+            })
+        };
+        let version = |(app, _): &(App, Alerts)| app.meta.latest_version.clone().unwrap();
+        assert_eq!(version(&scanned(scan(false), Some(false), 9)), "v2");
+        assert_eq!(version(&scanned(scan(true), Some(true), 9)), "v2");
+
+        let (app, alerts) = scanned(scan(true), Some(false), 9);
+        assert_eq!(app.meta.latest_version.as_deref(), Some("v1"));
+        assert!(
+            alerts.0["tool"][0].starts_with("Held: VirusTotal flags v2's"),
+            "{:?}",
+            alerts.0
+        );
+
+        for (answer, budget) in [(virustotal::Lookup::Unknown, 9), (scan(false), 0)] {
+            let (app, alerts) = scanned(answer, None, budget);
+            assert_eq!(app.meta.latest_version.as_deref(), Some("v1"));
+            assert!(alerts.0.is_empty(), "a scan that has not finished opens no issue");
+        }
     }
 
     #[test]

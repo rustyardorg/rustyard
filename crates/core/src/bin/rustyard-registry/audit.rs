@@ -11,6 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Pass,
+    /// Found something people are told about, such as a crate with a known
+    /// vulnerability. It does not stop the listing.
+    Noted,
+    /// Something that cannot show harm could not be confirmed, such as where
+    /// the app comes from or a sandbox run with no Linux program. That does
+    /// not stop the listing: without proof of its build it is labelled
+    /// Unverified build.
+    Unproven,
     /// Not yet: the check runs again on its own at `until`.
     Wait,
     /// The check could not decide, so a maintainer decides.
@@ -22,6 +30,8 @@ impl Outcome {
     fn icon(self) -> &'static str {
         match self {
             Outcome::Pass => "✅",
+            Outcome::Noted => "⚠️",
+            Outcome::Unproven => "➖",
             Outcome::Wait => "⏳",
             Outcome::Human => "👀",
             Outcome::Fail => "❌",
@@ -122,6 +132,11 @@ pub struct Verdict {
     pub until: Option<String>,
 }
 
+/// Checks of who made the app and whether its files were built from its
+/// source, not of what they do. When one cannot decide, the app is still
+/// listed, labelled Unverified build when the build is not proven.
+const ORIGIN: [&str; 3] = [super::review::PROVENANCE, super::review::PUBLISHER, BUILD];
+
 /// Marks the workflow's comment, so a later run edits it instead of adding one.
 pub const MARKER: &str = "<!-- rustyard-review -->";
 /// Followed by the time to run the check again, for the recheck workflow.
@@ -144,6 +159,11 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
                     .push(Check::new(name, Outcome::Human, "Did not run: see the workflow's log.")),
             }
         }
+        for c in &mut app.checks {
+            if c.outcome == Outcome::Human && ORIGIN.contains(&c.name.as_str()) {
+                c.outcome = Outcome::Unproven;
+            }
+        }
     }
     let worst = |a: &AppReview| a.checks.iter().map(|c| c.outcome).max().unwrap_or(Outcome::Pass);
     let outcome = apps.iter().map(worst).max().unwrap_or(Outcome::Pass);
@@ -159,6 +179,12 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
     let head = match outcome {
         Outcome::Pass if auto => "✅ Every check passed. It merges on its own once CI passes.".to_string(),
         Outcome::Pass => "✅ Every check passed. Ready for a maintainer's review.".to_string(),
+        Outcome::Noted | Outcome::Unproven if auto => "✅ Every check that decides passed. It merges on its own once CI passes. \
+             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
+            .to_string(),
+        Outcome::Noted | Outcome::Unproven => "✅ Every check that decides passed. Ready for a maintainer's review. \
+             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
+            .to_string(),
         Outcome::Wait => match &until {
             Some(t) => format!("⏳ Not yet: this check runs again on its own after {t}."),
             None => "⏳ Not yet: a maintainer can re-run this check later.".to_string(),
@@ -183,9 +209,16 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
             body.push_str(&app.notes);
             body.push('\n');
         }
+        if unproven_build(app) {
+            body.push_str(&format!(
+                "Rustyard lists `{}` without the **Verified build** badge until GitHub attests its release files, \
+                 or GitHub Actions uploads them from a tag on the default branch.\n\n",
+                plain(&app.id)
+            ));
+        }
         body.push_str(&maker_help(app));
     }
-    let badges = if outcome == Outcome::Pass {
+    let badges = if outcome <= Outcome::Unproven {
         badges(&apps)
     } else {
         String::new()
@@ -216,18 +249,30 @@ fn maker_help(app: &AppReview) -> String {
     let tips: Vec<String> = app
         .checks
         .iter()
-        .filter(|c| matches!(c.outcome, Outcome::Human | Outcome::Fail))
+        .filter(|c| c.outcome > Outcome::Pass && c.outcome != Outcome::Wait)
         .filter_map(|c| tip(&c.name, c.outcome).map(|t| format!("- **{}:** {t}\n", c.name)))
         .collect();
     if tips.is_empty() {
         return String::new();
     }
+    let who_decides = if app.checks.iter().all(|c| c.outcome <= Outcome::Unproven) {
+        "It is listed either way, and the badge follows each release."
+    } else {
+        "A maintainer still decides."
+    };
     format!(
         "#### @{login}, you make `{}`: what would help it pass\n\n{}\n\
-         A maintainer still decides. When you change something, make a new release: the check reads the release Rustyard installs.\n\n",
+         {who_decides} When you change something, make a new release: the check reads the release Rustyard installs.\n\n",
         plain(&app.id),
         tips.concat()
     )
+}
+
+/// The app's files are not proven to be built from its source.
+fn unproven_build(app: &AppReview) -> bool {
+    app.checks
+        .iter()
+        .any(|c| c.name == super::review::PROVENANCE && c.outcome == Outcome::Unproven)
 }
 
 /// What the app's makers can do about a check that did not pass, or `None`
@@ -238,9 +283,9 @@ fn tip(check: &str, outcome: Outcome) -> Option<&'static str> {
         PROVENANCE => {
             "build the release files in GitHub Actions and attest them with \
              [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance), \
-             so anyone can check they were built from this source."
+             so anyone can check they were built from this source. Rustyard then shows the **Verified build** badge."
         }
-        VIRUSTOTAL if outcome == Outcome::Fail => {
+        VIRUSTOTAL if outcome >= Outcome::Human => {
             "if an engine flags a file by mistake, ask that vendor to review it \
              (for Microsoft Defender, [submit the file](https://www.microsoft.com/en-us/wdsi/filesubmission))."
         }
@@ -628,7 +673,9 @@ fn written_path(call: &str) -> Option<String> {
         | "linkat" | "rename" | "renameat" | "renameat2" | "chmod" | "fchmodat" | "truncate" => true,
         _ => false,
     };
-    if !writes {
+    // `mkdir -p` asks for each parent, and a folder that is already there is
+    // left as it was. An AppImage's runtime does this for `/tmp`.
+    if !writes || (matches!(name, "mkdir" | "mkdirat") && call.contains("= -1 EEXIST")) {
         return None;
     }
     let mut strings = Vec::new();
@@ -720,6 +767,53 @@ mod tests {
     }
 
     #[test]
+    fn an_unproven_origin_still_merges_without_the_badge() {
+        let mut a = app("tool", &[Outcome::Human]);
+        a.checks.push(Check::new("Publisher", Outcome::Human, "young"));
+        a.maker = Some("octo-cat".into());
+        let v = verdict(vec![a], passed("tool"), true).unwrap();
+        assert_eq!(v.outcome, Outcome::Unproven);
+        assert!(v.comment.contains("merges on its own"), "{}", v.comment);
+        assert!(v.comment.contains("| Provenance | ➖ x |"), "{}", v.comment);
+        assert!(v.comment.contains("| Publisher | ➖ young |"), "{}", v.comment);
+        assert!(
+            v.comment.contains("without the **Verified build** badge"),
+            "{}",
+            v.comment
+        );
+        assert!(v.comment.contains("It is listed either way"), "{}", v.comment);
+        assert!(v.comment.contains("After the merge"), "{}", v.comment);
+
+        let mut parts = passed("tool");
+        parts.push(part("tool", BUILD, Outcome::Human));
+        let mut downloads = app("tool", &[Outcome::Human]);
+        downloads.target = Some(Target {
+            owner: "o".into(),
+            repo: "r".into(),
+            tag: None,
+            downloads: true,
+            linux: None,
+            files: vec![FileRef {
+                name: "f".into(),
+                url: "u".into(),
+                sha256: None,
+            }],
+        });
+        let v = verdict(vec![downloads], parts, true).unwrap();
+        assert_eq!(v.outcome, Outcome::Unproven, "a build that does not match is listed");
+        assert!(v.comment.contains("| Build match | ➖"), "{}", v.comment);
+    }
+
+    #[test]
+    fn an_unproven_publisher_alone_keeps_the_badge() {
+        let mut a = app("tool", &[Outcome::Pass]);
+        a.checks.push(Check::new("Publisher", Outcome::Human, "young"));
+        let v = verdict(vec![a], passed("tool"), true).unwrap();
+        assert_eq!(v.outcome, Outcome::Unproven);
+        assert!(!v.comment.contains("Verified build"), "{}", v.comment);
+    }
+
+    #[test]
     fn a_missing_part_needs_a_maintainer() {
         let mut parts = passed("tool");
         parts.retain(|p| p.check.name != SANDBOX);
@@ -804,6 +898,21 @@ memfd_create("x", MFD_CLOEXEC) = 4
                 "wrote outside its own folders: /etc/cron.d/x".into(),
                 "created an anonymous in-memory file (memfd_create)".into(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_is_already_there_is_not_a_write() {
+        let trace = r#"
+execve("/app/tool", ["/app/tool", "--help"], 0x7ffd) = 0
+mkdir("/tmp", 0755) = -1 EEXIST (File exists)
+mkdir("/tmp/appimage_extracted_64bf", 0755) = 0
+mkdirat(AT_FDCWD, "/usr", 0755) = -1 EEXIST (File exists)
+mkdir("/etc/x", 0755) = -1 EROFS (Read-only file system)
+"#;
+        assert_eq!(
+            sandbox_findings(trace, APP, HOME),
+            ["wrote outside its own folders: /etc/x"]
         );
     }
 

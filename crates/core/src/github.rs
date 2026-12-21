@@ -115,6 +115,8 @@ pub struct Repo {
     pub homepage: Option<String>,
     pub html_url: String,
     pub owner: Owner,
+    #[serde(default)]
+    pub topics: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -211,6 +213,32 @@ pub fn root_names(owner: &str, name: &str) -> Result<Vec<String>> {
     Ok(entries.unwrap_or_default().into_iter().map(|e| e.name).collect())
 }
 
+#[derive(Deserialize)]
+struct Tree {
+    #[serde(default)]
+    tree: Vec<TreeEntry>,
+}
+
+#[derive(Deserialize)]
+struct TreeEntry {
+    path: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// Paths of the files on `branch`, as many as GitHub lists in one answer
+/// (it stops at 100,000).
+pub fn file_paths(owner: &str, name: &str, branch: &str) -> Result<Vec<String>> {
+    let tree: Option<Tree> = api(&format!("/repos/{owner}/{name}/git/trees/{branch}?recursive=1"))?;
+    Ok(tree
+        .map(|t| t.tree)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind == "blob")
+        .map(|e| e.path)
+        .collect())
+}
+
 pub fn repo(owner: &str, name: &str) -> Result<Option<Repo>> {
     api(&format!("/repos/{owner}/{name}"))
 }
@@ -224,6 +252,29 @@ pub fn latest_release(owner: &str, name: &str) -> Result<Option<Release>> {
         return Ok(latest);
     }
     Ok(recent_releases(owner, name)?.into_iter().next().or(latest))
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    sha: String,
+}
+
+/// The commit `branch` points at.
+pub fn head_commit(owner: &str, name: &str, branch: &str) -> Result<Option<String>> {
+    let commit: Option<Commit> = api(&format!("/repos/{owner}/{name}/commits/{}", path_segment(branch)))?;
+    Ok(commit.map(|c| c.sha))
+}
+
+#[derive(Deserialize)]
+struct ReadmeFile {
+    path: String,
+}
+
+/// The path of the README GitHub shows on the repository's page, at
+/// `reference`.
+pub fn readme_path(owner: &str, name: &str, reference: &str) -> Result<Option<String>> {
+    let file: Option<ReadmeFile> = api(&format!("/repos/{owner}/{name}/readme?ref={}", path_segment(reference)))?;
+    Ok(file.map(|f| f.path))
 }
 
 /// The newest stable releases that have files, newest first.
@@ -284,6 +335,31 @@ fn path_segment(s: &str) -> String {
 /// Bytes of code per language.
 pub fn languages(owner: &str, name: &str) -> Result<BTreeMap<String, u64>> {
     Ok(api(&format!("/repos/{owner}/{name}/languages"))?.unwrap_or_default())
+}
+
+/// The text of an evidence page, on GitHub or anywhere else, or `None` when
+/// the page is gone (HTTP 404 or 410).
+#[cfg(not(feature = "net"))]
+pub fn page(url: &str) -> Result<Option<String>> {
+    net::get_text(url).map(Some)
+}
+
+/// The text of an evidence page, on GitHub or anywhere else, or `None` when
+/// the page is gone (HTTP 404 or 410).
+#[cfg(feature = "net")]
+pub fn page(url: &str) -> Result<Option<String>> {
+    use std::io::Read;
+    let resp = net::client()?.get(url).timeout(Duration::from_secs(60)).send()?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        bail!("{url}: HTTP {status}");
+    }
+    let mut body = String::new();
+    resp.take(32 * 1024 * 1024).read_to_string(&mut body)?;
+    Ok(Some(body))
 }
 
 /// `None` if the file does not exist.

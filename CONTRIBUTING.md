@@ -6,6 +6,7 @@ Rustyard grows through the people who add apps to it. Thank you for helping.
 | --- | --- |
 | Add an app | [Add an app](#add-an-app) |
 | Suggest an app without writing a file | [Open an app suggestion](https://github.com/rustyardorg/rustyard/issues/new?template=app-suggestion.yml) |
+| Say what an app can do | [Say what an app can do](#say-what-an-app-can-do) |
 | Look up a manifest field | [Manifest reference](#manifest-reference) |
 | Change Rustyard's code | [Work on Rustyard](#work-on-rustyard) |
 | Pull a bad release (maintainers) | [Maintainers](#maintainers) |
@@ -50,33 +51,139 @@ GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check reg
 
 A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**:
 
-- CI scans its files on VirusTotal when it is submitted, so you don't have to. We don't list a file Microsoft Defender flags, even as a likely false positive, until it is cleared or signed. Later releases are not scanned.
+- CI scans its files on VirusTotal when it is submitted, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong.
+- Without the [Verified build](#verified-build) badge, each later release is offered only once VirusTotal has scanned its files and found them clean. Until then, which is at most a day, Rustyard keeps offering the previous release.
 - Each later release is compared with the one before: if its files were made less verifiably (a person uploaded them where GitHub Actions did before, or GitHub stopped attesting them), Rustyard keeps offering the previous release until a maintainer accepts it.
 - Rustyard labels it New project. Before installing, it shows people its stars, age, publisher, when the release came out if that was this week, and a link to the file on VirusTotal.
 - The label goes away once the repository is established.
 
-Tip: attest your release files with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then tells people the file was built by GitHub Actions in your repository, and the provenance check passes for it.
+### Verified build
+
+Rustyard shows a **Verified build** badge on an app whose every downloaded file came from GitHub Actions in its own repository: GitHub attests the file's build, or GitHub Actions uploaded it from a tag on the default branch. The registry checks each new release, so the badge follows the release Rustyard offers. An app without it is still listed, labelled **Unverified build**: nothing shows its files were built from the source the checks read. On the app's page in Rustyard and on rustyard.store, **Open issue** opens a GitHub issue in the app's repository, filled in with what the label means and how to clear it. Vulnerable dependencies has the same.
+
+To get it, build your release files in GitHub Actions and attest them with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). Rustyard then also tells people the file was built by GitHub Actions in your repository.
+
+### Vulnerable dependencies
+
+The registry reads each release's `Cargo.lock` and compares it with the [RustSec advisory database](https://rustsec.org). Rustyard labels the app **Vulnerable dependencies** when the release uses a crate with a serious vulnerability (one reachable over the network that can expose or change data) that was public at least 3 months before the release came out. Most apps use some crate with a recent advisory, so newer ones are left out: the label is for a project that had time to update and did not. Update the crates and make a new release to remove it.
 
 ### How a new app is checked
 
-A pull request that adds an app, or points one at another repository, gets these checks. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌).
+A pull request that adds an app, or points one at another repository, gets these checks. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌). Only what could harm the people who install the app stops it: a file VirusTotal flags, red flags, concerns in the source review, what a program does in the sandbox, and crates from outside crates.io that nothing compared. What cannot show harm and could not be confirmed (➖) leaves the app listed: where it comes from (Provenance, Publisher), whether its programs match the source (Build match), and a sandbox with no Linux program to run. Without a passing Provenance check it is labelled [Unverified build](#verified-build). A crate with a serious known vulnerability is noted (⚠️) and does not stop the listing either; other advisories and yanked crates are not reported.
 
 | Check | What it looks at | Passes when |
 | --- | --- | --- |
 | Provenance | Where each release file came from | GitHub attests the build, or GitHub Actions uploaded the file from a tag on the default branch |
 | Publisher | The account that owns the repository (new projects) | The account is at least 90 days old and has a track record: 10+ followers, or another repository of its own (not a fork) at least 90 days old |
-| VirusTotal | Each file (new projects) | No engine flags it |
-| Dependencies | `cargo-deny` on the source at the release tag, and each crate the app builds from a copy in its repository (`[patch]`, `[replace]` or `.cargo/config.toml`), compared with the crates.io release it says it is | No known vulnerability or yanked crate, every crate is from crates.io or a copy of a crates.io release, and the source review reads what each copy changes |
+| VirusTotal | Each file (new projects) | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer |
+| Dependencies | `cargo-deny` on the source at the release tag, and each crate the app builds from a copy in its repository (`[patch]`, `[replace]` or `.cargo/config.toml`), compared with the crates.io release it says it is | Every crate is from crates.io or a copy of a crates.io release, and the source review reads what each copy changes. Serious known vulnerabilities are listed for you (⚠️): reachable over the network, with high impact on the data the app handles |
 | Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches |
-| Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read |
+| Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read. When it cannot tell, or a crate is missing, it shows ➖ and the app is listed as an Unverified build |
 | Source review | Unless another check failed, Claude reads the source at the release tag: build scripts, macros, install scripts, release workflows, code that uses the network, other programs or files, and what each copied crate changes | Nothing needs a maintainer |
-| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched |
+| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched. With no Linux x86-64 program, or none that starts, it shows ➖ |
 
-The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps and passes every check merges once CI passes. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
+The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps, with every check passed, ⚠️ or ➖, merges once CI passes. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
 ### Releases
 
 Rustyard offers your latest stable release, the one GitHub marks as Latest, within a day of publishing it. Pre-releases and drafts are never offered.
+
+## Say what an app can do
+
+App pages on the site, in the app and in the API show what an app can do, such as GPU rendering or Vim keybindings, with the project's own words as proof. Search uses the same data: words that name a feature rank apps known to have it higher, and `rustyard search --need` lists only those apps.
+
+- The features are listed in [`registry/features.toml`](registry/features.toml).
+- What one app has goes in `registry/claims/<id>.toml`, where `<id>` is the app's id.
+
+### Write a claim
+
+```toml
+[gitignore-aware]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/BurntSushi/ripgrep/blob/3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f/README.md"
+quote = "By default, ripgrep will respect gitignore rules and automatically skip hidden files/directories and binary files."
+```
+
+| Field | What to write |
+| --- | --- |
+| `state` | `yes`, `partial`, `plugin` (with a plugin for the app), `planned` or `no` |
+| `source` | `extracted` for words read from the project's pages, by you or by an AI. `author` when you make the app. `upstream` for the project's own metadata, such as its GitHub topics or description. `maintainer` is for Rustyard's maintainers |
+| `evidence` | An https page in the app's GitHub repository, or on a site listed in `sites`, at most 300 characters. Link to a commit rather than a branch, so the page still says the same later |
+| `quote` | The words on that page, word for word, on one line of at most 240 characters. Needed unless `source = "maintainer"` |
+| `checked` | The day a person opened the page and agreed, as `YYYY-MM-DD`. Leave it out otherwise |
+| `note` | Optional: one plain line of at most 240 characters |
+| `os` | Optional: the systems it holds on when not all (`windows`, `macos`, `linux`) |
+| `sites` | Optional, at the top of the file: the project's own sites that evidence may be on, such as `sites = ["https://wezterm.org"]`. Each is `https://` and a host with no path. Shared code hosts such as `https://github.com` are not the project's own site |
+
+Rules:
+
+- **Quote exactly.** Copy the words from the page; don't reword them, and don't quote another project or a review.
+- **Match the description.** The quote must say the app has the feature as its `description` in `features.toml` defines it, not something close to it.
+- **Unknown is never "no".** Leave a feature out when you don't know. A `no` needs a quote where the project says so.
+- **Partial, not yes,** for a feature that is experimental, off until you turn it on, or reached only through a separate program (add a `note`). `plugin` is only for plugins the app itself loads.
+- **AI-drafted claims are welcome** when every quote is exact. Every claim says "not checked" until a person opens its page and sets `checked`.
+
+### Draft claims from a README
+
+The registry tool can draft claims for you. It uses no AI: it looks for sentences in the app's README and GitHub topics that name a feature the way search reads them. It needs an index for the list of apps:
+
+```
+curl -sO https://rustyard.store/api/v1/index.json
+GITHUB_TOKEN=... cargo run -q -p rustyard-core --bin rustyard-registry -- suggest registry index.json <id>...
+```
+
+- It prints drafts as TOML, each with the heading its sentence is under. With no ids, it drafts for every app.
+- `--write` adds them to the end of `registry/claims/<id>.toml` without touching what is there, and writes nothing if the file would then fail the checks.
+- A draft is only `yes`, or `planned` for unchecked tasks (`- [ ]`) and roadmap sentences. It never drafts `no`, `partial` or `plugin`.
+- It skips features the app already has a claim for; sentences that say the app lacks or dropped a feature, or gets it from a plugin; experimental and paid features; sections about limits, comparisons and installing; code; READMEs that are not Markdown; and topics that don't say what the app does.
+
+**Drafts are a start, not claims.** About 3 in 10 use a feature's word in another sense, such as Markdown export for Markdown support. Open the page, read each sentence, fix the state and delete what is wrong before you commit.
+
+### Check the quotes
+
+```
+cargo run -q -p rustyard-core --bin rustyard-registry -- quotes registry [<id>...]
+```
+
+- It fetches each evidence page and looks for the quote, word for word, in the text a reader sees: no tags, images, link targets or Markdown marks.
+- It fails when a quote is not on its page, or the page is gone. A page it cannot fetch for another reason is listed apart and does not fail the check.
+- An `upstream` claim whose evidence is the repository itself (`https://github.com/<owner>/<repo>`) must quote one of its topics or words from its GitHub description.
+
+### Add a feature
+
+Add a `[[feature]]` to `registry/features.toml`:
+
+```toml
+[[feature]]
+id = "session-restore"
+name = "Session restore"
+aliases = ["restore session", "reopen last session"]   # other words people search for
+applies_to = ["development", "productivity", "terminal"]   # leave it out for all categories
+description = "Reopens the windows, tabs and files you had open when you last quit."
+```
+
+- `applies_to` lists categories from `data`, `development`, `games`, `productivity`, `server`, `social`, `system` and `terminal`.
+- `description` is one plain line of at most 240 characters.
+- Name a feature by what it is, not what it lacks ("Telemetry-free", not "No telemetry"), so "Telemetry-free: No" still reads clearly.
+- A renamed feature keeps its old id in `renamed_from`. When the meaning changes, give it a new id instead.
+
+Search reads names and aliases in every query, so choose them with care:
+
+- Each alias is a phrase people type for this feature, not an ordinary word with other meanings: "task runner", not "tasks".
+- A plural ending in "s" and a long word ending in "ing" are read like their stem, so "split pane" and "split panes" are one alias. Other plurals ("sql queries") need their own.
+- No name, alias or id may be the name, an alias or the maker of a program in [`registry/incumbents.toml`](registry/incumbents.toml), so "vim" still finds what replaces Vim.
+- An alias cannot be only a word search skips, such as "app", "with", "no" or "without", and cannot contain a word about replacing ("alternative", "instead", "replace", "replacement", "replaces"), since search reads those as naming a program.
+
+To see how a query reads, run `rustyard resolve <words>`, or use `resolve_features` on either [MCP server](docs/MCP.md#features) or [`/v1/resolve`](docs/API.md#read-words-as-features).
+
+### Check your changes
+
+The Registry workflow checks both files. To check them yourself:
+
+```
+cargo run -q -p rustyard-core --bin rustyard-registry -- validate registry
+```
 
 ## Manifest reference
 
@@ -86,8 +193,9 @@ Rustyard offers your latest stable release, the one GitHub marks as Latest, with
 id = "jj"                    # when it should differ from the file name
 description = "..."          # replaces the GitHub description
 icon = "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/logo.png"
-                             # square PNG or JPEG; only personal repos need it,
-                             # organisations get their avatar automatically
+                             # square PNG or JPEG; organisations get their avatar,
+                             # and personal repos get an icon found in the repo
+                             # (an `icons/` folder, `icon.png`, `<app>-icon.png`)
 binaries = ["rg"]            # programs to put on PATH (detected when left out)
 gui = true                   # a windowed app
 kind = "application"         # or "library" / "framework": searchable, never installed
@@ -166,6 +274,8 @@ package = "gitui"
 
 Without `arches`, a pattern counts for every CPU of that system, which is right for universal macOS builds.
 
+An override is the only source Rustyard uses on that system: if the release has no matching file, the install stops instead of trying package managers. Leave the override out when a package manager should be the fallback.
+
 ## Work on Rustyard
 
 ```
@@ -201,7 +311,18 @@ Releases are automatic: the version, tag, signed binaries and every package chan
 
 ## Maintainers
 
-A pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`) merges itself once every [New app check](#how-a-new-app-is-checked) and CI pass. To stop that, add the `hold` label. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. A check that waits runs again on its own (the New app recheck workflow, hourly). The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. The source review runs at most 5 times a day for one contributor without write access and 100 times a day in all; past that it asks for a maintainer, and a maintainer's re-run is not counted.
+Every pull request that adds an app carries one label that says whose turn it is:
+
+| Label | Whose turn |
+| --- | --- |
+| `checking` | No one yet: the New app check is running or waiting for VirusTotal. |
+| `waiting on author` | The contributor's: the check found something to fix, or a maintainer asked for changes. |
+| `waiting on maintainer` | A maintainer's: the check could not decide, or the contributor answered. |
+| `ready to merge` | No one: every check passed, and it merges itself once CI passes. |
+
+A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place and the pull request does not merge itself.
+
+A pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`) merges itself once every [New app check](#how-a-new-app-is-checked) and CI pass. To stop that, add the `hold` label. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request that only adds apps, add the `recheck` label: the check takes it off when it finishes, so it can be added again. A check that waits runs again on its own (the New app recheck workflow, hourly). The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. The source review runs at most 5 times a day for one contributor without write access and 100 times a day in all; past that it asks for a maintainer, and a maintainer's re-run is not counted.
 
 [`registry/security.toml`](registry/security.toml) pulls releases and accepts upstream changes. A merge publishes a new index within minutes.
 
