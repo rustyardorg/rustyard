@@ -50,7 +50,7 @@ pub fn client() -> Result<&'static Client> {
         .build()
         .map_err(|e| {
             let cause = std::error::Error::source(&e).map(|s| format!(" ({s})")).unwrap_or_default();
-            Error::new(format!(
+            Error::network(format!(
                 "cannot make secure connections{cause}. If this system has no trusted root certificates, install the ca-certificates package."
             ))
         })?;

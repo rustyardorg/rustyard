@@ -57,7 +57,7 @@ impl Error {
         Error(msg.into(), ErrorKind::Network)
     }
 
-    /// Whether there was no complete answer: no connection, a timeout, or a
+    /// Whether there was no complete answer: no secure connection, a timeout, or a
     /// connection lost halfway. An HTTP error status is an answer.
     pub fn is_network(&self) -> bool {
         self.1 == ErrorKind::Network
