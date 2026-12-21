@@ -615,10 +615,10 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels,isDraft,headRefOid \
-            --jq '[.isDraft, .headRefOid, ([.labels[].name] | index("hold") != null)] | @tsv')
-          IFS=$'\t' read -r draft head hold <<<"$state"
-          if [ "$draft" = true ] || [ "$hold" = true ] || [ "$head" != "$SHA" ]; then
-            echo "why=it changed, is a draft or is on hold." >> "$GITHUB_OUTPUT"
+            --jq '[.isDraft, .headRefOid, ([.labels[].name] | index("hold") != null, index("merge") != null)] | @tsv')
+          IFS=$'\t' read -r draft head hold wanted <<<"$state"
+          if [ "$draft" = true ] || [ "$hold" = true ] || [ "$head" != "$SHA" ] || [ "$wanted" != true ]; then
+            echo "why=it changed, is a draft, is on hold or lost the merge label." >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA" \
