@@ -570,6 +570,11 @@ name = "nginx"
 commands = ["nginx"]
 
 [[incumbent]]
+id = "caddy"
+name = "Caddy"
+commands = ["caddy"]
+
+[[incumbent]]
 id = "haproxy"
 name = "HAProxy"
 commands = ["haproxy"]
@@ -1086,6 +1091,13 @@ name = "IntelliJ IDEA Ultimate"
 maker = "JetBrains"
 aliases = ["IntelliJ IDEA", "IntelliJ IDEA with Ultimate"]
 apps = ["IntelliJ IDEA", "IntelliJ IDEA Ultimate"]
+
+[[incumbent]]
+id = "serviio"
+name = "Serviio"
+aliases = ["Serviio Media Server"]
+commands = ["serviio"]
+apps = ["Serviio", "Serviio Console"]
 
 [[incumbent]]
 id = "plex"
@@ -2049,3 +2061,107 @@ commands = ["pkill"]
 id = "gobgp"
 name = "GoBGP"
 commands = ["gobgpd", "gobgp"]
+
+[[incumbent]]
+id = "mqtt-explorer"
+name = "MQTT Explorer"
+maker = "Thomas Nordquist"
+aliases = ["MQTTExplorer"]
+apps = ["MQTT Explorer"]
+
+[[incumbent]]
+id = "mqttx"
+name = "MQTTX"
+maker = "EMQ"
+aliases = ["MQTT X"]
+commands = ["mqttx"]
+apps = ["MQTTX"]
+
+[[incumbent]]
+id = "docs-mcp-server"
+name = "Grounded Docs MCP Server"
+aliases = ["docs-mcp-server", "Grounded Docs"]
+commands = ["docs-mcp-server"]
+
+[[incumbent]]
+id = "deepl"
+name = "DeepL"
+aliases = ["DeepL Translate", "DeepL for Windows"]
+apps = ["DeepL"]
+
+[[incumbent]]
+id = "minidlna"
+name = "MiniDLNA"
+aliases = ["ReadyMedia"]
+commands = ["minidlnad", "minidlna"]
+apps = ["MiniDLNA", "ReadyMedia"]
+
+[[incumbent]]
+id = "universal-media-server"
+name = "Universal Media Server"
+aliases = ["UMS"]
+apps = ["Universal Media Server"]
+
+[[incumbent]]
+id = "gerbera"
+name = "Gerbera"
+aliases = ["MediaTomb"]
+commands = ["gerbera"]
+apps = ["Gerbera"]
+
+[[incumbent]]
+id = "minecraft"
+name = "Minecraft"
+maker = "Mojang"
+aliases = ["Minecraft Launcher", "Minecraft: Java Edition"]
+apps = ["Minecraft", "Minecraft Launcher"]
+
+
+[[incumbent]]
+id = "prism-launcher"
+name = "Prism Launcher"
+aliases = ["PrismLauncher"]
+commands = ["prismlauncher"]
+apps = ["Prism Launcher", "PrismLauncher"]
+
+[[incumbent]]
+id = "wallpaper-engine"
+name = "Wallpaper Engine"
+maker = "Kristjan Skutta"
+apps = ["Wallpaper Engine"]
+os = ["windows"]
+
+[[incumbent]]
+id = "lively-wallpaper"
+name = "Lively Wallpaper"
+aliases = ["Lively"]
+apps = ["Lively Wallpaper"]
+os = ["windows"]
+
+[[incumbent]]
+id = "everything"
+name = "Everything"
+maker = "voidtools"
+aliases = ["voidtools everything"]
+commands = ["es", "everything"]
+apps = ["Everything"]
+os = ["windows"]
+
+[[incumbent]]
+id = "bruno"
+name = "Bruno"
+aliases = ["usebruno"]
+commands = ["bru"]
+apps = ["Bruno"]
+
+[[incumbent]]
+id = "hoppscotch"
+name = "Hoppscotch"
+commands = ["hopp"]
+apps = ["Hoppscotch"]
+
+[[incumbent]]
+id = "orbitdrop"
+name = "OrbitDrop"
+apps = ["OrbitDrop"]
+os = ["windows"]

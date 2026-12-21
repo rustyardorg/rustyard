@@ -14,9 +14,10 @@ pub enum Outcome {
     /// Found something people are told about, such as a crate with a known
     /// vulnerability. It does not stop the listing.
     Noted,
-    /// Where the app comes from could not be confirmed. That does not stop
-    /// the listing: without proof of its build it goes without the Verified
-    /// build badge.
+    /// Something that cannot show harm could not be confirmed, such as where
+    /// the app comes from or a sandbox run with no Linux program. That does
+    /// not stop the listing: without proof of its build it is labelled
+    /// Unverified build.
     Unproven,
     /// Not yet: the check runs again on its own at `until`.
     Wait,
@@ -131,9 +132,27 @@ pub struct Verdict {
     pub until: Option<String>,
 }
 
-/// Checks of who made the app and how its files got onto GitHub, not of
-/// what they do. When one cannot decide, the app is still listed.
-const ORIGIN: [&str; 2] = [super::review::PROVENANCE, super::review::PUBLISHER];
+/// The only checks that can stop an app: whether its files or its source
+/// look like malware, and whether its manifest could be read at all.
+const DECIDES: [&str; 3] = [super::review::VIRUSTOTAL, SOURCE, super::review::MANIFEST];
+
+/// Checks of who made the app and whether its files were built from its
+/// source, not of what they do. When one cannot decide, the app is labelled
+/// Unverified build when the build is not proven.
+const ORIGIN: [&str; 3] = [super::review::PROVENANCE, super::review::PUBLISHER, BUILD];
+
+/// A check outside [`DECIDES`] that did not pass is told, not obeyed: ➖ for
+/// where the app comes from, ⚠️ for anything else it found.
+fn advise_only(c: &mut Check) {
+    if c.outcome < Outcome::Human || DECIDES.contains(&c.name.as_str()) {
+        return;
+    }
+    c.outcome = if ORIGIN.contains(&c.name.as_str()) {
+        Outcome::Unproven
+    } else {
+        Outcome::Noted
+    };
+}
 
 /// Marks the workflow's comment, so a later run edits it instead of adding one.
 pub const MARKER: &str = "<!-- rustyard-review -->";
@@ -152,16 +171,18 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
         for name in expected {
             match parts.iter().find(|p| p.app == app.id && p.check.name == name) {
                 Some(p) => app.checks.push(p.check.clone()),
-                None => app
-                    .checks
-                    .push(Check::new(name, Outcome::Human, "Did not run: see the workflow's log.")),
+                None => {
+                    let outcome = if DECIDES.contains(&name) {
+                        Outcome::Human
+                    } else {
+                        Outcome::Unproven
+                    };
+                    app.checks
+                        .push(Check::new(name, outcome, "Did not run: see the workflow's log."))
+                }
             }
         }
-        for c in &mut app.checks {
-            if c.outcome == Outcome::Human && ORIGIN.contains(&c.name.as_str()) {
-                c.outcome = Outcome::Unproven;
-            }
-        }
+        app.checks.iter_mut().for_each(advise_only);
     }
     let worst = |a: &AppReview| a.checks.iter().map(|c| c.outcome).max().unwrap_or(Outcome::Pass);
     let outcome = apps.iter().map(worst).max().unwrap_or(Outcome::Pass);
@@ -177,18 +198,23 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
     let head = match outcome {
         Outcome::Pass if auto => "✅ Every check passed. It merges on its own once CI passes.".to_string(),
         Outcome::Pass => "✅ Every check passed. Ready for a maintainer's review.".to_string(),
-        Outcome::Noted | Outcome::Unproven if auto => "✅ Every check that decides passed. It merges on its own once CI passes. \
-             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
-            .to_string(),
+        Outcome::Noted | Outcome::Unproven if auto => {
+            "✅ Every check that decides passed. It merges on its own once CI passes. \
+             ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
+                .to_string()
+        }
         Outcome::Noted | Outcome::Unproven => "✅ Every check that decides passed. Ready for a maintainer's review. \
-             ⚠️ marks what Rustyard tells people about the app, and ➖ what could not be confirmed: neither stops the listing."
+             ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
             .to_string(),
         Outcome::Wait => match &until {
             Some(t) => format!("⏳ Not yet: this check runs again on its own after {t}."),
             None => "⏳ Not yet: a maintainer can re-run this check later.".to_string(),
         },
-        Outcome::Human => "👀 Some checks could not decide. A maintainer will look at it.".to_string(),
-        Outcome::Fail => "❌ Not ready to merge: see below. A maintainer will look at it with you.".to_string(),
+        Outcome::Human => format!("👀 A maintainer decides on:\n\n{}", reasons(&apps, outcome)),
+        Outcome::Fail => format!(
+            "❌ Not ready to merge:\n\n{}\nA maintainer will look at it with you.",
+            reasons(&apps, outcome)
+        ),
     };
     let mut body = String::new();
     for app in &apps {
@@ -227,6 +253,8 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
         .unwrap_or_default();
     let comment = format!(
         "{MARKER}\n{recheck}## New app check\n\n{head}\n\n{body}{badges}---\n\
+         To run the check again, for example after a new release, a maintainer adds the `recheck` label. \
+         A push that changes no manifest does not run it again.\n\n\
          Each new app is checked before it is listed: how its files were built, what its source does, \
          what it does when it runs, who publishes it and, for a new project, VirusTotal's verdict. \
          [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n"
@@ -236,6 +264,22 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option
         outcome,
         until,
     })
+}
+
+/// One line for each check that gave `outcome`, the one that decides the verdict.
+fn reasons(apps: &[AppReview], outcome: Outcome) -> String {
+    apps.iter()
+        .flat_map(|a| a.checks.iter().map(move |c| (a, c)))
+        .filter(|(_, c)| c.outcome == outcome)
+        .map(|(a, c)| {
+            let app = if apps.len() > 1 {
+                format!(" (`{}`)", plain(&a.id))
+            } else {
+                String::new()
+            };
+            format!("- **{}**{app}: {}\n", c.name, one_line(&c.detail))
+        })
+        .collect()
 }
 
 /// For the person who opened the pull request, when they make the app and a
@@ -248,6 +292,7 @@ fn maker_help(app: &AppReview) -> String {
         .checks
         .iter()
         .filter(|c| c.outcome > Outcome::Pass && c.outcome != Outcome::Wait)
+        .filter(|c| !c.detail.starts_with("Not run") && !c.detail.starts_with("Did not run"))
         .filter_map(|c| tip(&c.name, c.outcome).map(|t| format!("- **{}:** {t}\n", c.name)))
         .collect();
     if tips.is_empty() {
@@ -671,7 +716,9 @@ fn written_path(call: &str) -> Option<String> {
         | "linkat" | "rename" | "renameat" | "renameat2" | "chmod" | "fchmodat" | "truncate" => true,
         _ => false,
     };
-    if !writes {
+    // `mkdir -p` asks for each parent, and a folder that is already there is
+    // left as it was. An AppImage's runtime does this for `/tmp`.
+    if !writes || (matches!(name, "mkdir" | "mkdirat") && call.contains("= -1 EEXIST")) {
         return None;
     }
     let mut strings = Vec::new();
@@ -796,11 +843,8 @@ mod tests {
             }],
         });
         let v = verdict(vec![downloads], parts, true).unwrap();
-        assert_eq!(
-            v.outcome,
-            Outcome::Human,
-            "a build that does not match still needs a maintainer"
-        );
+        assert_eq!(v.outcome, Outcome::Unproven, "a build that does not match is listed");
+        assert!(v.comment.contains("| Build match | ➖"), "{}", v.comment);
     }
 
     #[test]
@@ -813,13 +857,46 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_part_needs_a_maintainer() {
+    fn a_missing_source_review_needs_a_maintainer() {
+        let mut parts = passed("tool");
+        parts.retain(|p| p.check.name != SOURCE);
+        let v = verdict(vec![app("tool", &[Outcome::Pass])], parts, true).unwrap();
+        assert_eq!(v.outcome, Outcome::Human);
+        assert!(v.comment.contains("| Source review | 👀 Did not run"));
+        assert!(!v.comment.contains("After the merge"));
+
         let mut parts = passed("tool");
         parts.retain(|p| p.check.name != SANDBOX);
         let v = verdict(vec![app("tool", &[Outcome::Pass])], parts, true).unwrap();
+        assert_eq!(v.outcome, Outcome::Unproven);
+        assert!(v.comment.contains("| Sandbox run | ➖ Did not run"));
+    }
+
+    #[test]
+    fn only_virustotal_and_the_source_review_stop_it() {
+        let parts = vec![
+            part("tool", DEPENDENCIES, Outcome::Human),
+            part("tool", FLAGS, Outcome::Human),
+            part("tool", SOURCE, Outcome::Pass),
+            part("tool", SANDBOX, Outcome::Fail),
+        ];
+        let v = verdict(vec![app("tool", &[Outcome::Pass])], parts.clone(), true).unwrap();
+        assert_eq!(v.outcome, Outcome::Noted);
+        assert!(v.comment.contains("merges on its own"), "{}", v.comment);
+        assert!(v.comment.contains("| Red flags | ⚠️ y |"), "{}", v.comment);
+        assert!(v.comment.contains("| Sandbox run | ⚠️ y |"), "{}", v.comment);
+
+        let mut flagged = app("tool", &[Outcome::Pass]);
+        flagged.checks.push(Check::new("VirusTotal", Outcome::Fail, "flagged"));
+        assert_eq!(
+            verdict(vec![flagged], parts.clone(), true).unwrap().outcome,
+            Outcome::Fail
+        );
+
+        let mut suspicious = parts;
+        suspicious[2] = part("tool", SOURCE, Outcome::Human);
+        let v = verdict(vec![app("tool", &[Outcome::Pass])], suspicious, true).unwrap();
         assert_eq!(v.outcome, Outcome::Human);
-        assert!(v.comment.contains("| Sandbox run | 👀 Did not run"));
-        assert!(!v.comment.contains("After the merge"));
     }
 
     #[test]
@@ -837,9 +914,45 @@ mod tests {
             (Outcome::Wait, Some("2026-12-22T10:00:00Z"))
         );
         assert!(v.comment.contains(&format!("{RECHECK}2026-12-22T10:00:00Z -->")));
-        let v = verdict(vec![waiting, app("b", &[Outcome::Fail])], parts, true).unwrap();
+        let mut flagged = app("b", &[Outcome::Pass]);
+        flagged.checks.push(Check::new("VirusTotal", Outcome::Fail, "flagged"));
+        let v = verdict(vec![waiting, flagged], parts, true).unwrap();
         assert_eq!((v.outcome, v.until), (Outcome::Fail, None));
         assert!(!v.comment.contains(RECHECK));
+    }
+
+    #[test]
+    fn the_comment_opens_with_what_decided_it() {
+        let mut flagged = app("tool", &[Outcome::Pass]);
+        flagged.checks.push(Check::new(
+            "VirusTotal",
+            Outcome::Fail,
+            "Kaspersky and Microsoft Defender flag `tool.exe`.",
+        ));
+        let v = verdict(vec![flagged], passed("tool"), true).unwrap();
+        let head = v.comment.split("### ").next().unwrap();
+        assert!(
+            head.contains(
+                "❌ Not ready to merge:\n\n- **VirusTotal**: Kaspersky and Microsoft Defender flag `tool.exe`."
+            ),
+            "{head}"
+        );
+
+        let mut parts = passed("a");
+        parts.extend(passed("b"));
+        parts.retain(|p| !(p.app == "b" && p.check.name == SOURCE));
+        let v = verdict(
+            vec![app("a", &[Outcome::Pass]), app("b", &[Outcome::Pass])],
+            parts,
+            true,
+        )
+        .unwrap();
+        let head = v.comment.split("### ").next().unwrap();
+        assert!(
+            head.contains("👀 A maintainer decides on:\n\n- **Source review** (`b`): Did not run"),
+            "{head}"
+        );
+        assert!(!head.contains("(`a`)"), "{head}");
     }
 
     #[test]
@@ -897,6 +1010,21 @@ memfd_create("x", MFD_CLOEXEC) = 4
                 "wrote outside its own folders: /etc/cron.d/x".into(),
                 "created an anonymous in-memory file (memfd_create)".into(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_is_already_there_is_not_a_write() {
+        let trace = r#"
+execve("/app/tool", ["/app/tool", "--help"], 0x7ffd) = 0
+mkdir("/tmp", 0755) = -1 EEXIST (File exists)
+mkdir("/tmp/appimage_extracted_64bf", 0755) = 0
+mkdirat(AT_FDCWD, "/usr", 0755) = -1 EEXIST (File exists)
+mkdir("/etc/x", 0755) = -1 EROFS (Read-only file system)
+"#;
+        assert_eq!(
+            sandbox_findings(trace, APP, HOME),
+            ["wrote outside its own folders: /etc/x"]
         );
     }
 
@@ -1012,6 +1140,34 @@ write(1, "\0\1\0\0\0\1\0\0\0\0\0\0 not a lookup\n", 26) = 26
             v.comment
         );
         assert!(!v.comment.contains("- **Sandbox run:**"), "{}", v.comment);
+    }
+
+    #[test]
+    fn a_paused_source_review_gives_the_maker_no_tip() {
+        let mut a = app("tool", &[Outcome::Pass]);
+        a.maker = Some("octo-cat".into());
+        let mut parts = passed("tool");
+        parts.retain(|p| p.check.name != SOURCE);
+        parts.push(Part {
+            app: "tool".into(),
+            check: Check::new(
+                SOURCE,
+                Outcome::Human,
+                "Not run: paused. A maintainer starts it with the source review label.",
+            ),
+        });
+        let v = verdict(vec![a], parts, true).unwrap();
+        assert!(
+            v.comment
+                .contains("👀 A maintainer decides on:\n\n- **Source review**: Not run: paused."),
+            "{}",
+            v.comment
+        );
+        assert!(
+            !v.comment.contains("- **Source review:** each finding"),
+            "{}",
+            v.comment
+        );
     }
 
     #[test]
