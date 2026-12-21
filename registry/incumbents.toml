@@ -2165,3 +2165,14 @@ id = "orbitdrop"
 name = "OrbitDrop"
 apps = ["OrbitDrop"]
 os = ["windows"]
+
+[[incumbent]]
+id = "oh-my-zsh"
+name = "Oh My Zsh"
+aliases = ["omz"]
+commands = []
+
+[[incumbent]]
+id = "antigen"
+name = "Antigen"
+commands = []
