@@ -18,6 +18,8 @@ name: New app check
 #   the pull request only adds apps, and to registry/incumbents.toml only the
 #   programs they replace, it merges once CI passes. Such an app is listed
 #   without the Verified build badge, which the Registry workflow sets.
+#   The job passes whatever the checks found: its comment and the
+#   `waiting on author` or `waiting on maintainer` label say whose turn it is.
 #
 # pull_request_target gives pull requests from forks the keys, so every job
 # runs only the base branch's code and treats what the pull request submits
@@ -337,11 +339,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/recheck" > /dev/null 2>&1 || true
-      - name: Fail when a check failed
-        if: steps.verdict.outputs.outcome == 'fail' || steps.verdict.outputs.outcome == 'human'
-        run: |
-          echo "::error::Not ready to merge: see the New app check comment."
-          exit 1
 
   # Merges a pull request that only adds apps (and the programs they
   # replace), once every check passed and every other workflow on its commit
