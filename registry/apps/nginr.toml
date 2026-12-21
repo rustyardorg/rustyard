@@ -4,7 +4,7 @@ icon = "https://raw.githubusercontent.com/svviitzerland/nginr/dev/assets/icon.pn
 category = "server"
 alternatives_to = [
   { name = "nginx", relation = "partial",
-    notes = "Serves static files, reverse proxies with load balancing and gets certificates on its own, and can import an nginx config. Missing: HTTP/3, sendfile, mail and stream proxying, and third-party modules. Keep nginx if you need those.",
+    notes = "Serves static files, reverse proxies HTTP and TCP with load balancing, gets certificates on its own, and can import an nginx config. Missing: HTTP/3, sendfile, mail proxying and third-party modules. Keep nginx if you need those.",
     compared_on = "linux",
     checked = "2026-12-21" },
   { name = "caddy", relation = "partial",
