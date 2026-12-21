@@ -1093,6 +1093,13 @@ aliases = ["IntelliJ IDEA", "IntelliJ IDEA with Ultimate"]
 apps = ["IntelliJ IDEA", "IntelliJ IDEA Ultimate"]
 
 [[incumbent]]
+id = "serviio"
+name = "Serviio"
+aliases = ["Serviio Media Server"]
+commands = ["serviio"]
+apps = ["Serviio", "Serviio Console"]
+
+[[incumbent]]
 id = "plex"
 name = "Plex Media Server"
 aliases = ["Plex", "PMS"]
@@ -2103,11 +2110,6 @@ commands = ["gerbera"]
 apps = ["Gerbera"]
 
 [[incumbent]]
-id = "serviio"
-name = "Serviio"
-apps = ["Serviio", "Serviio Console"]
-
-[[incumbent]]
 id = "minecraft"
 name = "Minecraft"
 maker = "Mojang"
@@ -2125,21 +2127,41 @@ apps = ["Prism Launcher", "PrismLauncher"]
 [[incumbent]]
 id = "wallpaper-engine"
 name = "Wallpaper Engine"
-aliases = ["live wallpaper"]
+maker = "Kristjan Skutta"
 apps = ["Wallpaper Engine"]
 os = ["windows"]
 
 [[incumbent]]
-id = "bcuninstaller"
-name = "Bulk Crap Uninstaller"
-aliases = ["BCUninstaller", "BCU"]
-apps = ["BCUninstaller", "Bulk Crap Uninstaller"]
+id = "lively-wallpaper"
+name = "Lively Wallpaper"
+aliases = ["Lively"]
+apps = ["Lively Wallpaper"]
 os = ["windows"]
 
 [[incumbent]]
-id = "revo-uninstaller"
-name = "Revo Uninstaller"
-maker = "VS Revo Group"
-aliases = ["Revo Uninstaller Pro"]
-apps = ["Revo Uninstaller", "Revo Uninstaller Pro"]
+id = "everything"
+name = "Everything"
+maker = "voidtools"
+aliases = ["voidtools everything"]
+commands = ["es", "everything"]
+apps = ["Everything"]
+os = ["windows"]
+
+[[incumbent]]
+id = "bruno"
+name = "Bruno"
+aliases = ["usebruno"]
+commands = ["bru"]
+apps = ["Bruno"]
+
+[[incumbent]]
+id = "hoppscotch"
+name = "Hoppscotch"
+commands = ["hopp"]
+apps = ["Hoppscotch"]
+
+[[incumbent]]
+id = "orbitdrop"
+name = "OrbitDrop"
+apps = ["OrbitDrop"]
 os = ["windows"]

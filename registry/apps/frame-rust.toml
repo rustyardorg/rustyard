@@ -1,17 +1,16 @@
 name = "frame-rust"
 repository = "https://github.com/aliumutidiz/frame-rust"
-description = "A lightweight live wallpaper engine for Windows 10 and 11: video, web pages, Live2D, apps and Wallpaper Engine scenes."
 category = "system"
 icon = "https://raw.githubusercontent.com/aliumutidiz/frame-rust/HEAD/crates/ui/assets/logo.png"
-gui = true
 alternatives_to = [
-  { name = "wallpaper-engine", relation = "partial",
-    notes = "Plays videos, images, GIFs, web pages, Live2D models and apps as wallpapers on their own, and pauses for fullscreen apps, on battery and when the screen is locked. Wallpaper Engine scenes and Steam Workshop items still need Wallpaper Engine installed from Steam, because it loads them from there, and its README says some scene effects, 3D lighting and shadows can look different. Its docs do not mention an editor for making wallpapers. Keep Wallpaper Engine if you make wallpapers or a scene you use renders wrong. Compared from both projects' documentation, not by running them.",
-    compared_on = "windows",
-    checked = "2026-12-21" },
+  { name = "wallpaper-engine", relation = "partial", notes = "Plays Wallpaper Engine scenes, video, web, application, and Live2D wallpapers. Scenes and Steam Workshop items need Wallpaper Engine installed through Steam. Missing: the scene editor and Workshop downloads without Steam; some complex 3D or custom-shader scenes look different. Keep Wallpaper Engine if you use scenes or Workshop items.", compared_on = "windows", checked = "2026-12-21" },
+  { name = "lively-wallpaper", relation = "partial", notes = "Plays video, web, application, Live2D, and Wallpaper Engine scene wallpapers on Windows 10/11. Scenes need Wallpaper Engine installed through Steam. Missing: screensaver mode and Lively's built-in gallery. Keep Lively Wallpaper if you rely on screensaver mode.", compared_on = "windows", checked = "2026-12-21" },
 ]
+binaries = ["frame-rust"]
+gui = true
+keywords = ["wallpaper", "live-wallpaper", "desktop", "wallpaper-engine", "live2d", "wgpu", "mpv"]
 
 [install.windows]
-type = "msi"
-asset_pattern = "frame-rust-*-win64-setup.msi"
+type = "zip"
+asset_pattern = "frame-rust-*-win64-portable.zip"
 arches = ["x86_64"]
