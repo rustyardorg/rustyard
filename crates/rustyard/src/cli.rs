@@ -610,7 +610,14 @@ fn update_self(ctx: &Ctx, yes: bool, auto: bool) -> Result<()> {
 fn install_one(ctx: &Ctx, id: &str, yes: bool, verb: &str) -> Result<bool> {
     let app = ctx.app(id)?;
     let installed = receipts::load(&ctx.paths, app.id());
-    let plan = install::plan_for(app, &ctx.host, &ctx.config, installed.as_ref(), &ctx.index.blocked)?;
+    let mut plan = install::plan_for(app, &ctx.host, &ctx.config, installed.as_ref(), &ctx.index.blocked)?;
+    // A download would put a second copy next to one a package manager has.
+    if installed.is_none()
+        && matches!(plan.action, Action::Download { .. })
+        && let [here] = oxidize::installed([app], &ctx.host).as_slice()
+    {
+        plan = install::adopt(app, here, &ctx.index.blocked)?;
+    }
     if !approve(app, &plan, yes, verb)? {
         return Ok(false);
     }
@@ -1254,6 +1261,16 @@ pub fn run(cmd: Command) -> Result<()> {
                 if !f.partial_rust.is_empty() {
                     let ids: Vec<&str> = f.partial_rust.iter().map(|a| a.id()).collect();
                     say!("  Also partly written in Rust: {}", ids.join(", "));
+                }
+            }
+            let unmanaged: Vec<_> = oxidize::installed(&ctx.index.apps, &ctx.host)
+                .into_iter()
+                .filter(|p| !installed.iter().any(|r| r.id == p.id))
+                .collect();
+            if !unmanaged.is_empty() {
+                say!("\nInstalled without Rustyard. `rustyard install <app>` lets Rustyard manage one as it is:");
+                for p in unmanaged {
+                    say!("  {:<14} {} package `{}`", p.id, p.manager.label(), p.package);
                 }
             }
             say!(
