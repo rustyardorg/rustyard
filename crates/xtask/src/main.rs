@@ -5,7 +5,9 @@ mod packages;
 mod programs;
 mod release_thanks;
 mod set_version;
+mod site_parity;
 mod site_web;
+mod votes;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,6 +21,15 @@ const USAGE: &str = "usage:
                                       build, sign and zip the universal Rustyard.app
   cargo xtask site-web                build the website's browser code (Rust, as WebAssembly)
                                       into target/site-web, for rustyard-site
+  cargo xtask site-parity <rustyard> <site-dir> <site-web-dir> [<index.json>]
+                                      check that the website searches like `rustyard search`
+  cargo xtask votes pending           app requests that wait for a decision
+  cargo xtask votes approve <id>      show one on the site
+  cargo xtask votes reject <id>       never show it, and take no more votes
+  cargo xtask votes building <id>     mark it as being built, or take the mark off
+  cargo xtask votes rename <id> <name>
+                                      correct how it is spelled
+  cargo xtask votes misses            the searches that failed most
   cargo xtask release-thanks <range>  print release notes that thank the people outside the
                                       team whose merged pull requests are in a git range
 
@@ -28,6 +39,11 @@ which edits your user PATH.
 
 site-web needs the wasm32-unknown-unknown target. It installs the wasm-bindgen CLI
 of the version Cargo.lock holds when that one is missing.
+
+site-parity needs Node, a site built from the same index (registry/index.json unless given)
+and what site-web wrote.
+
+votes needs `npx wrangler login`. D1_WHERE=--local uses the database of `wrangler dev`.
 
 release-thanks asks GitHub with the gh CLI which pull request each commit came from, for
 GITHUB_REPOSITORY or else rustyardorg/rustyard.
@@ -56,6 +72,14 @@ fn main() -> ExitCode {
             Path::new(out),
         ),
         ["site-web"] => site_web::run(&workspace_root()),
+        ["site-parity", rustyard, site, web, index @ ..] if index.len() <= 1 => site_parity::run(
+            &workspace_root(),
+            Path::new(rustyard),
+            Path::new(site),
+            Path::new(web),
+            index.first().map(Path::new),
+        ),
+        ["votes", args @ ..] => votes::run(&workspace_root(), args),
         ["release-thanks", range] => release_thanks::run(range),
         _ => Err(USAGE.to_string()),
     };
