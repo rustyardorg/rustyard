@@ -8,15 +8,20 @@
 //!    manager → building from source with Cargo. Updates stay with whatever
 //!    installed the application ([`plan_for`]). Nothing is downloaded or
 //!    changed yet; the plan is shown to the user for explicit approval.
-//! 2. [`execute`] downloads into a private staging directory, verifies the
-//!    checksum, extracts safely, swaps the result into place atomically and
-//!    writes a receipt listing every file it created.
+//! 2. [`execute`] downloads into a private staging directory ([`fetch`]),
+//!    then verifies the checksum, extracts safely, swaps the result into
+//!    place atomically and writes a receipt listing every file it created
+//!    ([`complete`]). [`fetch_ahead`] downloads for several apps at once and
+//!    hands them back one by one, in order.
 //! 3. [`uninstall`] removes exactly the files in the receipt, and only if
 //!    they are inside Rustyard's own directories.
 
+mod ahead;
 #[cfg(test)]
 mod finish_tests;
 mod launch;
+#[cfg(test)]
+mod layout_tests;
 mod place;
 mod plan;
 #[cfg(test)]
@@ -24,15 +29,15 @@ mod tests;
 #[cfg(test)]
 mod unattended_tests;
 
+pub use ahead::fetch_ahead;
 pub use launch::launch;
 use launch::open_installer;
 pub(crate) use place::make_executable;
 use place::*;
 pub(crate) use plan::download_action;
-use plan::package_task;
+pub use plan::{Action, Check, Host, PackageJob, Plan, plan, plan_for};
 #[cfg(test)]
-use plan::plan_with;
-pub use plan::{Action, Check, Host, Plan, plan, plan_for};
+use plan::{adopt_if_present, plan_with};
 
 use crate::archive::{self, Extracted};
 use crate::assets::{self, Asset, Filter, Format, Resolution};
@@ -44,7 +49,7 @@ use crate::platform::{Os, Platform};
 use crate::policy::Block;
 use crate::receipts::{self, Method, Receipt, Verification};
 use crate::registry::{App, Index};
-use crate::{Error, Result, bail, github, io_at, net, start_menu, version};
+use crate::{Error, Result, bail, io_at, net, start_menu, version};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -63,9 +68,11 @@ pub enum Progress {
     Run(String),
     /// What the command started by `Run` has printed so far.
     Output(crate::console::Output),
+    /// The download of [`fetch_ahead`] failed, before its turn to be placed.
+    Failed(String),
 }
 
-/// Removes the staging directory however `execute` ends.
+/// Removes the staging directory however the install ends.
 pub(crate) struct Cleanup(pub(crate) PathBuf);
 impl Drop for Cleanup {
     fn drop(&mut self) {
@@ -89,7 +96,8 @@ pub fn tidy(paths: &Paths) {
 fn tidy_at(paths: &Paths, now: u64) {
     let old = |time: u64, max: u64| now.saturating_sub(time) > max;
     for e in fs::read_dir(&paths.staging).into_iter().flatten().flatten() {
-        // `<id>-<pid>-<time>`, as `execute` and the self-update name them.
+        // `<id>-<pid>-<number>-<time>`, as `stage` names them, or without the
+        // number, as the self-update does.
         let started = e.file_name().to_str().and_then(|n| n.rsplit('-').next()?.parse().ok());
         if started.is_some_and(|t| old(t, STAGE_MAX_AGE)) {
             let _ = remove_path(&e.path());
@@ -211,6 +219,64 @@ pub struct Installed {
     pub note: Option<String>,
 }
 
+/// A finished download in a staging folder of its own. Nothing about it is
+/// trusted yet: [`complete`] checks it right before it is used.
+pub struct Download {
+    stage: Cleanup,
+    file: PathBuf,
+    /// The hash of what the server sent.
+    sha256: String,
+    sums: ChecksumFetch,
+}
+
+/// A new staging folder that no other install uses, in this process or another.
+fn stage(paths: &Paths, id: &str) -> Result<Cleanup> {
+    fs::create_dir_all(&paths.staging).map_err(io_at("create", &paths.staging))?;
+    let mut number = 0;
+    loop {
+        let name = format!("{id}-{}-{number}-{}", std::process::id(), receipts::now());
+        let dir = paths.staging.join(name);
+        match fs::create_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
+            made => return made.map(|()| Cleanup(dir.clone())).map_err(io_at("create", &dir)),
+        }
+    }
+}
+
+/// Download what `plan` installs, and nothing more. `None` when a package
+/// manager does the work. May run for several plans at once.
+pub fn fetch(plan: &Plan, paths: &Paths, progress: &mut dyn FnMut(Progress)) -> Result<Option<Download>> {
+    fetch_with(&net::download, plan, paths, progress)
+}
+
+type Get<'a> = &'a dyn Fn(&str, &Path, &mut dyn FnMut(u64, u64)) -> Result<String>;
+
+fn fetch_with(
+    get: Get<'_>,
+    plan: &Plan,
+    paths: &Paths,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Option<Download>> {
+    let Action::Download {
+        url, file_name, check, ..
+    } = &plan.action
+    else {
+        return Ok(None);
+    };
+    let stage = stage(paths, &plan.id)?;
+    let file = stage.0.join("dl").join(sanitize_file_name(file_name));
+    let sums = ChecksumFetch::start(check);
+    let sha256 = get(url, &file, &mut |done, total| {
+        progress(Progress::Download { done, total })
+    })?;
+    Ok(Some(Download {
+        stage,
+        file,
+        sha256,
+        sums,
+    }))
+}
+
 /// `interactive` is true when a terminal is attached (CLI).
 pub fn execute(
     plan: &Plan,
@@ -221,6 +287,21 @@ pub fn execute(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed> {
     tidy(paths);
+    let download = fetch(plan, paths, progress)?;
+    complete(plan, app, host, paths, download, interactive, progress)
+}
+
+/// Verify what [`fetch`] downloaded for `plan` and put it in place, or let the
+/// package manager do its work. Only one at a time.
+pub fn complete(
+    plan: &Plan,
+    app: &App,
+    host: &Host,
+    paths: &Paths,
+    download: Option<Download>,
+    interactive: bool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Installed> {
     let base = Receipt {
         id: plan.id.clone(),
         name: plan.name.clone(),
@@ -239,25 +320,31 @@ pub fn execute(
         sha256: None,
     };
 
+    let _turn;
     let receipt = match &plan.action {
-        Action::Package {
-            manager,
-            package,
-            update,
-        } => {
-            let cmd = manager.command(package_task(*update), package)?;
-            if !update && manager.has_installed(package) {
+        Action::Package { manager, package, job } => {
+            if let Some(task) = job.task() {
+                let cmd = manager.command(task, package)?;
+                if *job == PackageJob::Install && manager.has_installed(package) {
+                    bail!(
+                        "{0} is already installed with {1}, but not by Rustyard. Install it again in Rustyard to let Rustyard manage it.",
+                        plan.name,
+                        manager.label()
+                    );
+                }
+                progress(Progress::Run(cmd.display()));
+                cmd.run(interactive)?;
+            } else if !manager.has_installed(package) {
                 bail!(
-                    "{0} is already installed with {1}, but not by Rustyard, so it was left as it is. Use {1} to update or remove it.",
+                    "{} is no longer installed with {}. Install it again in Rustyard.",
                     plan.name,
                     manager.label()
                 );
             }
-            progress(Progress::Run(cmd.display()));
-            cmd.run(interactive)?;
             // What the manager installed, which can be older than the
             // release the plan named.
             let version = manager.installed_version(package).unwrap_or(base.version.clone());
+            _turn = take_turn(paths);
             Receipt {
                 version,
                 method: Method::Package {
@@ -276,17 +363,22 @@ pub fn execute(
             check,
             ..
         } => {
-            let stage = paths
-                .staging
-                .join(format!("{}-{}-{}", plan.id, std::process::id(), receipts::now()));
-            fs::create_dir_all(&stage).map_err(io_at("create", &stage))?;
-            let _cleanup = Cleanup(stage.clone());
-            let dl = stage.join("dl").join(sanitize_file_name(file_name));
-            let sums = ChecksumFetch::start(check);
-            let sha = net::download(url, &dl, &mut |done, total| {
-                progress(Progress::Download { done, total })
-            })?;
+            let Some(Download {
+                stage: cleanup,
+                file: dl,
+                sha256: sha,
+                sums,
+            }) = download
+            else {
+                bail!("{file_name} was not downloaded");
+            };
+            let stage = &cleanup.0;
             progress(Progress::Verify);
+            // It may have waited for other installs since it was hashed.
+            if net::sha256_file(&dl)? != sha {
+                bail!("{file_name} changed on disk after it was downloaded, so nothing was installed.");
+            }
+            check.refuse_pulled(&plan.name, &sha)?;
             let verification = sums.verify(check, file_name, &sha)?;
             keeps_promise(plan.verification, verification, file_name)?;
             let base = Receipt {
@@ -300,7 +392,9 @@ pub fn execute(
                 f if f.is_archive() => {
                     progress(Progress::Extract);
                     let files = archive::extract(&dl, *f, &content)?;
+                    let (content, files) = open_nested(content, files, stage.join("inner"))?;
                     progress(Progress::Install);
+                    _turn = take_turn(paths);
                     place(
                         app,
                         host,
@@ -314,10 +408,10 @@ pub fn execute(
                     )?
                 }
                 Format::Binary | Format::AppImage => {
+                    let stem = app.manifest.binaries.first().map(String::as_str).unwrap_or(&plan.id);
                     let name = if *format == Format::AppImage {
-                        format!("{}.AppImage", plan.id)
+                        format!("{stem}.AppImage")
                     } else {
-                        let stem = app.manifest.binaries.first().map(String::as_str).unwrap_or(&plan.id);
                         format!("{stem}{}", host.platform.exe_suffix())
                     };
                     fs::create_dir_all(&content).map_err(io_at("create", &content))?;
@@ -330,6 +424,7 @@ pub fn execute(
                     }];
                     let gui = base.gui || *format == Format::AppImage;
                     progress(Progress::Install);
+                    _turn = take_turn(paths);
                     place(
                         app,
                         host,
@@ -347,6 +442,7 @@ pub fn execute(
                     progress(Progress::Extract);
                     copy_app_from_dmg(&dl, &stage.join("mnt"), &content)?;
                     progress(Progress::Install);
+                    _turn = take_turn(paths);
                     place(
                         app,
                         host,
@@ -360,6 +456,7 @@ pub fn execute(
                     )?
                 }
                 Format::Msi | Format::Installer | Format::Pkg | Format::Deb | Format::Rpm => {
+                    _turn = take_turn(paths);
                     let dir = paths.downloads.join(&plan.id);
                     let _ = fs::remove_dir_all(&dir);
                     fs::create_dir_all(&dir).map_err(io_at("create", &dir))?;
@@ -367,11 +464,13 @@ pub fn execute(
                     move_path(&dl, &dest)?;
                     progress(Progress::Run(format!("Opening {}", format.label())));
                     open_installer(&dest, *format)?;
-                    Receipt {
+                    let mut receipt = Receipt {
                         method: Method::Assisted { format: *format },
                         files: vec![dir],
                         ..base
-                    }
+                    };
+                    keep_old_files(paths, &mut receipt);
+                    receipt
                 }
                 _ => bail!("unsupported format"),
             }
@@ -448,6 +547,10 @@ pub fn remove(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Removal> 
         }
         Method::Managed { .. } => {}
     }
+    let _turn = take_turn(paths);
+    recover(paths, &r.id);
+    let saved = receipts::load(paths, &r.id);
+    let r = saved.as_ref().unwrap_or(r);
     let (own, kept) = own_files(r, paths);
     out.kept = kept;
     for p in &own {
@@ -534,8 +637,6 @@ pub fn behind(r: &Receipt, latest: &str) -> Option<String> {
 }
 
 /// Updates known from the (synced) index; costs no network requests.
-/// Package-manager installs are updated through their package manager, see
-/// [`plan_for`].
 pub fn updates(index: &Index, installed: &[Receipt]) -> Vec<Update> {
     installed
         .iter()

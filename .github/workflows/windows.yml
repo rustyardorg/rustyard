@@ -17,6 +17,10 @@ on:
         description: Tag to build and publish, such as v0.4.0
         required: true
         type: string
+      index-artifact:
+        description: Artifact of this run with the index.json to embed; without one, the committed index
+        required: false
+        type: string
     secrets:
       SIGNPATH_API_TOKEN:
         required: false
@@ -52,11 +56,21 @@ jobs:
         with:
           key: release-${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.index-artifact != ''
+        with:
+          name: ${{ inputs.index-artifact }}
+          path: ${{ runner.temp }}/registry-index
       - name: Build
         shell: bash
+        env:
+          RUSTYARD_INDEX: ${{ inputs.index-artifact && format('{0}/registry-index/index.json', runner.temp) || '' }}
         run: |
           rustup target add ${{ matrix.target }}
           cargo build --release --locked -p rustyard --target ${{ matrix.target }}
+          version=$("target/${{ matrix.target }}/release/rustyard.exe" --version | tr -d '\r')
+          expected="rustyard ${TAG#v}"
+          [ -z "$TAG" ] || [ "$version" = "$expected" ] || { echo "::error::rustyard.exe says '$version', not $expected"; exit 1; }
       # Kept for a week, so a release whose signing request was not approved
       # in time can rerun sign-and-package without building again.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

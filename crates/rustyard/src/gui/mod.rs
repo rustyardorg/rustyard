@@ -4,6 +4,7 @@ mod actions;
 mod alternatives;
 mod apps;
 mod chrome;
+mod dates;
 mod dialog;
 mod icons;
 mod library;
@@ -37,7 +38,7 @@ use rustyard_core::registry::{self, App, Index};
 use rustyard_core::replace::{self, Mode as NameMode};
 use rustyard_core::start_menu::{self, Own};
 use rustyard_core::{oxidize, pathenv, search, self_install, self_update, version};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,12 +67,23 @@ fn to_top() -> Task<Message> {
     )
 }
 
+fn scroll_to(y: f32) -> Task<Message> {
+    iced::widget::operation::scroll_to(
+        iced::widget::Id::new(PAGE_SCROLL),
+        iced::widget::operation::AbsoluteOffset { x: 0.0, y },
+    )
+}
+
 fn shortcut(event: iced::keyboard::Event) -> Option<Message> {
     use iced::keyboard::{Event, Key};
-    let Event::KeyPressed { key, modifiers, .. } = event else {
+    let Event::KeyPressed {
+        key, modifiers, repeat, ..
+    } = event
+    else {
         return None;
     };
     match key.as_ref() {
+        Key::Named(iced::keyboard::key::Named::Escape) if !repeat => Some(Message::Escape),
         Key::Character("/") if !modifiers.command() => Some(Message::FocusSearch),
         Key::Character("f" | "k") if modifiers.command() => Some(Message::FocusSearch),
         _ => None,
@@ -178,6 +190,19 @@ struct Offered {
     features: Vec<(String, usize)>,
 }
 
+/// The apps a category page lists, as positions in `index`'s app list, for
+/// everything the list depends on, kept between frames.
+struct Browsed {
+    index: std::sync::Weak<Index>,
+    category: Option<String>,
+    desktop_only: bool,
+    sort: Sort,
+    need: Vec<String>,
+    include_unknown: bool,
+    apps: Vec<usize>,
+    unknown: needs::Unknown,
+}
+
 /// The program a search hit replaces, and how closely.
 type Replaces = Option<(String, Relation)>;
 
@@ -193,10 +218,11 @@ enum Message {
     More,
     Resized(f32),
     AutoUpdate(String, bool),
-    AutoPlans(Vec<Result<Plan, String>>),
+    AutoPlans(Vec<String>, Vec<Result<Plan, String>>),
     Nav(Page),
     Query(String),
     FocusSearch,
+    Escape,
     FilterInstalled(String),
     /// Show only one category on Discover, or all of them.
     Category(Option<String>),
@@ -214,7 +240,7 @@ enum Message {
     ToggleTech,
     Planned(String, Result<Plan, String>),
     Install(Vec<String>, Intent),
-    PlansReady(Vec<Result<Plan, String>>, Intent, Option<String>),
+    PlansReady(Vec<String>, Vec<Result<Plan, String>>, Intent, Option<String>),
     ReplaceReady(String, Option<String>),
     /// What one app in the Replace dialog does with the old names.
     Choose(usize, Choice),
@@ -267,7 +293,9 @@ enum Message {
     UpdateSelf,
     /// What the update of Rustyard is doing; `None` as time passes.
     OwnProgress(Option<install::Progress>),
-    SelfUpdated(Result<(), String>),
+    SelfUpdated(Result<String, String>),
+    /// What Homebrew can install now, for a copy it put here.
+    HomebrewOffer(Option<self_update::Release>),
     ToggleOwnLog,
     Restart,
     StartMenuDone(Result<Own, String>),
@@ -278,6 +306,7 @@ enum Message {
     Window(chrome::Op),
     /// Logos by URL.
     Icons(Vec<(String, img::Handle)>),
+    IconsLoaded,
     /// How far an install (or, for [`self_update::ID`], Rustyard's own
     /// update) has come.
     Progress(String, Progress),
@@ -301,9 +330,12 @@ struct Rustyard {
     query: String,
     searched: std::cell::RefCell<Option<Searched>>,
     offered: std::cell::RefCell<Option<Offered>>,
+    browsed: std::cell::RefCell<Option<Browsed>>,
     installed_query: String,
     /// The category Discover shows, or all.
     category: Option<String>,
+    released_at: std::cell::Cell<f32>,
+    list_offset: f32,
     /// Whether the system is in dark mode, once it has said.
     system_dark: Option<bool>,
     /// Applications with an operation in flight, and what it is.
@@ -312,6 +344,7 @@ struct Rustyard {
     progress: HashMap<String, Progress>,
     plans: HashMap<String, Result<Plan, String>>,
     dialog: Option<Dialog>,
+    waiting: VecDeque<Dialog>,
     show_tech: bool,
     notice: Option<(String, bool)>,
     syncing: bool,
@@ -331,12 +364,15 @@ struct Rustyard {
     /// What updates this copy when something else put it here. Looked up
     /// once: it reads the disk.
     managed: Option<self_update::Managed>,
+    /// [`Message::HomebrewOffer`]'s answer since the last registry check.
+    homebrew_offer: Option<self_update::Release>,
     /// This copy runs from elsewhere (a download, Temp) on Windows and can
     /// install itself.
     installable: bool,
     /// Logos by URL, shared by the apps that use the same one. `None` while
-    /// loading or when it could not be loaded, so neither asks again.
+    /// loading or when it could not be loaded.
     icons: HashMap<String, Option<img::Handle>>,
+    icon_loads: usize,
     /// Updates available for installed apps, recomputed when the index or
     /// receipts change rather than on every frame.
     pending: Vec<install::Update>,
@@ -421,14 +457,15 @@ const FEATURE_TIME: Duration = Duration::from_secs(6);
 /// Frames for slow motion: about 30 a second.
 const AMBIENT: std::time::Duration = std::time::Duration::from_millis(33);
 
-/// A `Tick` every `AMBIENT`, from a thread of its own that ends once the
+/// A `message` every `gap`, from a thread of its own that ends once the
 /// subscription is dropped.
-fn ambient_ticks() -> impl iced::futures::Stream<Item = Message> {
-    iced::stream::channel(1, async |mut tx: iced::futures::channel::mpsc::Sender<Message>| {
+fn pulses(gap: Duration, message: fn() -> Message) -> impl iced::futures::Stream<Item = Message> {
+    use iced::futures::channel::mpsc::Sender;
+    iced::stream::channel(1, async move |mut tx: Sender<Message>| {
         std::thread::spawn(move || {
             loop {
-                std::thread::sleep(AMBIENT);
-                match tx.try_send(Message::Tick(std::time::Instant::now())) {
+                std::thread::sleep(gap);
+                match tx.try_send(message()) {
                     Err(e) if e.is_disconnected() => break,
                     // The last one is not handled yet: skip this one.
                     _ => {}
@@ -439,8 +476,12 @@ fn ambient_ticks() -> impl iced::futures::Stream<Item = Message> {
     })
 }
 
-fn rotate() -> Task<Message> {
-    work(|| std::thread::sleep(FEATURE_TIME), |()| Message::Feature(None))
+fn ambient_ticks() -> impl iced::futures::Stream<Item = Message> {
+    pulses(AMBIENT, || Message::Tick(Instant::now()))
+}
+
+fn feature_ticks() -> impl iced::futures::Stream<Item = Message> {
+    pulses(FEATURE_TIME, || Message::Feature(None))
 }
 
 const RECHECK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -464,12 +505,13 @@ fn work<T: Send + 'static>(
 
 /// Passes progress of `id` on as messages: a new phase at once, download
 /// bytes at most ten times a second, so a fast download does not redraw the
-/// window for every chunk.
+/// window for every chunk. The last bytes always count, as a finished download
+/// can wait for other apps.
 fn throttled(id: &str, send: impl Fn(Message)) -> impl FnMut(Progress) {
     let id = id.to_string();
     let mut last: Option<Instant> = None;
     move |p| {
-        let bytes = matches!(p, Progress::Download { .. });
+        let bytes = matches!(p, Progress::Download { done, total } if done != total);
         if bytes && last.is_some_and(|t| t.elapsed() < Duration::from_millis(100)) {
             return;
         }
@@ -482,6 +524,7 @@ fn throttled(id: &str, send: impl Fn(Message)) -> impl FnMut(Progress) {
 fn progress_label(busy: &str, progress: Option<&Progress>) -> String {
     let mb = |b: u64| b as f64 / 1e6;
     match progress {
+        Some(Progress::Download { done, total }) if *total > 0 && done == total => "Downloaded".into(),
         Some(Progress::Download { done, total }) if *total > 0 => {
             format!("Downloading {:.1} / {:.1} MB", mb(*done), mb(*total))
         }
@@ -489,6 +532,7 @@ fn progress_label(busy: &str, progress: Option<&Progress>) -> String {
         Some(Progress::Verify) => "Verifying…".into(),
         Some(Progress::Extract) => "Unpacking…".into(),
         Some(Progress::Install) => "Installing…".into(),
+        Some(Progress::Failed(_)) => "Failed".into(),
         Some(Progress::Run(_) | Progress::Output(_)) | None => busy.into(),
     }
 }
@@ -589,7 +633,7 @@ fn capitalize(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// "★ Star · 71k": how many have starred it already. Without a count, the
+/// "Star · 71k": how many have starred it already. Without a count, the
 /// label alone.
 fn star_label(label: &str, stars: u64) -> String {
     if stars == 0 {
@@ -597,6 +641,28 @@ fn star_label(label: &str, stars: u64) -> String {
     } else {
         format!("{label} · {}", short_number(stars))
     }
+}
+
+/// The words of a button that opens GitHub to star a repository, after the
+/// orange star.
+fn starred<'a>(label: impl text::IntoFragment<'a>, size: f32, font: iced::Font) -> iced::widget::Row<'a, Message> {
+    row![
+        text("★").size(size).color(style::ORANGE),
+        text(label).size(size).font(font)
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+}
+
+/// Whatever is taller than its place, with the app's own scrollbar.
+fn scrolled<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> scrollable::Scrollable<'a, M> {
+    let bar = scrollable::Scrollbar::new()
+        .width(style::SCROLLBAR_WIDTH)
+        .scroller_width(style::SCROLLBAR_WIDTH)
+        .margin(2);
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(bar))
+        .style(style::scrollbar)
 }
 
 fn short_number(n: u64) -> String {
@@ -628,44 +694,53 @@ fn pill<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Messa
         .into()
 }
 
+const HINT_DELAY: Duration = Duration::from_millis(350);
+
+fn hint<'a>(
+    content: impl Into<Element<'a, Message>>,
+    note: impl text::IntoFragment<'a>,
+    position: tooltip::Position,
+) -> Element<'a, Message> {
+    let note = container(text(note).size(12)).padding([7, 10]).style(style::hint);
+    tooltip(content, note, position).gap(6).delay(HINT_DELAY).into()
+}
+
 /// "Unofficial", with what it means on hover: the app page says it in
 /// full, but lists only have room for the word.
 fn unofficial<'a>(app: &App) -> Element<'a, Message> {
     let tag = pill("Unofficial", Tone::Warn);
     match app.unofficial_note() {
-        Some(note) => tooltip(
-            tag,
-            container(text(note).size(12)).padding([7, 10]).style(style::hint),
-            tooltip::Position::Bottom,
-        )
-        .gap(6)
-        .into(),
+        Some(note) => hint(tag, note, tooltip::Position::Bottom),
         None => tag,
     }
 }
 
-/// Verified or Unverified build, and Vulnerable dependencies, each with
-/// what it means on hover.
-fn trust_marks<'a>(app: &App) -> [Option<Element<'a, Message>>; 2] {
-    let build = match (app.verified_build_note(), app.unverified_build_note()) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    Card,
+    Page,
+}
+
+/// How the app was built and Vulnerable dependencies, each with what it
+/// means on hover. A card shows only Verified build: the app's page explains
+/// the others.
+fn trust_marks<'a>(app: &App, place: Place) -> [Option<Element<'a, Message>>; 2] {
+    let unproven = || {
+        app.unverified_build_note()
+            .map(|note| ("Unverified build", Tone::Warn, note))
+            .or_else(|| app.large_repo_note().map(|note| ("Large repo", Tone::Neutral, note)))
+    };
+    let build = match (app.verified_build_note(), place) {
         (Some(note), _) => Some(("Verified build", Tone::Patina, note)),
-        (None, Some(note)) => Some(("Unverified build", Tone::Warn, note)),
-        (None, None) => None,
+        (None, Place::Page) => unproven(),
+        (None, Place::Card) => None,
     };
     let advisories = app
         .advisories_note()
+        .filter(|_| place == Place::Page)
         .map(|note| ("Vulnerable dependencies", Tone::Warn, note));
-    [build, advisories].map(|mark| {
-        mark.map(|(label, tone, note)| {
-            tooltip(
-                pill(label, tone),
-                container(text(note).size(12)).padding([7, 10]).style(style::hint),
-                tooltip::Position::Bottom,
-            )
-            .gap(6)
-            .into()
-        })
-    })
+    [build, advisories]
+        .map(|mark| mark.map(|(label, tone, note)| hint(pill(label, tone), note, tooltip::Position::Bottom)))
 }
 
 /// "Partly Rust" and how much of the code is Rust.
@@ -692,33 +767,20 @@ fn verification_tone(v: Verification) -> Tone {
     }
 }
 
-fn relation<'a>(rel: Relation) -> Element<'a, Message> {
-    let name = if rel == Relation::Direct {
-        "Direct replacement"
-    } else {
-        "Partial alternative"
-    };
-    relation_tag(rel, name)
-}
-
-/// The relation in one word, for lists.
+/// How closely an app replaces a program, in the website's words.
 fn fit<'a>(rel: Relation) -> Element<'a, Message> {
-    relation_tag(rel, if rel == Relation::Direct { "Direct" } else { "Partial" })
-}
-
-fn relation_tag<'a>(rel: Relation, name: &'static str) -> Element<'a, Message> {
     let direct = rel == Relation::Direct;
     let meaning = if direct {
         "Same job, same way of working"
     } else {
-        "Overlaps, but works differently"
+        "Covers much of the same, but works its own way"
     };
     let tag = row![
         container(Space::new())
             .width(7)
             .height(7)
             .style(style::relation_dot(direct)),
-        text(name)
+        text(rel.label())
             .size(12.5)
             .font(style::MEDIUM)
             .style(move |t: &Theme| text::Style {
@@ -727,14 +789,8 @@ fn relation_tag<'a>(rel: Relation, name: &'static str) -> Element<'a, Message> {
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    tooltip(
-        tag,
-        container(text(meaning).size(12)).padding([7, 10]).style(style::hint),
-        // Beside the tag, not below it: below sits the note it explains.
-        tooltip::Position::Right,
-    )
-    .gap(6)
-    .into()
+    // Beside the tag, not below it: below sits the note it explains.
+    hint(tag, meaning, tooltip::Position::Right)
 }
 
 fn monogram<'a>(name: &str, size: f32) -> Element<'a, Message> {
@@ -832,11 +888,13 @@ const RUST_ANYTHING: &str = "https://github.com/erkamyaman/rust-anything";
 const CONTRIBUTING: &str = "https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md";
 /// Rustyard's own repository, where people star it.
 const REPO: &str = "https://github.com/rustyardorg/rustyard";
+/// Forwards to the current invite, so the app never holds one that expired.
+const DISCORD: &str = "https://rustyard.store/discord/";
 
 /// Opens a repository on GitHub, where the visitor stars it. Rustyard has no
 /// GitHub sign-in, so the click on Star happens on GitHub.
 fn star<'a>(label: impl text::IntoFragment<'a>, repository: &str) -> iced::widget::Button<'a, Message> {
-    button(text(label).size(13))
+    button(starred(label, 13.0, style::UI))
         .padding([6, 14])
         .style(style::secondary)
         .on_press(Message::Url(repository.to_string()))
@@ -898,7 +956,7 @@ fn empty<'a>(title: &'a str, body: &'a str, action: Option<(&'a str, Message)>) 
             )
             .height(38)
             .padding([0, 18])
-            .style(style::round(style::primary))
+            .style(style::primary)
             .on_press(msg),
         );
     }
@@ -943,7 +1001,7 @@ impl Rustyard {
         std::thread::spawn(move || {
             managers.managers();
         });
-        let index = Arc::new(registry::load(&paths));
+        let index = Arc::new(registry::load(&paths, &config.registry_url));
         let receipts = receipts::load_all(&paths);
         let pending = install::updates(&index, &receipts);
         let own = cfg!(windows).then(|| start_menu::own_state(&paths));
@@ -969,6 +1027,7 @@ impl Rustyard {
             own_run: None,
             exe,
             managed,
+            homebrew_offer: None,
             paths,
             config,
             host,
@@ -979,13 +1038,17 @@ impl Rustyard {
             query: String::new(),
             searched: std::cell::RefCell::new(None),
             offered: std::cell::RefCell::new(None),
+            browsed: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
+            released_at: std::cell::Cell::new(0.0),
+            list_offset: 0.0,
             system_dark: None,
             busy: HashMap::new(),
             progress: HashMap::new(),
             plans: HashMap::new(),
             dialog: None,
+            waiting: VecDeque::new(),
             show_tech: false,
             notice: notice.map(|n| (n, true)),
             syncing: false,
@@ -995,6 +1058,7 @@ impl Rustyard {
             picked: BTreeSet::new(),
             path_status: None,
             icons: HashMap::new(),
+            icon_loads: 0,
             pending,
             shown: PAGE,
             width: 1180.0,
@@ -1035,7 +1099,6 @@ impl Rustyard {
             Task::done(Message::Recheck),
             Task::done(Message::Scan),
             state.load_icons(),
-            rotate(),
         ]);
         (state, tasks)
     }
@@ -1060,7 +1123,21 @@ impl Rustyard {
             } else {
                 iced::Subscription::none()
             },
+            if self.features_an_app() {
+                iced::Subscription::run(feature_ticks)
+            } else {
+                iced::Subscription::none()
+            },
         ])
+    }
+
+    fn features_an_app(&self) -> bool {
+        self.page == Page::Discover
+            && self.detail.is_none()
+            && self.query.trim().is_empty()
+            && self.walk.is_none()
+            && self.dialog.is_none()
+            && self.run.as_ref().is_none_or(|r| r.hidden)
     }
 
     fn dark(&self) -> Option<bool> {
@@ -1082,10 +1159,13 @@ impl Rustyard {
         self.dark().map(style::theme)
     }
 
-    /// Load the index's logos that are not loaded or loading yet.
+    /// Load the index's logos that are not loaded or loading yet, the most
+    /// popular apps' first, as Discover lists them.
     fn load_icons(&mut self) -> Task<Message> {
+        let mut apps: Vec<&App> = self.index.apps.iter().collect();
+        apps.sort_by_key(|a| std::cmp::Reverse(a.meta.stars));
         let mut urls = Vec::new();
-        for url in self.index.apps.iter().filter_map(|a| a.meta.icon.as_ref()) {
+        for url in apps.into_iter().filter_map(|a| a.meta.icon.as_ref()) {
             if !self.icons.contains_key(url) {
                 self.icons.insert(url.clone(), None);
                 urls.push(url.clone());
@@ -1094,8 +1174,28 @@ impl Rustyard {
         if urls.is_empty() {
             return Task::none();
         }
+        self.icon_loads += 1;
         let paths = self.paths.clone();
-        work(move || icons::load(&paths, &urls), Message::Icons)
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        std::thread::spawn(move || {
+            icons::load(&paths, &urls, |group| drop(tx.unbounded_send(Message::Icons(group))));
+            let _ = tx.unbounded_send(Message::IconsLoaded);
+        });
+        Task::run(rx, |m| m)
+    }
+
+    fn load_missing_icons(&mut self) -> Task<Message> {
+        if self.icon_loads == 0 {
+            self.icons.retain(|_, logo| logo.is_some());
+        }
+        self.load_icons()
+    }
+
+    /// Clean the logo cache after a new index, which must be a downloaded one.
+    fn remove_unused_icons(&self) -> Task<Message> {
+        let urls: Vec<String> = self.index.apps.iter().filter_map(|a| a.meta.icon.clone()).collect();
+        let paths = self.paths.clone();
+        work(move || icons::remove_unused(&paths, &urls), |()| Message::Dismiss).discard()
     }
 
     /// An app's logo on paper with a hairline around it, as in lists.
@@ -1185,7 +1285,18 @@ impl Rustyard {
 
     /// The newer Rustyard, until it is in place.
     fn own_release(&self) -> Option<&self_update::Release> {
-        self_update::available(&self.index, VERSION).filter(|_| self.own_update != OwnUpdate::Done)
+        let latest = self_update::available(&self.index, VERSION).filter(|_| self.own_update != OwnUpdate::Done)?;
+        if self.by_homebrew() {
+            self.homebrew_offer.as_ref()
+        } else {
+            Some(latest)
+        }
+    }
+
+    fn by_homebrew(&self) -> bool {
+        self.own_managed()
+            .and_then(self_update::Managed::homebrew_package)
+            .is_some()
     }
 
     fn own_managed(&self) -> Option<&self_update::Managed> {
@@ -1205,7 +1316,7 @@ impl Rustyard {
                     .padding([6, 14])
                     .style(style::secondary)
                     .on_press(Message::SkipStar),
-                button(text("★ Star Rustyard").size(13).font(style::SEMIBOLD))
+                button(starred("Star Rustyard", 13.0, style::SEMIBOLD))
                     .padding([6, 14])
                     .style(style::primary)
                     .on_press(Message::StarRustyard),
@@ -1242,7 +1353,8 @@ impl Rustyard {
                 left: PAGE_MARGIN,
             })
             .center_x(FILL);
-        let main = smooth::smooth(scrollable(page).id(iced::widget::Id::new(PAGE_SCROLL)).height(FILL));
+        let main = smooth::smooth(scrolled(page).id(iced::widget::Id::new(PAGE_SCROLL)).height(FILL))
+            .released_at(&self.released_at);
         let divider = container(Space::new()).width(1).height(FILL).style(style::divider);
         let strip = container(chrome::strip(true));
         (
@@ -1364,6 +1476,45 @@ mod tests {
     }
 
     #[test]
+    fn only_an_uncovered_discover_page_changes_the_featured_app() {
+        let mut app = opened();
+        app.walk = None;
+        assert!(app.features_an_app());
+        app.dialog = Some(Dialog::Uninstall(Box::new(receipt("bat"))));
+        assert!(!app.features_an_app());
+        app.dialog = None;
+        let _ = app.update(Message::Query("grep".into()));
+        assert!(!app.features_an_app());
+        let _ = app.update(Message::Nav(Page::Settings));
+        assert!(!app.features_an_app());
+        let _ = app.update(Message::Nav(Page::Discover));
+        assert!(app.features_an_app());
+        let id = app.index.apps[0].id().to_string();
+        let _ = app.update(Message::Open(id));
+        assert!(!app.features_an_app());
+    }
+
+    #[test]
+    fn going_back_returns_to_the_place_the_list_was_left() {
+        let mut app = opened();
+        let ids: Vec<String> = app.index.apps.iter().take(2).map(|a| a.id().to_string()).collect();
+        app.released_at.set(1234.0);
+        let _ = app.update(Message::Open(ids[0].clone()));
+        app.released_at.set(50.0);
+        let _ = app.update(Message::Open(ids[1].clone()));
+        assert_eq!(app.list_offset, 1234.0);
+        assert_eq!(app.update(Message::Back).units(), 1);
+    }
+
+    #[test]
+    fn a_search_starts_at_the_top_of_the_results() {
+        let mut app = opened();
+        assert_eq!(app.update(Message::Query("grep".into())).units(), 1);
+        let _ = app.update(Message::Nav(Page::Browse));
+        assert_eq!(app.update(Message::ToggleCategories).units(), 1);
+    }
+
+    #[test]
     fn the_featured_app_moves_on_and_wraps_around() {
         let mut app = opened();
         let n = app.featured_apps().len();
@@ -1376,14 +1527,15 @@ mod tests {
         assert_eq!(app.featured, 0);
         let _ = app.update(Message::Feature(Some(n + 1)));
         assert_eq!(app.featured, 1 % n);
+        assert_eq!(app.update(Message::Feature(None)).units(), 0);
     }
 
     #[test]
     fn star_buttons_show_how_many_starred_already() {
-        assert_eq!(star_label("★ Star", 71_234), "★ Star · 71.2k");
-        assert_eq!(star_label("★ Star", 136_000), "★ Star · 136k");
-        assert_eq!(star_label("★ Star", 512), "★ Star · 512");
-        assert_eq!(star_label("★ Star", 0), "★ Star");
+        assert_eq!(star_label("Star", 71_234), "Star · 71.2k");
+        assert_eq!(star_label("Star", 136_000), "Star · 136k");
+        assert_eq!(star_label("Star", 512), "Star · 512");
+        assert_eq!(star_label("Star", 0), "Star");
     }
 
     #[test]
@@ -1408,6 +1560,23 @@ mod tests {
         // Asking for a check does try them again, such as after a failure.
         let _ = app.update(Message::Sync);
         assert!(!app.auto_updated);
+    }
+
+    #[test]
+    fn a_homebrew_copy_is_offered_only_what_homebrew_has() {
+        let mut app = opened();
+        app.managed = self_update::managed_elsewhere(std::path::Path::new("/home/a/.cargo/bin/rustyard"));
+        app.managed.as_mut().unwrap().package = Some((Manager::HomebrewCask, "rustyardorg/tap/rustyard"));
+        let release = |v: &str| self_update::Release {
+            version: v.into(),
+            assets: Vec::new(),
+        };
+        Arc::make_mut(&mut app.index).rustyard = Some(release("v999.0.2"));
+        assert!(app.own_release().is_none(), "nothing until Homebrew is asked");
+        let _ = app.update(Message::HomebrewOffer(Some(release("999.0.1"))));
+        assert_eq!(app.own_release().unwrap().version, "999.0.1");
+        let _ = app.update(Message::HomebrewOffer(None));
+        assert!(app.own_release().is_none());
     }
 
     #[test]
@@ -1484,7 +1653,11 @@ mod tests {
         app.icons.clear();
         let index = (*app.index).clone();
         let task = app.update(Message::Synced(Ok(Some(index))));
-        assert_eq!(task.units(), before + 1, "logos and a new plan for the open page");
+        assert_eq!(
+            task.units(),
+            before + 3,
+            "logos, their cleanup, a new plan for the open page and a new scan"
+        );
     }
 
     fn press(c: &str, modifiers: iced::keyboard::Modifiers) -> iced::keyboard::Event {
@@ -1545,7 +1718,7 @@ mod tests {
             action: Action::Package {
                 manager: Manager::Cargo,
                 package: id.clone(),
-                update: false,
+                job: install::PackageJob::Install,
             },
             verification: Verification::PackageManager,
             notes: vec![],
@@ -1592,6 +1765,22 @@ mod tests {
         );
         let _ = app.update(Message::Category(None));
         assert!(index.apps.iter().all(|a| app.in_category(a)));
+    }
+
+    #[test]
+    fn a_card_shows_the_last_bytes_of_a_download_that_waits() {
+        let sent = std::cell::RefCell::new(Vec::new());
+        let mut card = throttled("eza", |m| {
+            if let Message::Progress(id, p) = m {
+                sent.borrow_mut().push((id, progress_label("Updating…", Some(&p))));
+            }
+        });
+        for done in [1_000_000, 1_500_000, 2_000_000] {
+            card(Progress::Download { done, total: 2_000_000 });
+        }
+        let labels: Vec<_> = sent.borrow().iter().map(|(_, l)| l.clone()).collect();
+        assert_eq!(labels, ["Downloading 1.0 / 2.0 MB", "Downloaded"]);
+        assert!(sent.borrow().iter().all(|(id, _)| id == "eza"));
     }
 
     #[test]
@@ -1776,14 +1965,52 @@ mod tests {
         assert_eq!(app.load_icons().units(), 0);
     }
 
+    #[test]
+    fn a_logo_missed_while_offline_is_asked_for_after_the_next_check() {
+        let mut app = opened();
+        app.auto_updated = true;
+        assert_eq!(app.update(Message::Synced(Ok(None))).units(), 0, "still loading");
+        let _ = app.update(Message::IconsLoaded);
+        assert_eq!(app.update(Message::Synced(Err("offline".into()))).units(), 0);
+        assert_eq!(app.update(Message::Synced(Ok(None))).units(), 1);
+        for logo in app.icons.values_mut() {
+            *logo = Some(LOGO.clone());
+        }
+        let _ = app.update(Message::IconsLoaded);
+        assert_eq!(app.update(Message::Synced(Ok(None))).units(), 0, "all are here");
+    }
+
     /// An automatic update that could not be planned is not dropped silently.
     #[test]
     fn a_failed_automatic_update_plan_is_shown() {
         let mut app = opened();
-        let _ = app.update(Message::AutoPlans(vec![Err("Foo: the release was pulled".into())]));
+        let _ = app.update(Message::AutoPlans(
+            Vec::new(),
+            vec![Err("Foo: the release was pulled".into())],
+        ));
         let (msg, error) = app.notice.clone().expect("a notice about the failed update");
         assert!(msg.contains("Foo: the release was pulled"), "{msg}");
         assert!(error);
+    }
+
+    #[test]
+    fn a_pulled_app_is_refused_with_its_date_as_the_window_writes_it() {
+        let mut app = opened();
+        let id = app.index.apps[0].id().to_string();
+        Arc::make_mut(&mut app.index)
+            .blocked
+            .push(rustyard_core::policy::Block {
+                app: id.clone(),
+                versions: Vec::new(),
+                sha256: Vec::new(),
+                reason: "Compromised.".into(),
+                date: "2026-12-17".into(),
+            });
+        let error = app.planner()(app.index.app(&id).unwrap()).unwrap_err();
+        assert!(
+            error.ends_with("was pulled from Rustyard on Dec 17, 2026: Compromised."),
+            "{error}"
+        );
     }
 
     /// Plan errors end with a period; the notice must not read "..".
@@ -1797,13 +2024,16 @@ mod tests {
     #[test]
     fn no_plans_no_notice() {
         let mut app = opened();
-        let _ = app.update(Message::AutoPlans(vec![]));
+        let _ = app.update(Message::AutoPlans(Vec::new(), vec![]));
         assert!(app.notice.is_none());
     }
 
     fn auto_update_notice(errs: &[&str]) -> String {
         let mut app = opened();
-        let _ = app.update(Message::AutoPlans(errs.iter().map(|e| Err(e.to_string())).collect()));
+        let _ = app.update(Message::AutoPlans(
+            Vec::new(),
+            errs.iter().map(|e| Err(e.to_string())).collect(),
+        ));
         app.notice.clone().expect("notice").0
     }
 
@@ -1834,5 +2064,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod notice_tests;

@@ -1314,6 +1314,13 @@ name = "StartAllBack"
 os = ["windows"]
 
 [[incumbent]]
+id = "appgroup"
+name = "AppGroup"
+maker = "IanDiv"
+os = ["windows"]
+apps = ["AppGroup"]
+
+[[incumbent]]
 id = "start11"
 name = "Start11"
 aliases = ["Stardock Start11"]
@@ -2187,6 +2194,18 @@ commands = []
 id = "antigen"
 name = "Antigen"
 commands = []
+
+[[incumbent]]
+id = "steam"
+name = "Steam"
+maker = "Valve"
+commands = ["steam"]
+apps = ["Steam"]
+
+[[incumbent]]
+id = "notion"
+name = "Notion"
+apps = ["Notion"]
 
 [[incumbent]]
 id = "vinyl"

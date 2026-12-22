@@ -74,13 +74,29 @@ pub enum Action {
     Package {
         manager: Manager,
         package: String,
-        /// The manager already installed it; get its newest version.
-        update: bool,
+        job: PackageJob,
     },
 }
 
-pub(super) fn package_task(update: bool) -> Task {
-    if update { Task::Update } else { Task::Install }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageJob {
+    Install,
+    /// The manager already installed it for Rustyard; get its newest version.
+    Update,
+    /// The manager installed it without Rustyard. Rustyard takes it over as
+    /// it is and runs nothing.
+    Adopt,
+}
+
+impl PackageJob {
+    /// The command to run; none to take over what is already there.
+    pub fn task(self) -> Option<Task> {
+        match self {
+            PackageJob::Install => Some(Task::Install),
+            PackageJob::Update => Some(Task::Update),
+            PackageJob::Adopt => None,
+        }
+    }
 }
 
 /// Ways to verify a download, strongest first.
@@ -91,6 +107,20 @@ pub struct Check {
     pub checksum_file: Option<(String, bool)>,
     /// GitHub's `sha256:<hex>` asset digest.
     pub digest: Option<String>,
+    pub pulled: Vec<Block>,
+}
+
+impl Check {
+    pub(super) fn refuse_pulled(&self, name: &str, sha256: &str) -> Result<()> {
+        match self.pulled.iter().find(|b| b.covers(&b.app, None, Some(sha256))) {
+            Some(b) => Err(pulled_error(name, b)),
+            None => Ok(()),
+        }
+    }
+}
+
+fn pulled_error(what: &str, b: &Block) -> Error {
+    Error::new(format!("{what} was pulled from Rustyard on {}: {}", b.date, b.reason))
 }
 
 impl Plan {
@@ -145,28 +175,22 @@ impl Plan {
                     format!("Download {file_name}{mb} from {host} and open it in the system installer.")
                 }
             }
-            Action::Package {
-                manager,
-                package,
-                update: false,
-            } => format!("Install `{package}` with {}.", manager.label()),
-            Action::Package {
-                manager,
-                package,
-                update: true,
-            } => format!("Ask {} to update `{package}`.", manager.label()),
+            Action::Package { manager, package, job } => match job {
+                PackageJob::Install => format!("Install `{package}` with {}.", manager.label()),
+                PackageJob::Update => format!("Ask {} to update `{package}`.", manager.label()),
+                PackageJob::Adopt => format!(
+                    "Keep `{package}` as {} installed it and manage it from Rustyard. Nothing is reinstalled.",
+                    manager.label()
+                ),
+            },
         }
     }
 
     /// The exact command that will run, when a package manager does the work.
     pub fn command(&self) -> Option<String> {
         match &self.action {
-            Action::Package {
-                manager,
-                package,
-                update,
-            } => {
-                let cmd = manager.command(package_task(*update), package);
+            Action::Package { manager, package, job } => {
+                let cmd = manager.command(job.task()?, package);
                 Some(cmd.map_or_else(|e| e.to_string(), |c| c.display()))
             }
             Action::Download { .. } => None,
@@ -180,28 +204,23 @@ impl Plan {
         }
     }
 
+    /// Rustyard takes over what a package manager installed without it.
+    pub fn adopts(&self) -> bool {
+        matches!(
+            self.action,
+            Action::Package {
+                job: PackageJob::Adopt,
+                ..
+            }
+        )
+    }
+
     /// Rustyard completes the installation by itself.
     pub fn is_automatic(&self) -> bool {
         match &self.action {
             Action::Download { format, .. } => format.is_managed(),
             Action::Package { .. } => true,
         }
-    }
-}
-
-/// Assets and version of the latest release: from the index, or (only if
-/// the index has none) from one GitHub API call.
-pub(super) fn release_data(app: &App) -> Result<(String, Vec<Asset>)> {
-    if let (Some(v), false) = (&app.meta.latest_version, app.meta.assets.is_empty()) {
-        return Ok((v.clone(), app.meta.assets.clone()));
-    }
-    let (owner, repo) = app
-        .manifest
-        .github()
-        .ok_or_else(|| Error::new("not a GitHub repository"))?;
-    match github::latest_release(owner, repo)? {
-        Some(r) => Ok((r.tag_name.clone(), r.assets())),
-        None => Ok((String::new(), Vec::new())),
     }
 }
 
@@ -266,7 +285,7 @@ pub(super) fn finish(
     }
     if let Action::Package {
         manager: Manager::Cargo,
-        update: false,
+        job: PackageJob::Install,
         ..
     } = &action
     {
@@ -300,7 +319,11 @@ fn package(app: &App, manager: Manager, package: &str, update: bool, mut notes: 
     let action = Action::Package {
         manager,
         package: package.to_string(),
-        update,
+        job: if update {
+            PackageJob::Update
+        } else {
+            PackageJob::Install
+        },
     };
     finish(app, version, action, Verification::PackageManager, notes)
 }
@@ -360,17 +383,11 @@ fn package_plan(app: &App, host: &Host, offers: Offers) -> Option<Plan> {
     None
 }
 
-/// Decide how to install `app` on this machine. May make one GitHub API
-/// call if the index lacks release data; makes no changes. Refuses what
+/// Decide how to install `app` on this machine; makes no changes. Refuses what
 /// maintainers pulled: `blocked` is the index's list.
 pub fn plan(app: &App, host: &Host, config: &Config, blocked: &[Block]) -> Result<Plan> {
     if let Some(b) = blocked.iter().find(|b| b.app == app.id() && b.whole_app()) {
-        bail!(
-            "{} was pulled from Rustyard on {}: {}",
-            app.manifest.name,
-            b.date,
-            b.reason
-        );
+        return Err(pulled_error(&app.manifest.name, b));
     }
     let mut p = plan_with(app, host, config, &|m, pkg| m.offers(pkg))?;
     if let (Action::Download { .. }, Some(test)) = (&p.action, app.tested_on(host.platform))
@@ -378,22 +395,45 @@ pub fn plan(app: &App, host: &Host, config: &Config, blocked: &[Block]) -> Resul
     {
         p.notes.push(test.note());
     }
+    let p = adopt_if_present(p, &|m, pkg| m.has_installed(pkg));
     refuse_pulled(app, p, blocked)
 }
 
-fn refuse_pulled(app: &App, p: Plan, blocked: &[Block]) -> Result<Plan> {
-    let digest = match &p.action {
-        Action::Download { check, .. } => check.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")),
-        Action::Package { .. } => None,
-    };
-    if let Some(b) = blocked.iter().find(|b| b.covers(app.id(), Some(&p.version), digest)) {
-        bail!(
-            "{} {} was pulled from Rustyard on {}: {}",
-            app.manifest.name,
-            version::display(&p.version),
-            b.date,
-            b.reason
-        );
+/// Installing what the manager already has would fail, or upgrade something
+/// the user set up. Rustyard offers to take it over as it is instead.
+pub(super) fn adopt_if_present(mut p: Plan, present: Offers) -> Plan {
+    if let Action::Package {
+        manager,
+        package,
+        job: job @ PackageJob::Install,
+    } = &mut p.action
+        && present(*manager, package)
+    {
+        *job = PackageJob::Adopt;
+        let label = manager.label();
+        p.notes = vec![format!(
+            "{} is already installed with {label}, but not by Rustyard. From now on Rustyard updates and \
+             uninstalls it through {label}.",
+            p.name
+        )];
+    }
+    p
+}
+
+fn refuse_pulled(app: &App, mut p: Plan, blocked: &[Block]) -> Result<Plan> {
+    let name = version::titled(&app.manifest.name, &p.version);
+    if let Some(b) = blocked
+        .iter()
+        .find(|b| b.covers(app.id(), Some(&p.version), p.sha256()))
+    {
+        return Err(pulled_error(&name, b));
+    }
+    if let Action::Download { check, .. } = &mut p.action {
+        check.pulled = blocked
+            .iter()
+            .filter(|b| b.app == app.id() && !b.sha256.is_empty())
+            .cloned()
+            .collect();
     }
     Ok(p)
 }
@@ -518,8 +558,9 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
         },
     };
 
-    let (version, assets) = release_data(app)?;
-    let failure = match assets::resolve(&assets, host.platform, filter) {
+    let version = app.meta.latest_version.clone().unwrap_or_default();
+    let assets = &app.meta.assets;
+    let failure = match assets::resolve(assets, host.platform, filter) {
         Resolution::Selected {
             asset,
             format,
@@ -531,7 +572,7 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
                     host.platform
                 ));
             }
-            let (action, verification) = download_action(&assets, asset, format, &mut notes);
+            let (action, verification) = download_action(assets, asset, format, &mut notes);
             return Ok(finish(app, version, action, verification, notes));
         }
         // The registry's own pattern is wrong; a maintainer has to fix it.

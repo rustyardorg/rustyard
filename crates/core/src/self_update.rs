@@ -49,6 +49,55 @@ pub fn available<'a>(index: &'a Index, current: &str) -> Option<&'a Release> {
         .filter(|r| version::is_newer(&r.version, current))
 }
 
+/// The release this copy can update to now. Homebrew takes up a release some
+/// time after it is published, so a copy it put here is offered what
+/// Homebrew has, which can be older than the index's release.
+pub fn offered(index: &Index, current: &str, managed: Option<&Managed>) -> Option<Release> {
+    let latest = available(index, current)?;
+    let Some(package) = managed.and_then(Managed::homebrew_package) else {
+        return Some(latest.clone());
+    };
+    // When Homebrew's version cannot be read, the upgrade itself still finds out.
+    let Some(has) = in_homebrew(package) else {
+        return Some(latest.clone());
+    };
+    version::is_newer(&has, current).then(|| Release {
+        version: has,
+        assets: Vec::new(),
+    })
+}
+
+/// The version Homebrew installs for `package`, read where Homebrew reads it.
+fn in_homebrew(package: &str) -> Option<String> {
+    const TAP: &str = "https://raw.githubusercontent.com/rustyardorg/homebrew-tap/main";
+    let text = match package {
+        TAP_CASK => net::get_text(&format!("{TAP}/Casks/rustyard.rb")),
+        TAP_FORMULA => net::get_text(&format!("{TAP}/Formula/{FORMULA}.rb")),
+        ID => net::get_text("https://formulae.brew.sh/api/cask/rustyard.json"),
+        _ => return None,
+    }
+    .ok()?;
+    homebrew_version(&text)
+}
+
+/// The version in a cask, a formula or an entry of Homebrew's API.
+fn homebrew_version(text: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct ApiEntry {
+        version: String,
+    }
+    if let Ok(entry) = serde_json::from_str::<ApiEntry>(text) {
+        return Some(entry.version);
+    }
+    let quoted = |l: &str, before: &str, after: char| {
+        let rest = &l[l.find(before)? + before.len()..];
+        Some(rest[..rest.find(after)?].to_string())
+    };
+    text.lines()
+        .find_map(|l| quoted(l.trim_start().strip_prefix("version ")?, "\"", '"'))
+        .or_else(|| text.lines().find_map(|l| quoted(l, "/releases/download/v", '/')))
+}
+
 /// The part of an asset name that marks the platform.
 /// The newest Rustyard to update to. The registry is fetched again first, so
 /// an update started from an index read hours ago goes to the latest
@@ -78,14 +127,19 @@ fn target_part(platform: Platform) -> &'static str {
     }
 }
 
+fn is_own(asset: &Asset) -> bool {
+    let plain = |s: &str| {
+        !s.is_empty() && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+    };
+    let tag = asset.url.strip_prefix(DOWNLOADS).and_then(|rest| rest.split_once('/'));
+    tag.is_some_and(|(tag, name)| plain(tag) && plain(name) && name == asset.name)
+}
+
 /// Rustyard's own assets for `platform`, checksums left out.
 fn own_assets(assets: &[Asset], platform: Platform) -> impl Iterator<Item = &Asset> {
     let part = target_part(platform);
     assets.iter().filter(move |a| {
-        a.url.starts_with(DOWNLOADS)
-            && a.name.contains(part)
-            && !a.name.ends_with(".sha256")
-            && !is_cli_download(&a.name)
+        is_own(a) && a.name.contains(part) && !a.name.ends_with(".sha256") && !is_cli_download(&a.name)
     })
 }
 
@@ -171,6 +225,14 @@ impl Managed {
             package: Some((manager, package)),
             command: Some(manager.command_text(Task::Update, package)),
             ..Managed::says(advice)
+        }
+    }
+
+    /// The Homebrew cask or formula that updates this copy.
+    pub fn homebrew_package(&self) -> Option<&'static str> {
+        match self.package {
+            Some((Manager::Homebrew | Manager::HomebrewCask, package)) => Some(package),
+            _ => None,
         }
     }
 
@@ -341,13 +403,18 @@ pub fn how_to_update(exe: Option<&Path>) -> String {
 fn update_through(
     manager: Manager,
     package: &str,
-    release: &Release,
     exe: &Path,
     paths: &Paths,
     interactive: bool,
     progress: &mut dyn FnMut(Progress),
-) -> Result<()> {
-    let cmd = manager.command(Task::Update, package)?;
+) -> Result<String> {
+    let before = running_version(exe);
+    let mut cmd = manager.command(Task::Update, package)?;
+    if matches!(manager, Manager::Homebrew | Manager::HomebrewCask) {
+        // On its own Homebrew refreshes its taps once a day, and would miss
+        // a version the tap took up since.
+        cmd.env.push(("HOMEBREW_AUTO_UPDATE_SECS".into(), "0".into()));
+    }
     progress(Progress::Run(cmd.display()));
     if interactive {
         cmd.run(true)?;
@@ -356,14 +423,14 @@ fn update_through(
         let askpass = console::askpass(&paths.cache)?;
         cmd.run_watched(askpass.as_deref(), &mut |out| progress(Progress::Output(out)))?;
     }
-    if running_version(exe).is_none_or(|v| v != version::display(&release.version)) {
-        bail!(
-            "{} does not have Rustyard {} yet. Try again later.",
-            manager.label(),
-            version::display(&release.version)
-        );
+    match running_version(exe) {
+        Some(now) if is_upgrade(before.as_deref(), &now) => Ok(now),
+        _ => bail!("{} has no newer Rustyard yet. Try again later.", manager.label()),
     }
-    Ok(())
+}
+
+fn is_upgrade(before: Option<&str>, now: &str) -> bool {
+    before.is_none_or(|b| version::is_newer(now, b))
 }
 
 fn running_version(exe: &Path) -> Option<String> {
@@ -404,26 +471,41 @@ pub fn clean_up(exe: &Path) {
     }
 }
 
-/// `exe` is always either fully old or fully new.
 pub(crate) fn swap(new: &Path, exe: &Path) -> Result<()> {
     let denied = |e: std::io::Error| Error::new(format!("Rustyard cannot change {}: {e}", exe.display()));
     let stamp = format!("{}-{}", std::process::id(), receipts::now());
-    // First into the same folder, so that what remains is two renames.
     let next = exe.with_file_name(format!("{}{stamp}", next_prefix(exe)));
-    let aside = exe.with_file_name(format!("{}{stamp}", aside_prefix(exe)));
     let placed = fs::copy(new, &next)
         .map_err(denied)
         .and_then(|_| install::make_executable(&next))
-        .and_then(|()| fs::rename(exe, &aside).map_err(denied))
-        .and_then(|()| {
-            fs::rename(&next, exe).map_err(|e| {
-                let _ = fs::rename(&aside, exe);
-                denied(e)
-            })
-        });
+        .and_then(|()| flush(&next).map_err(denied))
+        .and_then(|()| take_over(&next, exe, &stamp).map_err(denied));
     if placed.is_err() {
         let _ = fs::remove_file(&next);
-        return placed;
+    }
+    placed
+}
+
+fn flush(file: &Path) -> std::io::Result<()> {
+    match fs::OpenOptions::new().read(true).write(cfg!(windows)).open(file) {
+        Ok(f) => f.sync_all(),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(not(windows))]
+fn take_over(next: &Path, exe: &Path, _: &str) -> std::io::Result<()> {
+    fs::rename(next, exe)
+}
+
+#[cfg(windows)]
+fn take_over(next: &Path, exe: &Path, stamp: &str) -> std::io::Result<()> {
+    let aside = exe.with_file_name(format!("{}{stamp}", aside_prefix(exe)));
+    fs::rename(exe, &aside)?;
+    if let Err(e) = fs::rename(next, exe) {
+        let _ = fs::rename(&aside, exe);
+        return Err(e);
     }
     let _ = fs::remove_file(&aside);
     Ok(())
@@ -455,7 +537,7 @@ fn programs(release: &Release, edition: Edition) -> Vec<Asset> {
     release
         .assets
         .iter()
-        .filter(|a| a.url.starts_with(DOWNLOADS))
+        .filter(|a| is_own(a))
         .filter(|a| match edition {
             Edition::App => a.name.starts_with("rustyard-") && !is_cli_download(&a.name) && !is_app_bundle(a),
             Edition::Cli => is_cli_download(&a.name),
@@ -470,7 +552,8 @@ fn is_app_bundle(asset: &Asset) -> bool {
 
 /// The running program carries on as the old version until it is started
 /// again. `interactive`: a package manager shares the terminal; otherwise what
-/// it prints comes as [`Progress::Output`].
+/// it prints comes as [`Progress::Output`]. Returns the version now in place,
+/// which a package manager may keep below `release`.
 pub fn update(
     release: &Release,
     edition: Edition,
@@ -479,14 +562,14 @@ pub fn update(
     paths: &Paths,
     interactive: bool,
     progress: &mut dyn FnMut(Progress),
-) -> Result<()> {
+) -> Result<String> {
     match managed_elsewhere(exe) {
         Some(Managed {
             package: Some((manager, package)),
             ..
         }) => {
             let after = formula_link(exe).unwrap_or_else(|| exe.to_path_buf());
-            return update_through(manager, package, release, &after, paths, interactive, progress);
+            return update_through(manager, package, &after, paths, interactive, progress);
         }
         Some(m) => bail!("{}", m.sentence()),
         None => {}
@@ -539,7 +622,7 @@ pub fn update(
         // The update itself succeeded; a stale Installed apps entry is no reason to fail it.
         let _ = crate::self_install::record_update_here(paths, version::display(&release.version));
     }
-    Ok(())
+    Ok(version::display(&release.version).to_string())
 }
 
 #[cfg(test)]
@@ -571,6 +654,37 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_version_homebrew_installs() {
+        let cask = "cask \"rustyard\" do\n  version \"0.42.17\"\n  sha256 \"ab\"\n";
+        assert_eq!(homebrew_version(cask).as_deref(), Some("0.42.17"));
+        let formula = "class RustyardCli < Formula\n  on_macos do\n    on_arm do\n      url \"https://github.com/rustyardorg/rustyard/releases/download/v0.42.21/rustyard-cli-v0.42.21-aarch64-apple-darwin.tar.gz\"\n";
+        assert_eq!(homebrew_version(formula).as_deref(), Some("0.42.21"));
+        let api = r#"{"token":"rustyard","version":"0.42.20","sha256":"ab"}"#;
+        assert_eq!(homebrew_version(api).as_deref(), Some("0.42.20"));
+        assert_eq!(homebrew_version("cask \"rustyard\" do\nend\n"), None);
+    }
+
+    #[test]
+    fn any_newer_version_from_homebrew_counts() {
+        assert!(is_upgrade(Some("0.41.0"), "0.42.17"));
+        assert!(is_upgrade(None, "0.42.17"));
+        assert!(!is_upgrade(Some("0.42.17"), "0.42.17"));
+        assert!(!is_upgrade(Some("0.42.17"), "0.41.0"));
+    }
+
+    #[test]
+    fn copies_not_from_homebrew_get_the_index_release() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.rustyard = Some(release("v9.0.0", "https://example.com/a.zip"));
+        let cargo = managed_elsewhere(Path::new("/home/a/.cargo/bin/rustyard"));
+        assert_eq!(cargo.as_ref().unwrap().homebrew_package(), None);
+        for managed in [None, cargo.as_ref()] {
+            assert_eq!(offered(&index, "0.1.0", managed).unwrap().version, "v9.0.0");
+        }
+        assert!(offered(&index, "9.0.0", None).is_none());
+    }
+
+    #[test]
     fn offers_only_newer_versions() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         index.rustyard = Some(release("v0.4.0", "https://example.com/a.zip"));
@@ -595,6 +709,31 @@ mod tests {
         assert!(err.0.contains("no download"), "{err}");
         assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_out_of_our_releases_is_not_ours() {
+        let name = "rustyard-v9.0.0-x86_64-pc-windows-msvc.zip";
+        let offered = |name: &str, url: String| {
+            let mut r = release("v9.0.0", &url);
+            r.assets[0].name = name.into();
+            let own = own_portable_download(&r.assets, Platform::TARGETS[0]).is_some();
+            assert_eq!(own, !programs(&r, Edition::App).is_empty(), "{url}");
+            own
+        };
+        assert!(offered(name, format!("{DOWNLOADS}v9.0.0/{name}")));
+        for up in ["..", "%2e%2e", ".%2E"] {
+            let out = [up; 4].join("/");
+            assert!(!offered(
+                name,
+                format!("{DOWNLOADS}{out}/evil/repo/releases/download/v9/{name}")
+            ));
+            assert!(!offered(name, format!("{DOWNLOADS}{up}/{name}")));
+        }
+        assert!(!offered(name, format!("{DOWNLOADS}v9.0.0\\..\\..\\{name}")));
+        assert!(!offered(name, format!("{DOWNLOADS}v9.0.0/other.zip?{name}")));
+        let climbing = format!("rustyard-/../../../../../evil/{name}");
+        assert!(!offered(&climbing, format!("{DOWNLOADS}v9.0.0/{climbing}")));
     }
 
     #[test]
@@ -794,6 +933,51 @@ mod tests {
         assert!(managed_elsewhere(Path::new(&format!(r"{local}\Links\rustyard.exe"))).is_some());
         assert!(managed_elsewhere(Path::new(r"C:\Program Files\WinGet\Links\rustyard.exe")).is_some());
         assert!(managed_elsewhere(Path::new(r"C:\Users\a\Downloads\rustyard\rustyard.exe")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_program_is_never_missing_during_a_swap() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = temp_dir("self-swap-gap");
+        let (exe, new) = (dir.join("rustyard"), dir.join("fresh"));
+        fs::write(&exe, "old").unwrap();
+        fs::write(&new, "new").unwrap();
+        let done = AtomicBool::new(false);
+        let missing = std::thread::scope(|s| {
+            let watch = s.spawn(|| {
+                let mut missing = 0;
+                while !done.load(Ordering::Relaxed) {
+                    missing += usize::from(!exe.exists());
+                }
+                missing
+            });
+            for _ in 0..500 {
+                swap(&new, &exe).unwrap();
+            }
+            done.store(true, Ordering::Relaxed);
+            watch.join().unwrap()
+        });
+        assert_eq!(missing, 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn swaps_in_a_read_only_copy() {
+        let dir = temp_dir("self-swap-read-only");
+        let (exe, new) = (dir.join("rustyard"), dir.join("fresh"));
+        fs::write(&exe, "old").unwrap();
+        fs::write(&new, "new").unwrap();
+        let writable = fs::metadata(&new).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&new, read_only).unwrap();
+        swap(&new, &exe).unwrap();
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "new");
+        for f in [&exe, &new] {
+            fs::set_permissions(f, writable.clone()).unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
