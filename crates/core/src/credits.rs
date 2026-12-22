@@ -77,22 +77,22 @@ pub const LEVELS: [Level; 5] = [
     Level {
         name: "Rigger",
         slug: "rigger",
-        merged: 2,
+        merged: 3,
     },
     Level {
         name: "Crane operator",
         slug: "crane-operator",
-        merged: 4,
+        merged: 10,
     },
     Level {
         name: "Foreman",
         slug: "foreman",
-        merged: 8,
+        merged: 25,
     },
     Level {
         name: "Harbourmaster",
         slug: "harbourmaster",
-        merged: 16,
+        merged: 50,
     },
 ];
 

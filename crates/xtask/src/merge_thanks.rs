@@ -351,7 +351,7 @@ New on your stamp card:
 [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/cyst/)
 ```
 
-1 more to **Rigger**. [How levels and stamps work](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#crew-levels-and-stamps)
+2 more to **Rigger**. [How levels and stamps work](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#crew-levels-and-stamps)
 
 <details><summary>Put your Deckhand badge on your GitHub profile</summary>
 
@@ -370,14 +370,15 @@ New on your stamp card:
             merged(1, "ZeroTrustZein", &["bug"]),
             merged(2, "zerotrustzein", &["bug"]),
             merged(3, "ZeroTrustZein", &["bug"]),
+            merged(4, "ZeroTrustZein", &["bug"]),
         ];
         assert_eq!(
             comment_on_last(&pulls, &[]),
             "### Merged. Thank you, @ZeroTrustZein! 🎉
 
-That makes 3 merged pull requests, Rigger.
+That makes 4 merged pull requests, Rigger.
 
-1 more to **Crane operator**. [How levels and stamps work](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#crew-levels-and-stamps)
+6 more to **Crane operator**. [How levels and stamps work](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#crew-levels-and-stamps)
 
 <details><summary>Put your Rigger badge on your GitHub profile</summary>
 
@@ -394,10 +395,11 @@ That makes 3 merged pull requests, Rigger.
     fn a_new_level_and_a_new_stamp_are_called_out() {
         let pulls = [
             merged(1, "erkamyaman", &["new app"]),
-            merged(2, "erkamyaman", &["new app", "bug"]),
+            merged(2, "erkamyaman", &["new app"]),
+            merged(3, "erkamyaman", &["new app", "bug"]),
         ];
         let text = comment_on_last(&pulls, &[]);
-        assert!(text.contains("**Level up!** 2 merged pull requests make you a **Rigger**."));
+        assert!(text.contains("**Level up!** 3 merged pull requests make you a **Rigger**."));
         assert!(
             text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug in Rustyard\n\n📦🔧 2 of 8 stamps")
         );
@@ -410,9 +412,10 @@ That makes 3 merged pull requests, Rigger.
             (now.name, next.map(|l| l.name))
         };
         assert_eq!(names(1), ("Deckhand", Some("Rigger")));
-        assert_eq!(names(7), ("Crane operator", Some("Foreman")));
-        assert_eq!(names(8), ("Foreman", Some("Harbourmaster")));
-        assert_eq!(names(16), ("Harbourmaster", None));
+        assert_eq!(names(2), ("Deckhand", Some("Rigger")));
+        assert_eq!(names(24), ("Crane operator", Some("Foreman")));
+        assert_eq!(names(25), ("Foreman", Some("Harbourmaster")));
+        assert_eq!(names(50), ("Harbourmaster", None));
         assert_eq!(names(99), ("Harbourmaster", None));
         assert!(LEVELS.is_sorted_by(|a, b| a.merged < b.merged));
     }

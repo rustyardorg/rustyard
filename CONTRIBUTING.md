@@ -314,15 +314,15 @@ Releases are automatic: the version, tag, signed binaries and every package chan
 
 ## Crew levels and stamps
 
-When your pull request is merged, a comment thanks you and shows your level in the crew. Each level has a badge to put on your GitHub profile. Every merged pull request counts as one, whatever its size.
+When your pull request is merged, a comment thanks you and shows your level in the crew. Each level has a badge to put on your GitHub profile. Keep related changes in one pull request: a maintainer can ask you to combine small ones that were split up.
 
 | Level | Merged pull requests | Badge |
 | --- | --- | --- |
 | Deckhand | 1 | <img src="site/crew/deckhand.svg" width="216" alt="Deckhand badge"> |
-| Rigger | 2 | <img src="site/crew/rigger.svg" width="216" alt="Rigger badge"> |
-| Crane operator | 4 | <img src="site/crew/crane-operator.svg" width="216" alt="Crane operator badge"> |
-| Foreman | 8 | <img src="site/crew/foreman.svg" width="216" alt="Foreman badge"> |
-| Harbourmaster | 16 | <img src="site/crew/harbourmaster.svg" width="216" alt="Harbourmaster badge"> |
+| Rigger | 3 | <img src="site/crew/rigger.svg" width="216" alt="Rigger badge"> |
+| Crane operator | 10 | <img src="site/crew/crane-operator.svg" width="216" alt="Crane operator badge"> |
+| Foreman | 25 | <img src="site/crew/foreman.svg" width="216" alt="Foreman badge"> |
+| Harbourmaster | 50 | <img src="site/crew/harbourmaster.svg" width="216" alt="Harbourmaster badge"> |
 
 You also collect a stamp the first time you do each kind of work. The pull request's labels decide which.
 
