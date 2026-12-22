@@ -17,9 +17,9 @@ struct Merged {
     labels: Vec<String>,
 }
 
-/// Triage sets these from a title's `feat` or `fix`. With the scope `registry`
-/// they describe a listing, not Rustyard's code.
-const CODE_LABELS: [&str; 2] = ["enhancement", "bug"];
+/// Triage sets this from a title's `feat`. With the scope `registry` the title
+/// describes a listing, not a feature of Rustyard.
+const FEATURE_LABEL: &str = "enhancement";
 
 /// A kind of work to collect, shown by the labels Triage sets.
 struct Stamp {
@@ -51,14 +51,14 @@ const STAMPS: [Stamp; 8] = [
     Stamp {
         icon: "🔧",
         name: "Wrench",
-        did: "fixed a bug in Rustyard",
+        did: "fixed a bug",
         labels: &["bug"],
     },
     Stamp {
         icon: "⚙️",
         name: "Engine",
         did: "built a feature for Rustyard",
-        labels: &["enhancement"],
+        labels: &[FEATURE_LABEL],
     },
     Stamp {
         icon: "🎨",
@@ -142,7 +142,7 @@ fn parse_merged(line: &str) -> Option<Merged> {
             .collect(),
     };
     if is_registry_title(parts.next()?) {
-        pull.labels.retain(|l| !CODE_LABELS.contains(&l.as_str()));
+        pull.labels.retain(|l| l != FEATURE_LABEL);
     }
     Some(pull)
 }
@@ -400,9 +400,7 @@ That makes 4 merged pull requests, Rigger.
         ];
         let text = comment_on_last(&pulls, &[]);
         assert!(text.contains("**Level up!** 3 merged pull requests make you a **Rigger**."));
-        assert!(
-            text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug in Rustyard\n\n📦🔧 2 of 8 stamps")
-        );
+        assert!(text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug\n\n📦🔧 2 of 8 stamps"));
     }
 
     #[test]
@@ -446,7 +444,7 @@ That makes 4 merged pull requests, Rigger.
     }
 
     #[test]
-    fn a_registry_title_does_not_count_as_work_on_the_code() {
+    fn a_registry_title_is_no_feature_but_can_fix_a_bug() {
         let labels = |title: &str| {
             parse_merged(&format!(
                 "7\terkamyaman\tUser\t2026-12-20T00:00:07Z\tregistry,enhancement,bug\t{title}"
@@ -454,7 +452,7 @@ That makes 4 merged pull requests, Rigger.
             .unwrap()
             .labels
         };
-        assert_eq!(labels("feat(registry): add an icon"), ["registry"]);
+        assert_eq!(labels("fix(registry): correct a download"), ["registry", "bug"]);
         assert_eq!(labels("fix: read (registry): notes").len(), 3);
     }
 
