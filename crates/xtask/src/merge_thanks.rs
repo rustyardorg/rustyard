@@ -98,7 +98,18 @@ pub fn run(number: &str) -> Result<(), String> {
         &format!(".[] | {fields}"),
     )?;
     let history = history(&this, listed.lines().filter_map(parse_merged));
-    print!("{}", comment(&repo, &history, &this));
+    let added = gh(
+        &format!("repos/{repo}/pulls/{number}/files?per_page=100"),
+        r#".[] | select(.status == "added" and (.filename | startswith("registry/apps/"))) | [.filename, (.patch // "" | capture("(?m)^\\+repository\\s*=\\s*\"https://github\\.com/(?<owner>[^/\"]+)/") | .owner)] | @tsv"#,
+    )?;
+    let added: Vec<(&str, &str)> = added.lines().filter_map(parse_added).collect();
+    let orgs = if added.is_empty() {
+        String::new()
+    } else {
+        gh(&format!("users/{}/orgs?per_page=100", this.login), ".[].login").unwrap_or_default()
+    };
+    let own = own_apps(&added, &this.login, &orgs);
+    print!("{}", comment(&repo, &history, &this, &own));
     Ok(())
 }
 
@@ -140,6 +151,29 @@ fn is_registry_title(title: &str) -> bool {
     title
         .split_once(':')
         .is_some_and(|(kind, _)| kind.trim_end_matches('!').ends_with("(registry)"))
+}
+
+/// An added app's id and the owner of its repository.
+fn parse_added(line: &str) -> Option<(&str, &str)> {
+    let (file, owner) = line.split_once('\t')?;
+    let id = file.strip_prefix("registry/apps/")?.strip_suffix(".toml")?;
+    id.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        .then_some((id, owner))
+}
+
+/// The added apps whose repository belongs to `login` or to an organisation
+/// they are a public member of.
+fn own_apps<'a>(added: &[(&'a str, &str)], login: &str, orgs: &str) -> Vec<&'a str> {
+    added
+        .iter()
+        .filter(|(_, owner)| {
+            std::iter::once(login)
+                .chain(orgs.lines())
+                .any(|l| l.eq_ignore_ascii_case(owner))
+        })
+        .map(|(id, _)| *id)
+        .collect()
 }
 
 /// The pull requests of people to thank up to and including `this`, oldest
@@ -184,7 +218,7 @@ fn pull_requests(n: usize) -> String {
     format!("{n} merged pull request{}", if n == 1 { "" } else { "s" })
 }
 
-fn comment(repo: &str, history: &[Merged], this: &Merged) -> String {
+fn comment(repo: &str, history: &[Merged], this: &Merged, own: &[&str]) -> String {
     let login = &this.login;
     let theirs: Vec<&Merged> = history.iter().filter(|p| p.login.eq_ignore_ascii_case(login)).collect();
     let merged = theirs.len();
@@ -231,6 +265,18 @@ fn comment(repo: &str, history: &[Merged], this: &Merged) -> String {
         ));
     }
 
+    if !own.is_empty() {
+        let badges: Vec<String> = own
+            .iter()
+            .map(|id| format!("[![Listed on Rustyard]({SITE}/badge.svg)]({SITE}/apps/{id}/)"))
+            .collect();
+        parts.push(format!(
+            "**Your {} on Rustyard.** Add this badge to the README, so people find it there:\n\n![Listed on Rustyard]({SITE}/badge.svg)\n\n```markdown\n{}\n```",
+            if own.len() == 1 { "app is" } else { "apps are" },
+            badges.join("\n")
+        ));
+    }
+
     let guide = format!("https://github.com/{repo}/blob/main/CONTRIBUTING.md#crew-levels-and-stamps");
     parts.push(match next {
         Some(next) => format!(
@@ -270,9 +316,9 @@ mod tests {
         }
     }
 
-    fn comment_on_last(pulls: &[Merged]) -> String {
+    fn comment_on_last(pulls: &[Merged], own: &[&str]) -> String {
         let this = pulls.last().unwrap();
-        comment(REPO, &history(this, pulls.iter().cloned()), this)
+        comment(REPO, &history(this, pulls.iter().cloned()), this, own)
     }
 
     #[test]
@@ -283,7 +329,7 @@ mod tests {
             merged(3, "Squirreljetpack", &["new app", "10k+ stars"]),
         ];
         assert_eq!(
-            comment_on_last(&pulls),
+            comment_on_last(&pulls, &["cyst"]),
             "### Merged. Thank you, @Squirreljetpack! 🎉
 
 [![Rustyard crew: Deckhand](https://rustyard.store/crew/deckhand.svg)](https://github.com/rustyardorg/rustyard/pulls?q=is%3Apr+is%3Amerged+author%3ASquirreljetpack)
@@ -296,6 +342,14 @@ New on your stamp card:
 - 🐋 **Heavy lift**: added an app with 1,000 stars or more
 
 📦🐋 2 of 8 stamps
+
+**Your app is on Rustyard.** Add this badge to the README, so people find it there:
+
+![Listed on Rustyard](https://rustyard.store/badge.svg)
+
+```markdown
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/cyst/)
+```
 
 1 more to **Rigger**. [How levels and stamps work](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#crew-levels-and-stamps)
 
@@ -318,7 +372,7 @@ New on your stamp card:
             merged(3, "ZeroTrustZein", &["bug"]),
         ];
         assert_eq!(
-            comment_on_last(&pulls),
+            comment_on_last(&pulls, &[]),
             "### Merged. Thank you, @ZeroTrustZein! 🎉
 
 That makes 3 merged pull requests, Rigger.
@@ -342,7 +396,7 @@ That makes 3 merged pull requests, Rigger.
             merged(1, "erkamyaman", &["new app"]),
             merged(2, "erkamyaman", &["new app", "bug"]),
         ];
-        let text = comment_on_last(&pulls);
+        let text = comment_on_last(&pulls, &[]);
         assert!(text.contains("**Level up!** 2 merged pull requests make you a **Rigger**."));
         assert!(
             text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug in Rustyard\n\n📦🔧 2 of 8 stamps")
@@ -405,6 +459,27 @@ That makes 3 merged pull requests, Rigger.
     fn the_contributors_link_has_its_section() {
         let about = include_str!("../../core/src/bin/rustyard-site/about.rs");
         assert!(about.contains(r#"<section id="thanks" class="block contributors">"#));
+    }
+
+    #[test]
+    fn only_the_apps_makers_get_its_badge() {
+        let added = [
+            ("cyst", "squirreljetpack"),
+            ("zed", "zed-industries"),
+            ("eza", "eza-community"),
+        ];
+        assert_eq!(own_apps(&added, "Squirreljetpack", ""), ["cyst"]);
+        assert_eq!(own_apps(&added, "someone", "Zed-Industries\nother"), ["zed"]);
+        assert!(own_apps(&added, "someone", "").is_empty());
+    }
+
+    #[test]
+    fn reads_added_apps_with_names_an_app_can_have() {
+        assert_eq!(
+            parse_added("registry/apps/pulse-map.toml\tddsha441981"),
+            Some(("pulse-map", "ddsha441981"))
+        );
+        assert_eq!(parse_added("registry/apps/a](https://example.com).toml\tx"), None);
     }
 
     #[test]

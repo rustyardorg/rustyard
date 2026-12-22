@@ -337,7 +337,7 @@ You also collect a stamp the first time you do each kind of work. The pull reque
 | 🏗️ Crane | Working on packaging, CI, the API or MCP |
 | 🧭 Compass | Improving the documentation |
 
-Your first merged pull request also gives you a contributor number, counted in the order of people's first merges. The Rustyard team and bots are not counted.
+Your first merged pull request also gives you a contributor number, counted in the order of people's first merges. The Rustyard team and bots are not counted. If you added your own app, the comment also has its **Listed on Rustyard** badge for your README.
 
 ## Maintainers
 
