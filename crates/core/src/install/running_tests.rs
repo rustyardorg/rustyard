@@ -1,4 +1,4 @@
-use super::running::{Running, programs};
+use super::running::{Running, pids, programs};
 use super::*;
 use crate::manifest::Manifest;
 use crate::registry::Meta;
@@ -99,17 +99,17 @@ fn an_update_says_that_the_old_version_still_runs() {
     update(&paths, &program);
 
     assert_eq!(
-        running.note_with(&new, &programs_in(&dir)).as_deref(),
+        running.note_with(&new, &pids()).as_deref(),
         Some("Tool 1.0.0 is still running. Quit it and open it again to use 2.0.0.")
     );
     assert_eq!(
-        running.note_with(&old, &programs_in(&dir)),
+        running.note_with(&old, &pids()),
         None,
         "the same version was installed again"
     );
     drop(tool);
     assert_eq!(
-        running.note_with(&new, &programs_in(&dir)),
+        running.note_with(&new, &pids()),
         None,
         "it was closed during the update"
     );
@@ -126,9 +126,7 @@ fn a_copy_elsewhere_counts_and_is_named() {
         Running::among(|| programs_in(&dir), &receipt(&paths, "1.0.0"), &paths).expect("the copy was not found");
     update(&paths, &program);
 
-    let note = running
-        .note_with(&receipt(&paths, "2.0.0"), &programs_in(&dir))
-        .unwrap();
+    let note = running.note_with(&receipt(&paths, "2.0.0"), &pids()).unwrap();
     assert!(note.starts_with("Tool 1.0.0 is still running from a copy"), "{note}");
     assert!(note.contains("own-copy"), "{note}");
 }

@@ -46,14 +46,14 @@ impl Running {
     }
 
     pub(super) fn note(&self, new: &Receipt) -> Option<String> {
-        self.note_with(new, &programs())
+        self.note_with(new, &pids())
     }
 
-    pub(super) fn note_with(&self, new: &Receipt, now: &[(u32, PathBuf)]) -> Option<String> {
+    pub(super) fn note_with(&self, new: &Receipt, now: &[u32]) -> Option<String> {
         if version::display(&new.version) == version::display(&self.version) {
             return None;
         }
-        let runs = |pid: &u32| now.iter().any(|(p, _)| p == pid);
+        let runs = |pid: &u32| now.contains(pid);
         let copy = self.copies.iter().find(|(pid, _)| runs(pid)).map(|(_, path)| path);
         if copy.is_none() && !self.inside.iter().any(runs) {
             return None;
@@ -134,18 +134,16 @@ fn same_path(a: &Path, b: &Path) -> bool {
 
 pub(super) fn programs() -> Vec<(u32, PathBuf)> {
     let own = std::process::id();
-    all_programs().into_iter().filter(|(pid, _)| *pid != own).collect()
+    pids()
+        .into_iter()
+        .filter(|pid| *pid != own)
+        .filter_map(|pid| Some((pid, program_of(pid)?)))
+        .collect()
 }
 
 #[cfg(windows)]
-fn all_programs() -> Vec<(u32, PathBuf)> {
-    use std::os::windows::ffi::OsStringExt;
-    use windows::Win32::Foundation::CloseHandle;
+pub(super) fn pids() -> Vec<u32> {
     use windows::Win32::System::ProcessStatus::EnumProcesses;
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-    };
-    use windows::core::PWSTR;
 
     let mut pids = vec![0u32; 1024];
     loop {
@@ -157,29 +155,35 @@ fn all_programs() -> Vec<(u32, PathBuf)> {
         }
         if used < room {
             pids.truncate(used as usize / size_of::<u32>());
-            break;
+            return pids;
         }
         pids.resize(pids.len() * 2, 0);
     }
-    let path = |pid: u32| {
-        let mut name = vec![0u16; 32768];
-        let mut length = name.len() as u32;
-        // SAFETY: the handle is closed here, and `name` has room for `length` characters.
-        unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut length);
-            let _ = CloseHandle(process);
-            read.ok()?;
-        }
-        Some(PathBuf::from(std::ffi::OsString::from_wide(&name[..length as usize])))
+}
+
+#[cfg(windows)]
+fn program_of(pid: u32) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
-    pids.into_iter().filter_map(|pid| Some((pid, path(pid)?))).collect()
+    use windows::core::PWSTR;
+
+    let mut name = vec![0u16; 32768];
+    let mut length = name.len() as u32;
+    // SAFETY: the handle is closed here, and `name` has room for `length` characters.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(process);
+        read.ok()?;
+    }
+    Some(PathBuf::from(std::ffi::OsString::from_wide(&name[..length as usize])))
 }
 
 #[cfg(target_os = "macos")]
-fn all_programs() -> Vec<(u32, PathBuf)> {
-    use std::os::unix::ffi::OsStringExt;
-
+pub(super) fn pids() -> Vec<u32> {
     // SAFETY: with no buffer it only counts the processes.
     let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     let mut pids = vec![0i32; usize::try_from(count).unwrap_or(0) + 64];
@@ -187,27 +191,32 @@ fn all_programs() -> Vec<(u32, PathBuf)> {
     let count =
         unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size_of_val(pids.as_slice()) as libc::c_int) };
     pids.truncate(usize::try_from(count).unwrap_or(0));
-    let path = |pid: i32| {
-        let mut name = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-        // SAFETY: `name` has as many bytes as the call is told.
-        let length = unsafe { libc::proc_pidpath(pid, name.as_mut_ptr().cast(), name.len() as u32) };
-        name.truncate(usize::try_from(length).ok().filter(|l| *l > 0)?);
-        Some(PathBuf::from(std::ffi::OsString::from_vec(name)))
-    };
-    pids.into_iter()
-        .filter_map(|pid| Some((u32::try_from(pid).ok()?, path(pid)?)))
-        .collect()
+    pids.into_iter().filter_map(|pid| u32::try_from(pid).ok()).collect()
+}
+
+/// `None` also for a program whose file was replaced while it runs.
+#[cfg(target_os = "macos")]
+fn program_of(pid: u32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+
+    let mut name = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `name` has as many bytes as the call is told.
+    let length = unsafe { libc::proc_pidpath(i32::try_from(pid).ok()?, name.as_mut_ptr().cast(), name.len() as u32) };
+    name.truncate(usize::try_from(length).ok().filter(|l| *l > 0)?);
+    Some(PathBuf::from(std::ffi::OsString::from_vec(name)))
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn all_programs() -> Vec<(u32, PathBuf)> {
+pub(super) fn pids() -> Vec<u32> {
     fs::read_dir("/proc")
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| {
-            let pid = e.file_name().to_str()?.parse().ok()?;
-            Some((pid, fs::read_link(e.path().join("exe")).ok()?))
-        })
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn program_of(pid: u32) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
