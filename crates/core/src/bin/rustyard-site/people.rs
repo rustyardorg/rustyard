@@ -175,7 +175,7 @@ const LEVEL_BADGE: (usize, usize) = (162, 45);
 const LEVEL_H: usize = 61;
 const MVP_HEADING_H: usize = 44;
 const MVP_LINE_H: usize = 19;
-const MVP_TITLES: usize = 5;
+const MVP_TITLES: usize = 3;
 const MVP_TITLE_CHARS: usize = 80;
 const CROWN: &[u8] = include_bytes!("../../../../../site/art/crown.svg");
 
@@ -285,15 +285,13 @@ fn mvp(body: &mut String, c: &Contributor, top: usize, colours: &Colours) -> usi
         level(c.work.merged).0.name,
         c.work.merged
     );
-    let titles = &c.work.on_rustyard;
-    let mut lines: Vec<String> = titles
+    let lines: Vec<String> = c
+        .work
+        .on_rustyard
         .iter()
         .take(MVP_TITLES)
         .map(|t| shortened(t, MVP_TITLE_CHARS))
         .collect();
-    if titles.len() > MVP_TITLES {
-        lines.push(format!("and {} more", titles.len() - MVP_TITLES));
-    }
     for (i, line) in lines.iter().enumerate() {
         let _ = write!(
             body,
@@ -433,13 +431,14 @@ mod tests {
         let people = [
             person("one", 1, &[]),
             person("three", 3, &[]),
-            person("fixer", 1, &["Compare <versions>"]),
+            person("fixer", 1, &["Compare <versions>", "Second", "Third", "Fourth"]),
         ];
         let svg = &contributor_files(&people)[0].1;
         let at = |text: &str| svg.find(text).unwrap_or_else(|| panic!("no {text}"));
         assert!(at(">MVPs<") < at(">fixer <"));
         assert!(at(">Compare &lt;versions&gt;<") < at(">three<"));
         assert!(at(">three<") < at(">one<"));
+        assert!(svg.contains(">Third<") && !svg.contains(">Fourth<"));
         assert_eq!(svg.matches("data:image/svg+xml").count(), 3);
     }
 }
