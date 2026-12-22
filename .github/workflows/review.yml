@@ -614,6 +614,7 @@ jobs:
         id: fits
         if: steps.wait.outputs.ready == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           cargo build -q -p rustyard-core --bin rustyard-registry
