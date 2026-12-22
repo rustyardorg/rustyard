@@ -4,7 +4,7 @@ use crate::pictures::{ICON_SIZE, Picture, local_pictures};
 use crate::static_files::FILES;
 use crate::text::esc;
 use rustyard_core::credits::PEOPLE;
-use rustyard_core::crew::{LEVELS, Merged, level};
+use rustyard_core::crew::{LEVELS, Level, Merged, level};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
@@ -70,8 +70,14 @@ pub(super) struct Work {
     pub(super) merged: usize,
     pub(super) apps: usize,
     pub(super) fixes: usize,
-    /// Titles of those that changed Rustyard itself, newest first.
-    pub(super) on_rustyard: Vec<String>,
+    /// Those that changed Rustyard itself, newest first.
+    pub(super) on_rustyard: Vec<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Change {
+    pub(super) pull_request: u64,
+    pub(super) title: String,
 }
 
 impl Work {
@@ -89,13 +95,24 @@ impl Work {
             on_rustyard: theirs
                 .iter()
                 .filter(|p| p.changes_rustyard())
-                .map(|p| p.plain_title())
+                .map(|p| Change {
+                    pull_request: p.number,
+                    title: p.plain_title(),
+                })
                 .collect(),
         }
     }
 
+    pub(super) fn level(&self) -> &'static Level {
+        level(self.merged).0
+    }
+
+    pub(super) fn latest_on_rustyard(&self) -> &[Change] {
+        &self.on_rustyard[..self.on_rustyard.len().min(MVP_CHANGES)]
+    }
+
     /// "2 apps, 1 fix".
-    fn summary(&self) -> String {
+    pub(super) fn summary(&self) -> String {
         [(self.apps, "app", "apps"), (self.fixes, "fix", "fixes")]
             .into_iter()
             .filter(|(n, _, _)| *n > 0)
@@ -175,7 +192,7 @@ const LEVEL_BADGE: (usize, usize) = (162, 45);
 const LEVEL_H: usize = 61;
 const MVP_HEADING_H: usize = 44;
 const MVP_LINE_H: usize = 19;
-const MVP_TITLES: usize = 3;
+const MVP_CHANGES: usize = 3;
 const MVP_TITLE_CHARS: usize = 80;
 const CROWN: &[u8] = include_bytes!("../../../../../site/art/crown.svg");
 
@@ -215,43 +232,61 @@ pub(super) fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, St
     .collect()
 }
 
-/// Those who changed Rustyard itself first, then everyone else from the
-/// highest level down.
+/// The contributors in the order they are shown.
+pub(super) struct Crew<'a> {
+    /// They changed Rustyard itself.
+    pub(super) mvps: Vec<&'a Contributor>,
+    /// Everyone else by level, highest first. Levels nobody has are left out.
+    pub(super) levels: Vec<(&'static Level, Vec<&'a Contributor>)>,
+    /// GitHub counts commits for them, but no merged pull request.
+    pub(super) others: Vec<&'a Contributor>,
+}
+
+pub(super) fn crew(thanks: &[Contributor]) -> Crew<'_> {
+    let (mvps, rest): (Vec<_>, Vec<_>) = thanks.iter().partition(|c| !c.work.on_rustyard.is_empty());
+    let (ranked, others): (Vec<&Contributor>, Vec<_>) = rest.into_iter().partition(|c| c.work.merged > 0);
+    let levels = LEVELS
+        .iter()
+        .rev()
+        .map(|l| {
+            let people = ranked.iter().copied().filter(|c| c.work.level() == l).collect();
+            (l, people)
+        })
+        .filter(|(_, people): &(_, Vec<_>)| !people.is_empty())
+        .collect();
+    Crew { mvps, levels, others }
+}
+
+pub(super) fn badge_file(level: &Level) -> String {
+    format!("crew/{}.svg", level.slug)
+}
+
 fn contributor_svg(thanks: &[Contributor], colours: &Colours) -> String {
-    let (mvps, others): (Vec<&Contributor>, Vec<&Contributor>) =
-        thanks.iter().partition(|c| !c.work.on_rustyard.is_empty());
+    let crew = crew(thanks);
     let mut body = String::new();
     let mut top = 0;
-    if !mvps.is_empty() {
+    if !crew.mvps.is_empty() {
         let _ = write!(
             body,
             r#"{}<text class="h" x="43" y="21">MVPs</text>"#,
             embedded(CROWN, 0, 2, (33, 24))
         );
         top += MVP_HEADING_H;
-        for c in mvps {
+        for c in &crew.mvps {
             top += mvp(&mut body, c, top, colours);
         }
     }
-    for l in LEVELS.iter().rev() {
-        let people: Vec<&Contributor> = others
-            .iter()
-            .copied()
-            .filter(|c| c.work.merged > 0 && level(c.work.merged).0 == l)
-            .collect();
-        if people.is_empty() {
-            continue;
-        }
+    for (level, people) in &crew.levels {
+        let file = badge_file(level);
         let (_, badge) = FILES
             .iter()
-            .find(|(name, _)| name.strip_prefix("crew/").and_then(|n| n.strip_suffix(".svg")) == Some(l.slug))
+            .find(|(name, _)| *name == file)
             .expect("every level has a badge");
         body.push_str(&embedded(badge, (THANKS_W - LEVEL_BADGE.0) / 2, top + 8, LEVEL_BADGE));
         top += LEVEL_H;
-        top += grid(&mut body, &people, top, colours);
+        top += grid(&mut body, people, top, colours);
     }
-    let unknown: Vec<&Contributor> = others.into_iter().filter(|c| c.work.merged == 0).collect();
-    top += grid(&mut body, &unknown, top, colours);
+    top += grid(&mut body, &crew.others, top, colours);
 
     let logins: Vec<&str> = thanks.iter().map(|c| c.login.as_str()).collect();
     format!(
@@ -282,25 +317,19 @@ fn mvp(body: &mut String, c: &Contributor, top: usize, colours: &Colours) -> usi
         r#"<text class="t n" x="{x}" y="{}">{} <tspan class="t q" font-weight="400">{}, {} merged</tspan></text>"#,
         top + 14,
         esc(&c.login),
-        level(c.work.merged).0.name,
+        c.work.level().name,
         c.work.merged
     );
-    let lines: Vec<String> = c
-        .work
-        .on_rustyard
-        .iter()
-        .take(MVP_TITLES)
-        .map(|t| shortened(t, MVP_TITLE_CHARS))
-        .collect();
-    for (i, line) in lines.iter().enumerate() {
+    let changes = c.work.latest_on_rustyard();
+    for (i, change) in changes.iter().enumerate() {
         let _ = write!(
             body,
             r#"<text class="t w" x="{x}" y="{}">{}</text>"#,
             top + 16 + (i + 1) * MVP_LINE_H,
-            esc(line)
+            esc(&shortened(&change.title, MVP_TITLE_CHARS))
         );
     }
-    (16 + lines.len() * MVP_LINE_H).max(THANKS_PICTURE) + 24
+    (16 + changes.len() * MVP_LINE_H).max(THANKS_PICTURE) + 24
 }
 
 /// Pictures with logins and work under them. Returns the height it took.
@@ -363,7 +392,7 @@ fn shortened(text: &str, chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::thanks;
+    use crate::test_support::{crew_members, thanks};
 
     #[test]
     fn contributors_leave_out_the_team_and_bots() {
@@ -412,27 +441,19 @@ mod tests {
         .collect();
         let work = Work::of("ann", &merged, "a ann\nb Ann\nc bob\n");
         assert_eq!((work.merged, work.summary().as_str()), (3, "2 apps, 2 fixes"));
-        assert_eq!(work.on_rustyard, ["Compare versions"]);
+        assert_eq!(
+            work.on_rustyard,
+            [Change {
+                pull_request: 3,
+                title: "Compare versions".into()
+            }]
+        );
         assert_eq!(Work::of("eve", &merged, "").summary(), "");
     }
 
     #[test]
     fn the_readme_shows_mvps_first_and_then_the_highest_level() {
-        let person = |login: &str, merged, on_rustyard: &[&str]| Contributor {
-            login: login.into(),
-            avatar: None,
-            work: Work {
-                merged,
-                apps: 1,
-                fixes: 0,
-                on_rustyard: on_rustyard.iter().map(|t| t.to_string()).collect(),
-            },
-        };
-        let people = [
-            person("one", 1, &[]),
-            person("three", 3, &[]),
-            person("fixer", 1, &["Compare <versions>", "Second", "Third", "Fourth"]),
-        ];
+        let people = crew_members();
         let svg = &contributor_files(&people)[0].1;
         let at = |text: &str| svg.find(text).unwrap_or_else(|| panic!("no {text}"));
         assert!(at(">MVPs<") < at(">fixer <"));
