@@ -272,6 +272,20 @@ impl Rustyard {
         self.update(close)
     }
 
+    /// After an uninstall, or after Rustyard stopped managing `id`.
+    fn receipt_gone(&mut self, id: &str, res: Result<String, String>) -> Task<Message> {
+        self.busy.remove(id);
+        self.plans.remove(id);
+        self.receipts = receipts::load_all(&self.paths);
+        self.refresh_updates();
+        match res {
+            Ok(m) => self.notify(m, false),
+            Err(e) => self.notify(e, true),
+        }
+        let open = self.detail.clone().map_or_else(Task::none, |id| self.plan(id));
+        Task::batch([open, self.show_next()])
+    }
+
     fn started(&mut self, id: &str, label: &'static str) -> bool {
         if self.busy.contains_key(id) {
             let name = self.receipt(id).map_or(id, |r| r.name.as_str());
@@ -779,20 +793,24 @@ impl Rustyard {
                     move |res| Message::Unmanaged(id.clone(), res),
                 );
             }
-            Message::Uninstalled(id, res) | Message::Unmanaged(id, res) => {
-                self.busy.remove(&id);
-                self.plans.remove(&id);
-                self.receipts = receipts::load_all(&self.paths);
-                self.refresh_updates();
-                match res {
-                    Ok(m) => {
-                        self.present.retain(|p| p.id != id);
-                        self.notify(m, false);
-                    }
-                    Err(e) => self.notify(e, true),
+            Message::Unmanaged(id, res) => {
+                if res.is_ok()
+                    && let Some(Method::Package { manager, package, .. }) = self.receipt(&id).map(|r| r.method.clone())
+                {
+                    self.present.retain(|p| p.id != id);
+                    self.present.push(oxidize::Present {
+                        id: id.clone(),
+                        manager,
+                        package,
+                    });
                 }
-                let open = self.detail.clone().map_or_else(Task::none, |id| self.plan(id));
-                return Task::batch([open, self.show_next()]);
+                return self.receipt_gone(&id, res);
+            }
+            Message::Uninstalled(id, res) => {
+                if res.is_ok() {
+                    self.present.retain(|p| p.id != id);
+                }
+                return self.receipt_gone(&id, res);
             }
             Message::Launch(id) => {
                 if let Some(r) = self.receipt(&id)

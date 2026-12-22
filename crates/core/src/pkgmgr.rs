@@ -223,8 +223,24 @@ impl Manager {
             Manager::CargoBinstall | Manager::Cargo => ("cargo", &["install", "--list"]),
         };
         let out = query(program, args).unwrap_or_default();
-        let have = self.parse_list(&out);
-        pkgs.iter().copied().filter(|p| have.contains(p)).collect()
+        self.listed(&out, pkgs, |p| self.has_installed(p))
+    }
+
+    /// Those of `pkgs` in the list `out`, where `confirm` asks for one alone.
+    fn listed<'a>(self, out: &str, pkgs: &[&'a str], confirm: impl Fn(&str) -> bool) -> Vec<&'a str> {
+        let have = self.parse_list(out);
+        // WinGet can cut a long id to fit its table. The mark it ends with is
+        // not always readable in the console's encoding.
+        let cut: Vec<&str> = have
+            .iter()
+            .filter(|_| self == Manager::Winget)
+            .filter_map(|w| w.strip_suffix(['\u{2026}', '\u{fffd}']))
+            .filter(|start| !start.is_empty())
+            .collect();
+        pkgs.iter()
+            .copied()
+            .filter(|p| have.contains(p) || (cut.iter().any(|start| p.starts_with(start)) && confirm(p)))
+            .collect()
     }
 
     fn parse_list(self, out: &str) -> HashSet<&str> {
@@ -639,6 +655,30 @@ mod tests {
         assert!(has(Apt, "fish", apt) && !has(Apt, "bat", apt));
         let brew = "ripgrep\nsomeone/tap/tool\n";
         assert!(has(Homebrew, "someone/tap/tool", brew) && !has(Homebrew, "tool", brew));
+    }
+
+    #[test]
+    fn an_id_winget_cut_off_is_asked_for_by_itself() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let confirm = |p: &str| {
+            asked.borrow_mut().push(p.to_string());
+            p == "BurntSushi.ripgrep.MSVC"
+        };
+        let out = "Name     Id                 Version Source\n\
+                   ------------------------------------------\n\
+                   RipGrep\u{2026} BurntSushi.ripgre\u{2026} 15.1.0  winget\n\
+                   \u{2026}        Zed.Zed            0.170.4 winget\n";
+        let pkgs = [
+            "BurntSushi.ripgrep.MSVC",
+            "BurntSushi.ripgrep.GNU",
+            "Zed.Zed",
+            "astral-sh.uv",
+        ];
+        assert_eq!(
+            Manager::Winget.listed(out, &pkgs, confirm),
+            ["BurntSushi.ripgrep.MSVC", "Zed.Zed"]
+        );
+        assert_eq!(*asked.borrow(), ["BurntSushi.ripgrep.MSVC", "BurntSushi.ripgrep.GNU"]);
     }
 
     #[test]

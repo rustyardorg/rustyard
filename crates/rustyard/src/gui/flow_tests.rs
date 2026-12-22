@@ -348,6 +348,11 @@ fn an_app_rustyard_stops_managing_leaves_my_apps() {
     let said = install::stop_managing(&r, &app.paths).map_err(|e| e.to_string());
     let _ = app.update(Message::Unmanaged(id.clone(), said));
     assert!(app.receipts.is_empty() && app.busy.is_empty());
+    assert_eq!(
+        app.unmanaged(&id).map(|p| p.manager),
+        Some(Manager::Homebrew),
+        "still on this computer, also when no scan has seen it"
+    );
     assert!(
         app.notice
             .as_ref()
