@@ -26,10 +26,11 @@ pub(super) fn thanks() -> Vec<Contributor> {
                 path: "/avatars/0a1b2c3d4e5f6071.png".into(),
                 png: vec![1, 2, 3],
             }),
+            ..Contributor::default()
         },
         Contributor {
             login: "erkamyaman".into(),
-            avatar: None,
+            ..Contributor::default()
         },
     ]
 }

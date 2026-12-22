@@ -337,6 +337,8 @@ You also collect a stamp the first time you do each kind of work. The pull reque
 | 🏗️ Crane | Working on packaging, CI, the API or MCP |
 | 🧭 Compass | Improving the documentation |
 
+Fix a bug in Rustyard itself, or improve its code, and you are an **MVP**: you go to the top of the [contributors in the README](README.md#contributors), with what you changed.
+
 Your first merged pull request also gives you a contributor number, counted in the order of people's first merges. The Rustyard team and bots are not counted. If you added your own app, the comment also has its **Listed on Rustyard** badge for your README.
 
 ## Maintainers

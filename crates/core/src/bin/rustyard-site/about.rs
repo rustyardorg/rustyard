@@ -305,7 +305,7 @@ pub(super) fn about_page(index: &Index, faces: &Faces) -> String {
             esc(&p.login.to_lowercase()),
             avatar(faces.team.iter().find(|c| c.login == p.login).unwrap_or(&Contributor {
                 login: p.login.to_string(),
-                avatar: None,
+                ..Contributor::default()
             })),
             esc(p.name),
             links.join(" · ")
@@ -404,6 +404,7 @@ mod tests {
         faces.team.push(Contributor {
             login: PEOPLE[0].login.to_string(),
             avatar: thanks()[0].avatar.clone(),
+            ..Contributor::default()
         });
         let about = about_page(&index, &faces);
         let card = |p: &Person| {
