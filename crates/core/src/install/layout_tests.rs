@@ -120,6 +120,10 @@ fn launcher(category: &str, files: &[File]) -> (String, PathBuf, Cleanup) {
     (text, paths.apps.join("tool"), cleanup)
 }
 
+fn icon_line(icon: &Path) -> String {
+    format!("Icon={}", icon.to_string_lossy().replace('\\', "\\\\"))
+}
+
 fn has_line(text: &str, line: &str) -> bool {
     text.lines().any(|l| l == line)
 }
@@ -147,7 +151,7 @@ fn a_launcher_uses_the_icon_and_categories_the_app_ships() {
         ],
     );
     let icon = target.join("tool-1/share/icons/hicolor/256x256/apps/org.example.tool.png");
-    assert!(has_line(&text, &format!("Icon={}", icon.display())), "{text}");
+    assert!(has_line(&text, &icon_line(&icon)), "{text}");
     assert!(has_line(&text, "Categories=Office;WordProcessor;"), "{text}");
 }
 
@@ -163,7 +167,7 @@ fn a_launcher_without_a_shipped_entry_uses_the_registry_category() {
         ],
     );
     let icon = target.join("share/icons/hicolor/scalable/apps/tool.svg");
-    assert!(has_line(&text, &format!("Icon={}", icon.display())), "{text}");
+    assert!(has_line(&text, &icon_line(&icon)), "{text}");
     assert!(has_line(&text, "Categories=Game;"), "{text}");
 }
 
