@@ -222,15 +222,7 @@ fn is_sha256(s: &str) -> bool {
 }
 
 pub(crate) fn is_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-        && matches!(s[5..7].parse::<u8>(), Ok(1..=12))
-        && matches!(s[8..10].parse::<u8>(), Ok(1..=31))
+    crate::features::is_day(s)
 }
 
 /// RFC 3339 UTC timestamp (`2026-12-17T08:30:00Z`) for seconds since the Unix epoch.
@@ -253,6 +245,25 @@ pub fn rfc3339(secs: u64) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+/// The inverse of [`rfc3339`], as signed seconds.
+pub fn unix_time(s: &str) -> Option<i64> {
+    let (date, clock) = s.trim().strip_suffix('Z')?.split_once('T')?;
+    let mut d = date.split('-').map(str::parse::<i64>);
+    let (year, month, day) = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?);
+    let mut c = clock.split(':').map(str::parse::<i64>);
+    let (h, m, s) = (c.next()?.ok()?, c.next()?.ok()?, c.next()?.ok()?);
+    Some(days_from_civil(year, month, day) * 86_400 + h * 3600 + m * 60 + s)
+}
+
+/// Days since 1970-01-01, by Howard Hinnant's `days_from_civil`.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
 pub fn now_secs() -> u64 {
@@ -329,6 +340,23 @@ sha256 = ["E034F8994ECCCA1069D13658EE51D899A9280AD0B2C4DB1416A69BB025390BE1"]
         let p = Policy::parse("# nothing blocked\n").unwrap();
         assert_eq!(p, Policy::default());
         assert!(p.validate(&[]).is_empty());
+    }
+
+    #[test]
+    fn an_impossible_date_is_refused() {
+        let p = Policy::parse(
+            r#"
+[[block]]
+app = "foo"
+reason = "Malware."
+date = "2026-02-30"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            p.validate(&["foo"]),
+            ["block `foo`: `date` must be YYYY-MM-DD, not `2026-02-30`"]
+        );
     }
 
     #[test]

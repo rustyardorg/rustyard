@@ -4,7 +4,8 @@
 //! on the repository's default branch. Every release is checked again, so
 //! the badge follows the app rather than the day it was listed.
 
-use super::{Resolved, offered_files};
+use super::release_files::offered_files;
+use super::resolve::Resolved;
 use rustyard_core::github;
 use rustyard_core::manifest::Source;
 use rustyard_core::registry::App;
@@ -12,8 +13,8 @@ use rustyard_core::virustotal;
 use std::collections::BTreeMap;
 
 /// GitHub requests one build may spend on the badge. A full build already
-/// uses about half of the 1,000 an hour GitHub allows; apps past the budget
-/// are looked up by a later build.
+/// makes at least three for each app; apps past the budget are looked up by a
+/// later build.
 pub const BUDGET: u32 = 250;
 
 pub trait Proof {
@@ -61,7 +62,7 @@ fn downloads(app: &App) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-fn same_files(a: &App, b: &App) -> bool {
+pub fn same_files(a: &App, b: &App) -> bool {
     a.meta.latest_version == b.meta.latest_version && downloads(a) == downloads(b)
 }
 

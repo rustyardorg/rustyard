@@ -11,6 +11,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "api.rustyard.store", "custom_domain": true }],
+  "cache": { "enabled": false },
   "vars": {
     // index.json and the other public files, built by the Site workflow.
     "DATA_URL": "https://rustyard.store/api/v1"

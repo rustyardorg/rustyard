@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use rustyard_core::config::Config;
 use rustyard_core::features::{CATEGORIES, Feature, Source};
-use rustyard_core::install::{self, Host, Installed, Progress};
+use rustyard_core::install::{self, Action, Host, Installed, Plan, Progress};
 use rustyard_core::manifest::{Kind, Relation};
 use rustyard_core::paths::Paths;
 use rustyard_core::pkgmgr::{Manager, Task};
@@ -13,6 +13,7 @@ use rustyard_core::wording::{self, and_list};
 use rustyard_core::{Result, api, bail, oxidize, pathenv, replace, search, self_install, self_update, version};
 use std::collections::BTreeSet;
 use std::io::{IsTerminal, Write};
+use std::sync::Mutex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPO: &str = "https://github.com/rustyardorg/rustyard";
@@ -26,6 +27,18 @@ const EDITION: self_update::Edition = if cfg!(feature = "gui") {
 } else {
     self_update::Edition::Cli
 };
+
+macro_rules! say {
+    ($($text:tt)*) => { drop(writeln!(std::io::stdout(), $($text)*)) };
+}
+
+macro_rules! warn {
+    ($($text:tt)*) => { drop(writeln!(std::io::stderr(), $($text)*)) };
+}
+
+macro_rules! write_progress {
+    ($($text:tt)*) => { drop(write!(std::io::stderr(), $($text)*)) };
+}
 
 #[derive(Parser)]
 #[command(name = "rustyard", version, about = "There's a Rust alternative for that.")]
@@ -231,9 +244,9 @@ fn run_self(cmd: SelfCommand) -> Result<()> {
         SelfCommand::Install => {
             let done = install_self(&paths)?;
             for s in done.steps {
-                println!("{s}");
+                say!("{s}");
             }
-            println!("Open Rustyard from the Start menu, or run `rustyard` in a new terminal.");
+            say!("Open Rustyard from the Start menu, or run `rustyard` in a new terminal.");
         }
         SelfCommand::Uninstall { apps } => {
             // `println!` ends Rustyard when the output is closed, which must not
@@ -322,7 +335,7 @@ impl Ctx {
     pub(crate) fn with_paths(paths: Paths) -> Result<Ctx> {
         let (config, notice) = Config::load_noting(&paths);
         let host = Host::detect().ok_or_else(|| rustyard_core::Error::new("unsupported operating system"))?;
-        let index = registry::load(&paths);
+        let index = registry::load(&paths, &config.registry_url);
         Ok(Ctx {
             paths,
             config,
@@ -334,28 +347,27 @@ impl Ctx {
 
     /// Refresh the registry before operations that install software.
     /// Offline is fine: the cached registry is used.
-    pub(crate) fn sync(&mut self, quiet: bool) {
-        match registry::sync(&self.paths, &self.config.registry_url, &self.index) {
-            Ok(registry::SyncOutcome::Updated(i)) => {
-                if !quiet {
-                    println!("Registry updated ({} applications).", i.apps.len());
-                }
-                self.index = i;
-            }
-            Ok(registry::SyncOutcome::Unchanged) => {
-                if !quiet {
-                    println!("Registry is up to date.");
-                }
-            }
-            Err(e) => eprintln!("note: using the cached registry ({e})"),
+    pub(crate) fn sync(&mut self) {
+        if let Err(e) = self.refresh() {
+            warn!("note: using the cached registry ({e})");
         }
         self.warn_pulled();
+    }
+
+    fn refresh(&mut self) -> Result<bool> {
+        match registry::sync(&self.paths, &self.config.registry_url, &self.index)? {
+            registry::SyncOutcome::Updated(i) => {
+                self.index = i;
+                Ok(true)
+            }
+            registry::SyncOutcome::Unchanged => Ok(false),
+        }
     }
 
     fn warn_pulled(&self) {
         let installed = receipts::load_all(&self.paths);
         for (r, b) in self.index.blocked_installs(&installed) {
-            eprintln!(
+            warn!(
                 "warning: {} {} was pulled from Rustyard on {}: {} Remove it with `rustyard uninstall {}`.",
                 r.name,
                 version::display(&r.version),
@@ -426,8 +438,7 @@ struct Failed(usize);
 impl Failed {
     fn add(&mut self, name: &str, why: &rustyard_core::Error) {
         self.0 += 1;
-        // `eprintln!` would end Rustyard when nobody reads its errors.
-        let _ = writeln!(std::io::stderr(), "{name}: {why}");
+        warn!("{name}: {why}");
     }
 
     fn check(self) -> Result<()> {
@@ -451,22 +462,104 @@ fn progress(p: Progress) {
             }
             LAST.store(done, Ordering::Relaxed);
             if total > 0 {
-                eprint!(
+                write_progress!(
                     "\r  downloading {:>5.1} / {:.1} MB",
                     done as f64 / 1e6,
                     total as f64 / 1e6
                 );
             } else {
-                eprint!("\r  downloading {:>5.1} MB", done as f64 / 1e6);
+                write_progress!("\r  downloading {:>5.1} MB", done as f64 / 1e6);
             }
         }
-        Progress::Verify => eprintln!("\n  verifying checksum"),
-        Progress::Extract => eprintln!("  extracting"),
-        Progress::Install => eprintln!("  installing"),
-        Progress::Run(cmd) => eprintln!("  running: {cmd}"),
+        Progress::Verify => warn!("\n  verifying checksum"),
+        Progress::Extract => warn!("  extracting"),
+        Progress::Install => warn!("  installing"),
+        Progress::Run(cmd) => warn!("  running: {cmd}"),
         // The command shares the terminal and prints there itself.
-        Progress::Output(_) => {}
+        Progress::Output(_) | Progress::Failed(_) => {}
     }
+}
+
+/// One line of progress for downloads that run at the same time. Silent while
+/// an app is put in place, so that the two never mix in the terminal.
+struct Meter {
+    done: Vec<u64>,
+    /// 0 when a size is not known.
+    total: u64,
+    drawn: Option<u64>,
+    held: bool,
+}
+
+impl Meter {
+    fn new(plans: &[&Plan]) -> Meter {
+        let sizes: Option<Vec<u64>> = plans
+            .iter()
+            .filter_map(|p| match p.action {
+                Action::Download { size, .. } => Some((size > 0).then_some(size)),
+                Action::Package { .. } => None,
+            })
+            .collect();
+        Meter {
+            done: vec![0; plans.len()],
+            total: sizes.map_or(0, |s| s.iter().sum()),
+            drawn: None,
+            held: false,
+        }
+    }
+
+    fn moved(&mut self, i: usize, done: u64, out: &mut dyn Write) {
+        self.done[i] = done;
+        let sum: u64 = self.done.iter().sum();
+        let small = |drawn: u64| sum == drawn || (sum.abs_diff(drawn) < 512 * 1024 && sum != self.total);
+        if self.held || self.drawn.is_some_and(small) {
+            return;
+        }
+        self.drawn = Some(sum);
+        let mb = sum as f64 / 1e6;
+        let _ = match self.total {
+            0 => write!(out, "\r  downloading {mb:>5.1} MB"),
+            total => write!(out, "\r  downloading {mb:>5.1} / {:.1} MB", total as f64 / 1e6),
+        };
+    }
+
+    fn hold(&mut self, out: &mut dyn Write) {
+        self.held = true;
+        if self.drawn.take().is_some() {
+            let _ = writeln!(out);
+        }
+    }
+}
+
+/// Downloads the approved updates together and installs them one by one.
+fn update_each(ctx: &Ctx, jobs: &[(Plan, &registry::App)], failed: &mut Failed) {
+    let plans: Vec<&Plan> = jobs.iter().map(|(p, _)| p).collect();
+    let meter = Mutex::new(Meter::new(&plans));
+    let meter = || meter.lock().unwrap_or_else(|e| e.into_inner());
+    let report = |i| {
+        move |p| {
+            if let Progress::Download { done, .. } = p {
+                meter().moved(i, done, &mut std::io::stderr());
+            }
+        }
+    };
+    install::fetch_ahead(&plans, &ctx.paths, report, |i, download| {
+        let (plan, app) = &jobs[i];
+        meter().hold(&mut std::io::stderr());
+        let done = download.and_then(|d| {
+            if jobs.len() > 1 {
+                say!("{}", version::titled(&plan.name, &plan.version));
+            }
+            install::complete(plan, app, &ctx.host, &ctx.paths, d, true, &mut |p| match p {
+                Progress::Verify => warn!("  verifying checksum"),
+                p => progress(p),
+            })
+        });
+        match done {
+            Ok(done) => say_installed(ctx, plan, done, false, "Update"),
+            Err(e) => failed.add(&plan.name, &e),
+        }
+        meter().held = false;
+    });
 }
 
 /// The newer Rustyard this copy can get now.
@@ -480,21 +573,21 @@ fn update_self(ctx: &Ctx, yes: bool, auto: bool) -> Result<()> {
     let managed = exe.as_deref().and_then(self_update::managed_elsewhere);
     let Some(release) = self_update::offered(&ctx.index, VERSION, managed.as_ref()) else {
         if self_update::available(&ctx.index, VERSION).is_some() {
-            println!("Rustyard {VERSION} is the newest version Homebrew has.");
+            say!("Rustyard {VERSION} is the newest version Homebrew has.");
         } else {
-            println!("Rustyard {VERSION} is the newest version.");
+            say!("Rustyard {VERSION} is the newest version.");
         }
         return Ok(());
     };
     let new = version::display(&release.version);
     if let Some(m) = managed.filter(|m| m.package.is_none()) {
         if auto {
-            println!("Rustyard {VERSION} → {new}. {}", m.sentence());
+            say!("Rustyard {VERSION} → {new}. {}", m.sentence());
             return Ok(());
         }
         bail!("Rustyard {VERSION} → {new}. {}", m.sentence());
     }
-    println!("Rustyard {VERSION} → {new}");
+    say!("Rustyard {VERSION} → {new}");
     if !confirm("Update Rustyard?", yes)? {
         return Ok(());
     }
@@ -510,7 +603,7 @@ fn update_self(ctx: &Ctx, yes: bool, auto: bool) -> Result<()> {
         true,
         &mut progress,
     )?;
-    println!("Rustyard updated to {now}.");
+    say!("Rustyard updated to {now}.");
     Ok(())
 }
 
@@ -518,68 +611,78 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, verb: &str) -> Result<bool> {
     let app = ctx.app(id)?;
     let installed = receipts::load(&ctx.paths, app.id());
     let plan = install::plan_for(app, &ctx.host, &ctx.config, installed.as_ref(), &ctx.index.blocked)?;
-    println!("{}", version::titled(&app.manifest.name, &plan.version));
-    println!("  {}", plan.summary());
+    if !approve(app, &plan, yes, verb)? {
+        return Ok(false);
+    }
+    let done = install::execute(&plan, app, &ctx.host, &ctx.paths, true, &mut progress)?;
+    say_installed(ctx, &plan, done, installed.is_none(), verb);
+    Ok(true)
+}
+
+/// Says what `plan` does and asks whether to go on.
+fn approve(app: &registry::App, plan: &Plan, yes: bool, verb: &str) -> Result<bool> {
+    say!("{}", version::titled(&app.manifest.name, &plan.version));
+    say!("  {}", plan.summary());
     if let Some(cmd) = plan.command() {
-        println!("  Command: {cmd}");
-        println!("  {}", plan.verification.explain());
+        say!("  Command: {cmd}");
+        say!("  {}", plan.verification.explain());
     } else {
-        println!("  {}", plan.verification.label());
+        say!("  {}", plan.verification.label());
     }
     if let Some(n) = app.unofficial_note() {
-        println!("  {n}");
+        say!("  {n}");
     }
     if let Some(n) = app.partial_rust_note() {
-        println!("  {n}");
+        say!("  {n}");
     }
     for n in plan.new_project_warning(app) {
-        println!("  {n}");
+        say!("  {n}");
     }
     for n in &plan.notes {
-        println!("  note: {n}");
+        say!("  note: {n}");
     }
     if plan.elevated {
-        println!("  The system will ask for an administrator password.");
+        say!("  The system will ask for an administrator password.");
     }
     let question = if plan.adopts() {
         format!("Let Rustyard manage {}?", app.manifest.name)
     } else {
         format!("{verb} {}?", app.manifest.name)
     };
-    if !confirm(&question, yes)? {
-        return Ok(false);
-    }
-    let Installed { receipt: r, note } = install::execute(&plan, app, &ctx.host, &ctx.paths, true, &mut progress)?;
+    confirm(&question, yes)
+}
+
+fn say_installed(ctx: &Ctx, plan: &Plan, done: Installed, new: bool, verb: &str) {
+    let Installed { receipt: r, note } = done;
     warn_of(note);
-    let first = installed.is_none() && !matches!(r.method, Method::Assisted { .. });
+    let first = new && !matches!(r.method, Method::Assisted { .. });
     if let Method::Package { manager, .. } = &r.method {
         if plan.adopts() {
-            println!(
+            say!(
                 "Rustyard now manages {} {}, through {}.",
                 r.name,
                 version::display(&r.version),
                 manager.label()
             );
+        } else if let Some(behind) = install::behind(&r, &plan.version) {
+            say!("{behind}");
         } else {
-            println!("{} is installed and up to date in {}.", r.name, manager.label());
+            say!("{} is installed and up to date in {}.", r.name, manager.label());
         }
         if first {
             ask_for_a_star(ctx);
         }
-        return Ok(true);
+        return;
     }
-    println!(
+    say!(
         "{} {} {}.",
         r.name,
         version::display(&r.version),
         if verb == "Update" { "updated" } else { "installed" }
     );
-    if let Some(behind) = install::behind(&r, &plan.version) {
-        println!("  {behind}");
-    }
-    println!("  {}", r.verification.label());
+    say!("  {}", r.verification.label());
     if !r.verification.is_verified() {
-        println!("  {}", r.verification.explain());
+        say!("  {}", r.verification.explain());
     }
     if !r.executables.is_empty() {
         let names: Vec<String> = r
@@ -587,27 +690,26 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, verb: &str) -> Result<bool> {
             .iter()
             .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
             .collect();
-        println!("  Run it with: {}", names.join(", "));
+        say!("  Run it with: {}", names.join(", "));
         if !pathenv::bin_on_path(&ctx.paths) {
-            println!(
+            say!(
                 "  {} is not on your PATH yet; run `rustyard path --add`.",
                 ctx.paths.bin.display()
             );
         }
     }
     if let Method::Assisted { .. } = r.method {
-        println!("  Finish the installation in the installer window that opened.");
+        say!("  Finish the installation in the installer window that opened.");
     }
     if first {
         ask_for_a_star(ctx);
     }
-    Ok(true)
 }
 
 /// Prints an install's note. The install worked; only the old names are behind.
 fn warn_of(note: Option<String>) {
     if let Some(n) = note {
-        eprintln!("warning: {n}");
+        warn!("warning: {n}");
     }
 }
 
@@ -621,7 +723,7 @@ fn ask_for_a_star(ctx: &Ctx) {
     }
     config.star_asked = true;
     if config.save(&ctx.paths).is_ok() {
-        println!("\nIf Rustyard saved you time, a star on GitHub helps more people find it: {REPO}");
+        say!("\nIf Rustyard saved you time, a star on GitHub helps more people find it: {REPO}");
     }
 }
 
@@ -633,7 +735,7 @@ pub fn run(cmd: Command) -> Result<()> {
     let mut ctx = Ctx::new()?;
     // The MCP server tells the agent in its first answer instead.
     if let Some(notice) = ctx.notice.as_ref().filter(|_| !matches!(cmd, Command::Mcp)) {
-        eprintln!("warning: {notice}");
+        warn!("warning: {notice}");
     }
     // Best effort and silent: it is not what the user asked for, and stdout
     // carries the protocol for `mcp`.
@@ -690,10 +792,10 @@ pub fn run(cmd: Command) -> Result<()> {
             }
             let installed = receipts::load_all(&ctx.paths);
             for line in ranking_lines(&found, &query) {
-                println!("{line}");
+                say!("{line}");
             }
             if found.hits.is_empty() {
-                println!("{}", nothing_found(index, &query));
+                say!("{}", nothing_found(index, &query));
             }
             for h in found.hits.iter().take(20) {
                 let a = h.app;
@@ -719,7 +821,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 if installed.iter().any(|r| r.id == a.id()) {
                     tags.push("installed".into());
                 }
-                println!(
+                say!(
                     "{:<14} {:<55} {:>7}★  {}",
                     a.id(),
                     truncate(a.description(), 55),
@@ -728,7 +830,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 );
             }
             if let Some(line) = unknown_line(index, &found, &query) {
-                println!("{line}");
+                say!("{line}");
             }
         }
         Command::Resolve { words, json } => {
@@ -737,7 +839,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 return print_json(&resolution);
             }
             for line in resolution_lines(&resolution) {
-                println!("{line}");
+                say!("{line}");
             }
         }
         Command::Features { category, json } => {
@@ -752,7 +854,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 return print_json(&api::List::new(&ctx.index, features));
             }
             for line in feature_table(&features) {
-                println!("{line}");
+                say!("{line}");
             }
         }
         Command::Compare { apps, feature, json } => {
@@ -764,7 +866,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 return print_json(&comparison);
             }
             for line in comparison_table(&comparison) {
-                println!("{line}");
+                say!("{line}");
             }
         }
         Command::Info { app, json } => {
@@ -772,13 +874,13 @@ pub fn run(cmd: Command) -> Result<()> {
             if json {
                 return print_json(&local_detail(&ctx, a));
             }
-            println!("{} ({})", a.manifest.name, a.manifest.kind.label());
-            println!("  {}", a.description());
+            say!("{} ({})", a.manifest.name, a.manifest.kind.label());
+            say!("  {}", a.description());
             if let Some(n) = a.unofficial_note() {
-                println!("  {n}");
+                say!("  {n}");
             }
             if let Some(n) = a.partial_rust_note() {
-                println!("  {n}");
+                say!("  {n}");
             }
             for n in [
                 a.verified_build_note(),
@@ -789,26 +891,27 @@ pub fn run(cmd: Command) -> Result<()> {
             .into_iter()
             .flatten()
             {
-                println!("  {n}");
+                say!("  {n}");
             }
-            println!("  Repository: {}", a.manifest.repository);
+            say!("  Repository: {}", a.manifest.repository);
             if let Some(v) = &a.meta.latest_version {
-                println!("  Latest:     {}", version::display(v));
+                say!("  Latest:     {}", version::display(v));
             }
             if let Some(l) = &a.meta.license {
-                println!("  License:    {l}");
+                say!("  License:    {l}");
             }
-            println!(
+            say!(
                 "  Stars:      {}   Rust: {}% of code",
-                a.meta.stars, a.meta.rust_percent
+                a.meta.stars,
+                a.meta.rust_percent
             );
             let p: Vec<_> = a.meta.platforms.iter().map(|o| o.label()).collect();
-            println!("  Platforms:  {}", if p.is_empty() { "–".into() } else { p.join(", ") });
+            say!("  Platforms:  {}", if p.is_empty() { "–".into() } else { p.join(", ") });
             if let Some(tested) = a.tested_summary() {
-                println!("  Checked:    {tested}");
+                say!("  Checked:    {tested}");
             }
             for alt in &a.manifest.alternatives_to {
-                println!(
+                say!(
                     "  Replaces:   {} ({}){}",
                     ctx.index.incumbent_name(alt.name()),
                     alt.relation().label().to_lowercase(),
@@ -825,28 +928,28 @@ pub fn run(cmd: Command) -> Result<()> {
                 })
                 .collect();
             if !managers.is_empty() {
-                println!("  Also from:  {}", managers.join(", "));
+                say!("  Also from:  {}", managers.join(", "));
             }
             let installed = receipts::load(&ctx.paths, a.id());
             let step = if installed.is_some() { "Update: " } else { "Install:" };
             match install::plan_for(a, &ctx.host, &ctx.config, installed.as_ref(), &ctx.index.blocked) {
                 Ok(p) => {
-                    println!("  {step}    {} ({})", p.summary(), p.verification.label());
+                    say!("  {step}    {} ({})", p.summary(), p.verification.label());
                     for n in &p.notes {
-                        println!("              {n}");
+                        say!("              {n}");
                     }
                 }
-                Err(e) => println!("  {step}    {e}"),
+                Err(e) => say!("  {step}    {e}"),
             }
             for line in feature_lines(&ctx.index, a) {
-                println!("{line}");
+                say!("{line}");
             }
         }
         Command::Install { app, yes } => {
-            ctx.sync(true);
+            ctx.sync();
             let id = ctx.app(&app)?.id().to_string();
             if let Some(r) = receipts::load(&ctx.paths, &id) {
-                println!(
+                say!(
                     "{} is already installed. Use `rustyard update {id}`.",
                     version::titled(&r.name, &r.version)
                 );
@@ -855,7 +958,7 @@ pub fn run(cmd: Command) -> Result<()> {
             install_one(&ctx, &id, yes, "Install")?;
         }
         Command::Replace { app, retire, yes } => {
-            ctx.sync(true);
+            ctx.sync();
             let app = ctx.app(&app)?;
             let found = oxidize::scan(&ctx.index);
             let matches: Vec<_> = found
@@ -886,7 +989,7 @@ pub fn run(cmd: Command) -> Result<()> {
             }
             for (f, rel, note) in &matches {
                 if f.commands.iter().any(|c| names.contains(c)) && (*rel == Relation::Partial || note.is_some()) {
-                    println!(
+                    say!(
                         "  {}: {}",
                         f.incumbent.name,
                         note.unwrap_or("it covers only part of what the old program does.")
@@ -904,24 +1007,24 @@ pub fn run(cmd: Command) -> Result<()> {
                     format!("Make {old} open {} in your terminals?", app.manifest.name),
                 )
             };
-            println!(
+            say!(
                 "  The old program stays installed. Undo with `rustyard restore {}`.",
                 app.id()
             );
             if confirm(&question, yes)? {
-                println!("{}", replace::apply(&ctx.paths, app, &names, mode)?);
+                say!("{}", replace::apply(&ctx.paths, app, &names, mode)?);
             }
         }
         Command::Restore { app } => {
-            println!("{}", replace::restore(&ctx.paths, &ctx.installed_id(&app))?);
+            say!("{}", replace::restore(&ctx.paths, &ctx.installed_id(&app))?);
         }
         Command::InstallWith { choice: None } => {
-            println!(
+            say!(
                 "Apps are installed with: {}",
                 ctx.config.install_with.map_or("direct download", Manager::label)
             );
             let keys: Vec<&str> = Manager::tools(ctx.host.managers()).iter().map(|m| m.key()).collect();
-            println!(
+            say!(
                 "You can choose: direct{}",
                 keys.iter().map(|k| format!(", {k}")).collect::<String>()
             );
@@ -940,20 +1043,20 @@ pub fn run(cmd: Command) -> Result<()> {
             };
             config.save(&ctx.paths)?;
             match install_with {
-                None => println!("New apps are downloaded directly."),
-                Some(m) => println!(
+                None => say!("New apps are downloaded directly."),
+                Some(m) => say!(
                     "New apps are installed with {0}. If {0} does not have an app, it is downloaded directly; Rustyard tells you first.",
                     m.label()
                 ),
             }
-            println!("Apps you already have stay as they are.");
+            say!("Apps you already have stay as they are.");
         }
         Command::AutoUpdate { app: None, .. } => {
             if ctx.config.auto_update.is_empty() {
-                println!("Auto-update is off for every application. Turn it on with `rustyard auto-update <app>`.");
+                say!("Auto-update is off for every application. Turn it on with `rustyard auto-update <app>`.");
             }
             for id in &ctx.config.auto_update {
-                println!("{id}");
+                say!("{id}");
             }
         }
         Command::AutoUpdate { app: Some(a), off } => {
@@ -969,7 +1072,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 config.auto_update.insert(id.clone());
             }
             config.save(&ctx.paths)?;
-            println!(
+            say!(
                 "Auto-update is {} for {id}.{}",
                 if off { "off" } else { "on" },
                 if off {
@@ -980,9 +1083,10 @@ pub fn run(cmd: Command) -> Result<()> {
             );
         }
         Command::Update { auto: true, .. } => {
-            ctx.sync(true);
+            ctx.sync();
             let installed = receipts::load_all(&ctx.paths);
             let mut failed = Failed::default();
+            let mut ready = Vec::new();
             for u in install::updates(&ctx.index, &installed) {
                 if !ctx.config.auto_update.contains(&u.id) {
                     continue;
@@ -990,16 +1094,8 @@ pub fn run(cmd: Command) -> Result<()> {
                 let Some(app) = ctx.index.app(&u.id) else { continue };
                 let receipt = installed.iter().find(|r| r.id == u.id);
                 match install::plan_for(app, &ctx.host, &ctx.config, receipt, &ctx.index.blocked) {
-                    Ok(plan) if install::unattended(&plan) => {
-                        match install::execute(&plan, app, &ctx.host, &ctx.paths, false, &mut |_| {}) {
-                            Ok(Installed { receipt: r, note }) => {
-                                println!("{} updated to {}.", r.name, version::display(&r.version));
-                                warn_of(note);
-                            }
-                            Err(e) => failed.add(&u.name, &e),
-                        }
-                    }
-                    Ok(_) => println!(
+                    Ok(plan) if install::unattended(&plan) => ready.push((plan, app)),
+                    Ok(_) => say!(
                         "{} {} needs your approval: run `rustyard update {}`.",
                         u.name,
                         version::display(&u.latest),
@@ -1008,6 +1104,24 @@ pub fn run(cmd: Command) -> Result<()> {
                     Err(e) => failed.add(&u.name, &e),
                 }
             }
+            let plans: Vec<&Plan> = ready.iter().map(|(p, _)| p).collect();
+            install::fetch_ahead(
+                &plans,
+                &ctx.paths,
+                |_| |_| {},
+                |i, download| {
+                    let (plan, app) = &ready[i];
+                    let done = download
+                        .and_then(|d| install::complete(plan, app, &ctx.host, &ctx.paths, d, false, &mut |_| {}));
+                    match done {
+                        Ok(Installed { receipt: r, note }) => {
+                            say!("{} updated to {}.", r.name, version::display(&r.version));
+                            warn_of(note);
+                        }
+                        Err(e) => failed.add(&plan.name, &e),
+                    }
+                },
+            );
             if ctx.config.auto_update.contains(self_update::ID) && self_update::available(&ctx.index, VERSION).is_some()
             {
                 update_self(&ctx, true, true)?;
@@ -1015,18 +1129,12 @@ pub fn run(cmd: Command) -> Result<()> {
             failed.check()?;
         }
         Command::Update { app, all, yes, .. } => {
-            ctx.sync(true);
+            ctx.sync();
             if app.as_deref() == Some(self_update::ID) {
                 return update_self(&ctx, yes, false);
             }
             let installed = receipts::load_all(&ctx.paths);
             let updates = install::updates(&ctx.index, &installed);
-            let packaged = installed.iter().any(|r| matches!(r.method, Method::Package { .. }));
-            if app.is_none() && packaged {
-                println!(
-                    "Apps installed with a package manager are not checked here. Use `rustyard update <app>` or the package manager."
-                );
-            }
             let selected: Vec<_> = match (&app, all) {
                 (Some(a), _) => {
                     let id = ctx.app(a)?.id().to_string();
@@ -1041,13 +1149,13 @@ pub fn run(cmd: Command) -> Result<()> {
                     let own = own_offer(&ctx).map(|r| version::display(&r.version).to_string());
                     if let Some(new) = &own {
                         let how = self_update::how_to_update(self_update::this_program().as_deref());
-                        println!("Rustyard {VERSION} → {new}. {how}");
+                        say!("Rustyard {VERSION} → {new}. {how}");
                     }
                     if updates.is_empty() && own.is_none() {
-                        println!("Everything is up to date.");
+                        say!("Everything is up to date.");
                     }
                     for u in &updates {
-                        println!(
+                        say!(
                             "{:<14} {} → {}",
                             u.id,
                             version::display(&u.installed),
@@ -1055,20 +1163,27 @@ pub fn run(cmd: Command) -> Result<()> {
                         );
                     }
                     if !updates.is_empty() {
-                        println!("Run `rustyard update --all` or `rustyard update <app>`.");
+                        say!("Run `rustyard update --all` or `rustyard update <app>`.");
                     }
                     return Ok(());
                 }
             };
             if selected.is_empty() {
-                println!("Nothing to update.");
+                say!("Nothing to update.");
             }
             let mut failed = Failed::default();
-            for u in selected {
-                if let Err(e) = install_one(&ctx, &u.id, yes, "Update") {
-                    failed.add(&u.name, &e);
+            let mut approved = Vec::new();
+            for u in &selected {
+                let app = ctx.app(&u.id)?;
+                let receipt = installed.iter().find(|r| r.id == u.id);
+                let plan = install::plan_for(app, &ctx.host, &ctx.config, receipt, &ctx.index.blocked);
+                match plan.and_then(|p| Ok(approve(app, &p, yes, "Update")?.then_some(p))) {
+                    Ok(Some(plan)) => approved.push((plan, app)),
+                    Ok(None) => {}
+                    Err(e) => failed.add(&u.name, &e),
                 }
             }
+            update_each(&ctx, &approved, &mut failed);
             failed.check()?;
         }
         Command::Uninstall { app, yes } => {
@@ -1077,18 +1192,18 @@ pub fn run(cmd: Command) -> Result<()> {
                 bail!("`{id}` was not installed by Rustyard, so Rustyard will not remove it.");
             };
             if let Method::Package { manager, package } = &r.method {
-                println!("  Command: {}", manager.command(Task::Remove, package)?.display());
+                say!("  Command: {}", manager.command(Task::Remove, package)?.display());
             }
             if !confirm(&format!("Uninstall {}?", version::titled(&r.name, &r.version)), yes)? {
                 return Ok(());
             }
             let out = install::uninstall(&r, &ctx.paths, true)?;
-            println!("{} uninstalled ({} items removed).", r.name, out.removed.len());
+            say!("{} uninstalled ({} items removed).", r.name, out.removed.len());
             for k in out.kept {
-                println!("  left in place, because it is not Rustyard's: {}", k.display());
+                say!("  left in place, because it is not Rustyard's: {}", k.display());
             }
             if let Some(m) = out.message {
-                println!("  {m}");
+                say!("  {m}");
             }
         }
         Command::List { json } => {
@@ -1098,7 +1213,7 @@ pub fn run(cmd: Command) -> Result<()> {
             }
             ctx.warn_pulled();
             if installed.is_empty() {
-                println!("Nothing installed yet. Try `rustyard search grep`.");
+                say!("Nothing installed yet. Try `rustyard search grep`.");
             }
             let updates = install::updates(&ctx.index, &installed);
             for r in installed {
@@ -1107,7 +1222,7 @@ pub fn run(cmd: Command) -> Result<()> {
                     .find(|u| u.id == r.id)
                     .map(|u| format!("  (update: {})", version::display(&u.latest)))
                     .unwrap_or_default();
-                println!(
+                say!(
                     "{:<14} {:<12} {}{up}",
                     r.id,
                     version::display(&r.version),
@@ -1118,11 +1233,11 @@ pub fn run(cmd: Command) -> Result<()> {
         Command::Oxidize => {
             let found = oxidize::scan(&ctx.index);
             if found.is_empty() {
-                println!("No software with a listed Rust alternative was found.");
+                say!("No software with a listed Rust alternative was found.");
             }
             let installed = receipts::load_all(&ctx.paths);
             for f in found {
-                println!("{} ({})", f.incumbent.name, f.found_at.display());
+                say!("{} ({})", f.incumbent.name, f.found_at.display());
                 for (app, rel, notes) in f.alternatives {
                     let state = if installed.iter().any(|r| r.id == app.id()) {
                         "installed"
@@ -1131,29 +1246,38 @@ pub fn run(cmd: Command) -> Result<()> {
                     } else {
                         "not available here"
                     };
-                    println!("  → {:<12} {:<22} {state}", app.id(), rel.label());
+                    say!("  → {:<12} {:<22} {state}", app.id(), rel.label());
                     if let Some(n) = notes {
-                        println!("      {n}");
+                        say!("      {n}");
                     }
                 }
                 if !f.partial_rust.is_empty() {
                     let ids: Vec<&str> = f.partial_rust.iter().map(|a| a.id()).collect();
-                    println!("  Also partly written in Rust: {}", ids.join(", "));
+                    say!("  Also partly written in Rust: {}", ids.join(", "));
                 }
             }
-            println!(
+            say!(
                 "\n`rustyard replace <app>` makes the old name open the new app; `rustyard install <app>` installs a copy next to it.\nThe old program is never removed."
             );
         }
-        Command::Sync => ctx.sync(false),
+        Command::Sync => {
+            let refreshed = ctx.refresh();
+            match &refreshed {
+                Ok(true) => say!("Registry updated ({} applications).", ctx.index.apps.len()),
+                Ok(false) => say!("Registry is up to date."),
+                Err(_) => {}
+            }
+            ctx.warn_pulled();
+            refreshed?;
+        }
         Command::Path { add } => {
-            println!("Programs are installed to {}", ctx.paths.bin.display());
+            say!("Programs are installed to {}", ctx.paths.bin.display());
             if pathenv::bin_on_path(&ctx.paths) {
-                println!("It is on your PATH.");
+                say!("It is on your PATH.");
             } else if add {
-                println!("{}", pathenv::add_bin_to_path(&ctx.paths)?);
+                say!("{}", pathenv::add_bin_to_path(&ctx.paths)?);
             } else {
-                println!("It is not on your PATH. Run `rustyard path --add` to add it.");
+                say!("It is not on your PATH. Run `rustyard path --add` to add it.");
             }
         }
     }
@@ -1161,7 +1285,7 @@ pub fn run(cmd: Command) -> Result<()> {
 }
 
 fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
+    say!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
 
@@ -1448,6 +1572,42 @@ fn parse_license(s: &str) -> std::result::Result<LicenseFamily, String> {
 pub(crate) mod tests {
     use super::*;
     use rustyard_core::registry::bundled;
+
+    #[test]
+    fn downloads_that_run_together_share_one_line_that_ends_before_an_install() {
+        let plan = |size| Plan {
+            id: "tool".into(),
+            name: "Tool".into(),
+            version: "v1".into(),
+            action: Action::Download {
+                url: String::new(),
+                file_name: String::new(),
+                size,
+                format: rustyard_core::assets::Format::Zip,
+                check: install::Check::default(),
+            },
+            verification: receipts::Verification::GithubDigest,
+            notes: Vec::new(),
+            elevated: false,
+        };
+        let (a, b) = (plan(2_000_000), plan(1_000_000));
+        let mut m = Meter::new(&[&a, &b]);
+        let mut out = Vec::new();
+        m.moved(0, 0, &mut out);
+        m.moved(0, 1000, &mut out);
+        m.moved(1, 1_000_000, &mut out);
+        m.hold(&mut out);
+        m.moved(0, 1_900_000, &mut out);
+        m.hold(&mut out);
+        m.held = false;
+        m.moved(0, 2_000_000, &mut out);
+        m.moved(0, 2_000_000, &mut out);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "\r  downloading   0.0 / 3.0 MB\r  downloading   1.0 / 3.0 MB\n\r  downloading   3.0 / 3.0 MB"
+        );
+        assert_eq!(Meter::new(&[&a, &plan(0)]).total, 0);
+    }
 
     /// `install::remove` runs no uninstaller for `Method::Assisted`.
     #[test]

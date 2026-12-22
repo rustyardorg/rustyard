@@ -51,6 +51,7 @@ pub fn lift_header(window: &Window, document: &Document) {
             frame.set(0);
             let lift = (window.scroll_y().unwrap_or(0.0) / 120.0).clamp(0.0, 1.0);
             let _ = header.style().set_property("--lift", &format!("{lift:.3}"));
+            let _ = header.toggle_attribute_with_force("data-at-top", lift == 0.0);
         }
     };
     lift();
@@ -105,7 +106,7 @@ fn ago(days: f64) -> (f64, &'static str) {
     }
 }
 
-/// On the Get page: the one download for this computer as the big button,
+/// Where a page offers downloads: the one for this computer as the big button,
 /// the others in a line under it, and the steps for this system.
 pub fn downloads(window: &Window, document: &Document, system: &'static str) {
     let all: Vec<HtmlElement> = elements(document.query_selector_all(".downloads [data-os]"));

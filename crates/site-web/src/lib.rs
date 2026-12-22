@@ -1,7 +1,8 @@
-//! Everything rustyard.store runs in the browser. Every page loads the
+//! What rustyard.store runs in the browser, but for site/theme.js. Every page loads the
 //! `site` build; the front page loads `home`, built with the `search`
 //! feature, which adds the catalog and rustyard-core's own search.
 
+mod copy;
 mod dom;
 mod page;
 mod theme;
@@ -31,4 +32,5 @@ pub fn start() {
     page::relative_dates(&document);
     page::downloads(&window, &document, system);
     page::thanks(&document);
+    copy::start(&window, &document);
 }

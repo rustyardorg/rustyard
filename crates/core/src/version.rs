@@ -25,9 +25,11 @@ fn parse(tag: &str) -> Option<Parsed> {
         .filter(|s| !s.is_empty())
         .map(|s| s.parse().unwrap_or(u64::MAX))
         .collect();
-    let suffix = rest[end..].trim_start_matches(['-', '+', '_']);
-    // Build metadata ("+build") is not a pre-release.
-    let pre = if suffix.is_empty() || rest[end..].starts_with('+') {
+    // Build metadata ("+build") is not part of the version and is dropped
+    // before reading the pre-release.
+    let suffix = rest[end..].split('+').next().unwrap_or("");
+    let suffix = suffix.trim_start_matches(['-', '_']);
+    let pre = if suffix.is_empty() {
         None
     } else {
         Some(suffix.to_lowercase())
@@ -37,6 +39,37 @@ fn parse(tag: &str) -> Option<Parsed> {
 
 pub fn display(tag: &str) -> &str {
     tag.strip_prefix('v').unwrap_or(tag)
+}
+
+/// SemVer precedence for dotted prerelease identifiers: numeric ones
+/// compare numerically and rank below alphanumeric ones; when all earlier
+/// identifiers are equal, the one with more identifiers ranks higher.
+fn compare_pre(a: &str, b: &str) -> Ordering {
+    let mut xs = a.split('.');
+    let mut ys = b.split('.');
+    loop {
+        match (xs.next(), ys.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => {
+                let x_num = !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
+                let y_num = !y.is_empty() && y.bytes().all(|c| c.is_ascii_digit());
+                let o = match (x_num, y_num) {
+                    (true, true) => x
+                        .parse::<u64>()
+                        .unwrap_or(u64::MAX)
+                        .cmp(&y.parse::<u64>().unwrap_or(u64::MAX)),
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => compare_suffix(x, y),
+                };
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+        }
+    }
 }
 
 pub fn compare(a: &str, b: &str) -> Ordering {
@@ -55,11 +88,33 @@ pub fn compare(a: &str, b: &str) -> Ordering {
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
-                (Some(x), Some(y)) => x.cmp(y),
+                (Some(x), Some(y)) => compare_pre(x, y),
             }
         }
         _ => a.cmp(b),
     }
+}
+
+fn compare_suffix(a: &str, b: &str) -> Ordering {
+    let runs = |s: &str| -> Vec<Vec<u8>> {
+        s.as_bytes()
+            .chunk_by(|x, y| x.is_ascii_digit() == y.is_ascii_digit())
+            .map(<[u8]>::to_vec)
+            .collect()
+    };
+    let (a, b) = (runs(a), runs(b));
+    for (x, y) in a.iter().zip(&b) {
+        let order = if x[0].is_ascii_digit() && y[0].is_ascii_digit() {
+            let [x, y] = [x, y].map(|n| &n[n.iter().take_while(|d| **d == b'0').count()..]);
+            x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+        } else {
+            x.cmp(y)
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 pub fn is_newer(latest: &str, installed: &str) -> bool {
@@ -76,10 +131,36 @@ mod tests {
         assert!(is_newer("14.1.1", "14.1.0"));
         assert!(is_newer("0.10.0", "0.9.9"));
         assert!(is_newer("1.0.0", "1.0.0-rc.1"));
+        assert!(is_newer("1.0.0-rc.10", "1.0.0-rc.9"));
+        assert!(is_newer("1.0.0-rc10", "1.0.0-rc9"));
+        assert!(is_newer("1.0.0-beta.1", "1.0.0-alpha.10"));
+        assert!(is_newer("1.0.0-rc.1.1", "1.0.0-rc.1"));
+        assert!(!is_newer("1.0.0-rc.01", "1.0.0-rc.1"));
         assert!(!is_newer("1.0.0", "v1.0.0"));
         assert!(!is_newer("1.0", "1.0.0"));
         assert!(is_newer("jj-v0.25.0", "jj-v0.24.0"));
         assert!(!is_newer("1.0.0+build5", "1.0.0"));
+    }
+
+    #[test]
+    fn prerelease_precedence() {
+        assert!(is_newer("1.0.0-rc.10", "1.0.0-rc.2"));
+        assert!(!is_newer("1.0.0-rc.2", "1.0.0-rc.10"));
+        assert!(is_newer("1.0.0-alpha", "1.0.0-1"));
+        assert!(is_newer("1.0.0-alpha.1", "1.0.0-alpha"));
+        assert!(is_newer("1.0.0-alpha.beta", "1.0.0-alpha.1"));
+        assert!(is_newer("1.0.0-beta.11", "1.0.0-beta.2"));
+        assert!(is_newer("1.0.0-rc.1", "1.0.0-beta.11"));
+    }
+
+    #[test]
+    fn build_metadata_is_ignored() {
+        assert_eq!(compare("1.0.0+build5", "1.0.0"), Ordering::Equal);
+        assert!(!is_newer("1.0.0", "1.0.0+build5"));
+        assert_eq!(compare("1.0.0+build-5", "1.0.0"), Ordering::Equal);
+        assert!(!is_newer("1.0.0", "1.0.0+build-5"));
+        assert_eq!(compare("1.0.0-rc.1+build5", "1.0.0-rc.1"), Ordering::Equal);
+        assert!(is_newer("1.0.0-rc.2", "1.0.0-rc.1+build5"));
     }
 
     #[test]
