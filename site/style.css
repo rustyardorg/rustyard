@@ -754,14 +754,6 @@ html:has(.jump) { scroll-padding-top: 68px; }
 span.avatar { display: grid; place-items: center; color: var(--muted); font-weight: 600; }
 .contributors h3 { display: flex; align-items: center; gap: 12px; margin: 32px 0 16px; font-size: 20px; }
 .contributors h3 img { image-rendering: pixelated; }
-.mvps, .mvps ul { list-style: none; margin: 0; padding: 0; }
-.mvps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; }
-.mvps > li { display: flex; gap: 16px; padding: 20px; border: 1px solid var(--edge); border-radius: 18px; background: var(--card); }
-.mvps > li > div { min-width: 0; }
-.mvps .avatar { flex: none; width: 60px; height: 60px; font-size: 22px; }
-.mvps p { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
-.mvps p a { margin-right: 6px; color: var(--head); font-size: 17px; font-weight: 600; }
-.mvps li li { font-size: 15px; line-height: 1.6; }
 .faces { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 20px 10px; color: var(--muted); font-size: 13px; text-align: center; }
 .faces li { min-width: 0; }
 .faces a { display: block; border-radius: 12px; color: var(--body); text-decoration: none; }

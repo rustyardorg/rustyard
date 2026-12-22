@@ -1,7 +1,7 @@
 //! What tests of several modules share.
 
 use crate::generate::pages;
-use crate::people::{Change, Contributor, Faces, Work};
+use crate::people::{Contributor, Faces, Work};
 use crate::pictures::Picture;
 use crate::requests::{Request, Requests};
 use rustyard_core::features::{Claim, State};
@@ -37,27 +37,18 @@ pub(super) fn thanks() -> Vec<Contributor> {
 
 /// A contributor on each of the two lowest levels, and an MVP.
 pub(super) fn crew_members() -> Vec<Contributor> {
-    let person = |login: &str, merged, on_rustyard: &[&str]| Contributor {
+    let person = |login: &str, merged, on_rustyard| Contributor {
         login: login.into(),
         avatar: None,
         work: Work {
             merged,
             apps: 1,
             fixes: 0,
-            on_rustyard: on_rustyard
-                .iter()
-                .map(|t| Change {
-                    pull_request: 7,
-                    title: t.to_string(),
-                })
-                .collect(),
+            improvements: 0,
+            on_rustyard,
         },
     };
-    vec![
-        person("one", 1, &[]),
-        person("three", 3, &[]),
-        person("fixer", 1, &["Compare <versions>", "Second", "Third", "Fourth"]),
-    ]
+    vec![person("one", 1, 0), person("three", 3, 0), person("fixer", 1, 1)]
 }
 
 /// A request of each kind, on the bundled index: open, being built and ready.

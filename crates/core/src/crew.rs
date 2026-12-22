@@ -129,19 +129,6 @@ impl Merged {
     pub fn changes_rustyard(&self) -> bool {
         !self.has_label("new app") && !self.is_about_a_listing() && CODE_LABELS.iter().any(|l| self.has_label(l))
     }
-
-    /// The title without its `fix(scope):`, starting with a capital.
-    pub fn plain_title(&self) -> String {
-        let title = match self.title.split_once(": ") {
-            Some((kind, rest)) if !kind.contains(' ') => rest,
-            _ => &self.title,
-        };
-        let mut chars = title.trim().chars();
-        chars
-            .next()
-            .map(|c| c.to_uppercase().chain(chars).collect())
-            .unwrap_or_default()
-    }
 }
 
 #[cfg(test)]
@@ -192,11 +179,5 @@ mod tests {
         assert!(!pull("new app,enhancement", "feat: add x").changes_rustyard());
         assert!(!pull("registry", "Rename x").changes_rustyard());
         assert!(!pull("documentation", "docs: fix a typo").changes_rustyard());
-    }
-
-    #[test]
-    fn a_plain_title_drops_the_commit_type() {
-        assert_eq!(pull("", "fix(app): compare versions").plain_title(), "Compare versions");
-        assert_eq!(pull("", "Rename this: now").plain_title(), "Rename this: now");
     }
 }

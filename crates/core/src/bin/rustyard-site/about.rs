@@ -289,14 +289,14 @@ fn contributors(thanks: &[Contributor]) -> String {
     }
     let crew = crew(thanks);
     let mut out = format!(
-        r#"<section id="thanks" class="block contributors"><h2>Contributors</h2><p class="intro">Thank you to everyone who has added an app, fixed a bug or improved Rustyard. MVPs changed Rustyard itself. Everyone else is grouped by <a {TO_REPO} href="{REPO}/blob/main/CONTRIBUTING.md#crew-levels-and-stamps">crew level</a>.</p>"#
+        r#"<section id="thanks" class="block contributors"><h2>Contributors</h2><p class="intro">Thank you to everyone who has added an app, fixed a bug or improved Rustyard. The MVPs made the most changes to Rustyard itself. Everyone else is grouped by <a {TO_REPO} href="{REPO}/blob/main/CONTRIBUTING.md#crew-levels-and-stamps">crew level</a>.</p>"#
     );
     if !crew.mvps.is_empty() {
-        let mvps: String = crew.mvps.iter().map(|c| mvp(c)).collect();
         let _ = write!(
             out,
-            r#"<h3><img src="{}" width="33" height="24" alt="">MVPs</h3><ul class="mvps">{mvps}</ul>"#,
-            asset("art/crown.svg")
+            r#"<h3><img src="{}" width="33" height="24" alt="">MVPs</h3>{}"#,
+            asset("art/crown.svg"),
+            faces_grid(&crew.mvps)
         );
     }
     for (level, people) in &crew.levels {
@@ -308,33 +308,8 @@ fn contributors(thanks: &[Contributor]) -> String {
             faces_grid(people)
         );
     }
-    if !crew.others.is_empty() {
-        out.push_str(&faces_grid(&crew.others));
-    }
     out.push_str("</section>\n");
     out
-}
-
-fn mvp(c: &Contributor) -> String {
-    let changes: String = c
-        .work
-        .latest_on_rustyard()
-        .iter()
-        .map(|change| {
-            format!(
-                r#"<li><a {TO_REPO} href="{REPO}/pull/{}">{}</a></li>"#,
-                change.pull_request,
-                esc(&change.title)
-            )
-        })
-        .collect();
-    format!(
-        r#"<li>{}<div><p><a {TO_REPO} href="https://github.com/{1}">{1}</a> {2}, {3} merged</p><ul>{changes}</ul></div></li>"#,
-        avatar(c),
-        c.login,
-        c.work.level().name,
-        c.work.merged
-    )
 }
 
 fn faces_grid(people: &[&Contributor]) -> String {
@@ -456,10 +431,9 @@ mod tests {
         let html = contributors(&crew_members());
         let at = |text: &str| html.find(text).unwrap_or_else(|| panic!("no {text} in {html}"));
         assert!(at("MVPs</h3>") < at(r#"href="https://github.com/fixer""#));
-        assert!(at("/pull/7\">Compare &lt;versions&gt;</a>") < at(r#"alt="Rigger""#));
+        assert!(at("<b>fixer</b>") < at(r#"alt="Rigger""#));
         assert!(at("<b>three</b></a>1 app") < at(r#"alt="Deckhand""#));
         assert!(at(r#"alt="Deckhand""#) < at("<b>one</b>"));
-        assert!(html.contains("Third") && !html.contains("Fourth"));
     }
 
     #[test]
