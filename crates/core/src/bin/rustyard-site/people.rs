@@ -69,6 +69,9 @@ pub(super) struct Contributor {
 pub(super) struct Work {
     pub(super) merged: usize,
     pub(super) apps: usize,
+    /// Changes to listed apps.
+    pub(super) updates: usize,
+    /// Bugs fixed in Rustyard itself.
     pub(super) fixes: usize,
     pub(super) improvements: usize,
     /// How many changed Rustyard itself.
@@ -85,7 +88,11 @@ impl Work {
                 .filter_map(|l| l.trim().split_once(' '))
                 .filter(|(_, by)| by.trim().eq_ignore_ascii_case(login))
                 .count(),
-            fixes: theirs.iter().filter(|p| p.has_label("bug")).count(),
+            updates: theirs.iter().filter(|p| p.updates_a_listing()).count(),
+            fixes: theirs
+                .iter()
+                .filter(|p| p.changes_rustyard() && p.has_label("bug"))
+                .count(),
             improvements: theirs
                 .iter()
                 .filter(|p| p.changes_rustyard() && !p.has_label("bug"))
@@ -102,6 +109,7 @@ impl Work {
     pub(super) fn summary(&self) -> String {
         [
             (self.apps, "app", "apps"),
+            (self.updates, "update", "updates"),
             (self.fixes, "fix", "fixes"),
             (self.improvements, "improvement", "improvements"),
         ]
@@ -392,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn work_counts_apps_fixes_and_changes_to_rustyard() {
+    fn work_counts_a_listing_change_as_an_update_and_not_a_fix() {
         let merged: Vec<Merged> = [
             "1\tAnn\tUser\t2026-12-20T00:00:01Z\tnew app\tAdd a and b",
             "2\tann\tUser\t2026-12-20T00:00:02Z\tbug,registry\tfix(registry): use the icon",
@@ -403,7 +411,7 @@ mod tests {
         .filter_map(|l| Merged::parse(l))
         .collect();
         let work = Work::of("ann", &merged, "a ann\nb Ann\nc bob\n");
-        assert_eq!((work.merged, work.summary().as_str()), (3, "2 apps, 2 fixes"));
+        assert_eq!((work.merged, work.summary().as_str()), (3, "2 apps, 1 update, 1 fix"));
         assert_eq!(work.on_rustyard, 1);
         assert_eq!(Work::of("eve", &merged, "").summary(), "");
     }

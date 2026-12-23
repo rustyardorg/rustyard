@@ -129,6 +129,13 @@ impl Merged {
     pub fn changes_rustyard(&self) -> bool {
         !self.has_label("new app") && !self.is_about_a_listing() && CODE_LABELS.iter().any(|l| self.has_label(l))
     }
+
+    /// It corrected or added to what Rustyard says about an app it lists.
+    pub fn updates_a_listing(&self) -> bool {
+        !self.has_label("new app")
+            && !self.changes_rustyard()
+            && (self.is_about_a_listing() || self.has_label("registry"))
+    }
 }
 
 #[cfg(test)]
@@ -179,5 +186,14 @@ mod tests {
         assert!(!pull("new app,enhancement", "feat: add x").changes_rustyard());
         assert!(!pull("registry", "Rename x").changes_rustyard());
         assert!(!pull("documentation", "docs: fix a typo").changes_rustyard());
+    }
+
+    #[test]
+    fn a_change_to_a_listed_app_updates_a_listing() {
+        assert!(pull("bug,registry", "fix(registry): use the icon").updates_a_listing());
+        assert!(pull("registry", "Rename x").updates_a_listing());
+        assert!(!pull("new app,registry", "feat(registry): add x").updates_a_listing());
+        assert!(!pull("bug,registry", "fix: read incumbents").updates_a_listing());
+        assert!(!pull("documentation", "docs: fix a typo").updates_a_listing());
     }
 }

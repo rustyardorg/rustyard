@@ -218,7 +218,7 @@ fn comment(repo: &str, history: &[Merged], this: &Merged, own: &[&str]) -> Strin
 
     if this.changes_rustyard() && !theirs[..merged - 1].iter().any(|p| p.changes_rustyard()) {
         parts.push(format!(
-            "**You are a Rustyard MVP.** You improved Rustyard itself. The five with the most changes to it lead the [contributors in the README](https://github.com/{repo}#contributors)."
+            "**You are a Rustyard MVP.** You improved Rustyard itself. The five with the most changes to it lead the [contributors]({SITE}/about/#thanks)."
         ));
     }
 

@@ -43,6 +43,7 @@ pub(super) fn crew_members() -> Vec<Contributor> {
         work: Work {
             merged,
             apps: 1,
+            updates: 0,
             fixes: 0,
             improvements: 0,
             on_rustyard,
