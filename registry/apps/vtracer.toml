@@ -5,19 +5,17 @@ category = "productivity"
 alternatives_to = [
   { name = "potrace", relation = "partial", notes = "Traces raster images to SVG and, unlike Potrace, handles colour images and photos as well as black and white. It writes only SVG: Potrace also writes PDF, EPS, PostScript, DXF, GeoJSON and other formats, and is the tracer built into Inkscape's Trace Bitmap. Keep Potrace if you need those output formats or scripts use its options. Compared from both projects' documentation, not by running them.", compared_on = "linux", checked = "2026-12-19" },
 ]
-gui = true
+binaries = ["vtracer"]
 keywords = ["svg", "vectorize", "image trace", "png to svg"]
 
 [install.windows]
-type = "exe"
-asset_pattern = "VTracer_*_x64-setup.exe"
-arches = ["x86_64"]
+type = "zip"
+asset_pattern = "vtracer-x86_64-pc-windows-msvc.zip"
 
 [install.macos]
-type = "dmg"
-asset_pattern = "VTracer_*_universal.dmg"
+type = "tar.gz"
+asset_pattern = "vtracer-*-apple-darwin.tar.gz"
 
 [install.linux]
-type = "deb"
-asset_pattern = "VTracer_*_amd64.deb"
-arches = ["x86_64"]
+type = "tar.gz"
+asset_pattern = "vtracer-*-unknown-linux-musl.tar.gz"
