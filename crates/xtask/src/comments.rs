@@ -53,7 +53,15 @@ pub fn run(root: &Path, paths: &[&str]) -> Result<(), String> {
 fn tracked_files(root: &Path, paths: &[&str]) -> Result<Vec<String>, String> {
     let output = Command::new("git")
         .current_dir(root)
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"])
+        .args([
+            "ls-files",
+            "-z",
+            "--deduplicate",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ])
         .args(paths)
         .output()
         .map_err(|e| format!("git ls-files: {e}"))?;

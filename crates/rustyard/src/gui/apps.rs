@@ -391,10 +391,18 @@ impl Rustyard {
                 .size(12)
                 .into();
         }
-        small("Install", style::secondary)
+        small(self.install_word(&id), style::secondary)
             .width(84)
             .on_press(Message::Install(vec![id], Intent::Copy))
             .into()
+    }
+
+    fn install_word(&self, id: &str) -> &'static str {
+        if self.unmanaged(id).is_some() {
+            "Manage"
+        } else {
+            "Install"
+        }
     }
 
     pub(super) fn columns(&self) -> (usize, f32) {
@@ -641,7 +649,7 @@ impl Rustyard {
                 .into();
         }
         big(
-            "Install".into(),
+            self.install_word(&id).into(),
             style::primary,
             Message::Install(vec![id], Intent::Copy),
         )
@@ -816,7 +824,7 @@ impl Rustyard {
                         .on_press(Message::Install(vec![id.clone()], Intent::Replace))
                         .into()
                 } else {
-                    small("Install", style::secondary)
+                    small(self.install_word(&id), style::secondary)
                         .width(96)
                         .on_press(Message::Install(vec![id.clone()], Intent::Copy))
                         .into()
@@ -1429,7 +1437,11 @@ impl Rustyard {
                 out.push(
                     wide(
                         match receipt {
-                            None => format!("Install and use for {}", self.old_names(id).join(", ")),
+                            None => format!(
+                                "{} and use for {}",
+                                self.install_word(id),
+                                self.old_names(id).join(", ")
+                            ),
                             Some(_) => format!("Use for {}", self.old_names(id).join(", ")),
                         },
                         style::primary,
@@ -1438,9 +1450,16 @@ impl Rustyard {
                     .into(),
                 );
                 out.push(match (receipt, update) {
-                    (None, _) => wide("Install alongside", style::secondary)
-                        .on_press(Message::Install(vec![id.into()], Intent::Copy))
-                        .into(),
+                    (None, _) => wide(
+                        if self.unmanaged(id).is_some() {
+                            "Manage with Rustyard"
+                        } else {
+                            "Install alongside"
+                        },
+                        style::secondary,
+                    )
+                    .on_press(Message::Install(vec![id.into()], Intent::Copy))
+                    .into(),
                     (Some(_), true) => wide("Update", style::secondary)
                         .on_press(Message::Install(vec![id.into()], Intent::Update))
                         .into(),
@@ -1471,7 +1490,7 @@ impl Rustyard {
                 }
             } else if self.available_here(app) {
                 out.push(
-                    wide("Install", style::primary)
+                    wide(self.install_word(id), style::primary)
                         .on_press(Message::Install(vec![id.into()], Intent::Copy))
                         .into(),
                 );

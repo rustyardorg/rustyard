@@ -245,6 +245,7 @@ enum Message {
     Synced(Result<Option<Index>, String>),
     Scan,
     Scanned(Vec<Found>),
+    Present(Vec<oxidize::Present>),
     Pick(String, bool),
     SetTheme(ThemeChoice),
     UsePackageManagers(bool),
@@ -306,6 +307,7 @@ struct Rustyard {
     auto_updated: bool,
     sync_status: String,
     found: Option<Vec<Found>>,
+    present: Vec<oxidize::Present>,
     picked: BTreeSet<String>,
     path_status: Option<String>,
     start_menu: Option<Own>,
@@ -919,6 +921,7 @@ impl Rustyard {
             auto_updated: false,
             sync_status: "cached".into(),
             found: None,
+            present: Vec::new(),
             picked: BTreeSet::new(),
             path_status: None,
             icons: HashMap::new(),
@@ -1074,6 +1077,10 @@ impl Rustyard {
 
     fn receipt(&self, id: &str) -> Option<&Receipt> {
         self.receipts.iter().find(|r| r.id == id)
+    }
+
+    fn unmanaged(&self, id: &str) -> Option<&oxidize::Present> {
+        self.present.iter().find(|p| p.id == id && self.receipt(id).is_none())
     }
 
     fn busy_label(&self, id: &str) -> Option<String> {
