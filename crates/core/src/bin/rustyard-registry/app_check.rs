@@ -147,6 +147,7 @@ pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, au
     };
     println!("outcome={outcome}");
     println!("until={}", v.until.unwrap_or_default());
+    println!("cleared={}", v.cleared);
     Ok(())
 }
 

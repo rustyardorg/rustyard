@@ -4,6 +4,7 @@ const BLOCKED = "blocked";
 const TURNS = [MAINTAINER, AUTHOR, BLOCKED];
 const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 const REVIEW_COMMENT = "<!-- rustyard-review -->";
+const MALWARE_STATUS = "Malware check";
 
 const QUERY = `query($owner: String!, $repo: String!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -63,7 +64,7 @@ function simplify(node, defaultBranch) {
 
 function latestChecks(contexts) {
   const latest = new Map();
-  for (const c of contexts) {
+  for (const c of contexts.filter((c) => c.context !== MALWARE_STATUS)) {
     const run = c.__typename === "CheckRun";
     const check = run
       ? { name: c.name, at: c.startedAt ?? "", running: c.status !== "COMPLETED", failed: ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"].includes(c.conclusion) }

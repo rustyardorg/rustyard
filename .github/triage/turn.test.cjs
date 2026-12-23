@@ -77,3 +77,9 @@ test("only the newest run of a check counts", () => {
   const run = (conclusion, startedAt) => ({ __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion, startedAt });
   assert.deepEqual(latestChecks([run("SUCCESS", AFTER), run("FAILURE", BEFORE)]).map((c) => c.failed), [false]);
 });
+
+test("the malware status, which repeats the app check, does not decide the turn", () => {
+  const status = (context) => ({ __typename: "StatusContext", context, createdAt: AFTER, state: "PENDING" });
+  assert.deepEqual(latestChecks([status("Malware check")]), []);
+  assert.equal(latestChecks([status("other")]).length, 1);
+});

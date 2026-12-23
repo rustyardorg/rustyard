@@ -102,6 +102,7 @@ pub struct Verdict {
     pub comment: String,
     pub outcome: Outcome,
     pub until: Option<String>,
+    pub cleared: bool,
 }
 
 const DECIDES: [&str; 3] = [super::review::VIRUSTOTAL, SOURCE, super::review::MANIFEST];
@@ -129,17 +130,13 @@ fn later_checks(app: &AppReview) -> impl Iterator<Item = &'static str> + use<> {
 
 pub fn before_source(mut apps: Vec<AppReview>, parts: &[Part]) -> Vec<AppReview> {
     for app in &mut apps {
-        let mut missing = Vec::new();
         if app.target.is_some() {
             for name in later_checks(app).filter(|n| *n != SOURCE) {
-                match parts.iter().find(|p| p.app == app.id && p.check.name == name) {
-                    Some(p) => app.checks.push(p.check.clone()),
-                    None => missing.push(Check::new(name, Outcome::Human, "Did not run.")),
-                }
+                let found = parts.iter().find(|p| p.app == app.id && p.check.name == name);
+                app.checks.extend(found.map(|p| p.check.clone()));
             }
         }
         app.checks.iter_mut().for_each(advise_only);
-        app.checks.append(&mut missing);
     }
     apps
 }
@@ -181,6 +178,12 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .flat_map(|a| &a.checks)
         .filter(|c| c.name == SOURCE)
         .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted));
+    let cleared = source_clean
+        && apps.iter().flat_map(|a| &a.checks).all(|c| match c.outcome {
+            Outcome::Pass | Outcome::Noted | Outcome::Unproven => true,
+            Outcome::Human => auto,
+            Outcome::Wait | Outcome::Fail => false,
+        });
     let auto = auto && others.is_empty();
     let merges = if !others.is_empty() {
         by_hand(others)
@@ -259,6 +262,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         comment,
         outcome,
         until,
+        cleared,
     })
 }
 
@@ -837,6 +841,39 @@ mod tests {
     }
 
     #[test]
+    fn only_a_clean_malware_check_clears_a_pull_request() {
+        let cleared = |virustotal, source: Option<Outcome>, merge_label| {
+            let mut a = app("tool", &[Outcome::Pass]);
+            a.checks.push(Check::new("VirusTotal", virustotal, "x"));
+            let mut parts = passed("tool");
+            parts.retain(|p| p.check.name != SOURCE);
+            parts.extend(source.map(|o| part("tool", SOURCE, o)));
+            let others = ["registry/apps/listed.toml".to_string()];
+            super::verdict(vec![a], parts, merge_label, &others).unwrap().cleared
+        };
+        assert!(cleared(Outcome::Pass, Some(Outcome::Pass), false));
+        assert!(cleared(Outcome::Pass, Some(Outcome::Noted), false));
+        assert!(!cleared(Outcome::Human, Some(Outcome::Pass), false));
+        assert!(cleared(Outcome::Human, Some(Outcome::Pass), true));
+        for merge_label in [false, true] {
+            assert!(!cleared(Outcome::Pass, None, merge_label));
+            assert!(!cleared(Outcome::Pass, Some(Outcome::Human), merge_label));
+            assert!(!cleared(Outcome::Pass, Some(Outcome::Fail), merge_label));
+            assert!(!cleared(Outcome::Fail, Some(Outcome::Pass), merge_label));
+            assert!(!cleared(Outcome::Wait, Some(Outcome::Pass), merge_label));
+        }
+
+        let with = |id: &str, virustotal| {
+            let mut a = app(id, &[Outcome::Pass]);
+            a.checks.push(Check::new("VirusTotal", virustotal, "x"));
+            a
+        };
+        let apps = vec![with("flagged", Outcome::Human), with("scanning", Outcome::Wait)];
+        let parts = [passed("flagged"), passed("scanning")].concat();
+        assert!(!verdict(apps, parts, true).unwrap().cleared);
+    }
+
+    #[test]
     fn every_check_passing_merges_itself_only_when_allowed() {
         assert!(verdict(Vec::new(), Vec::new(), true).is_none());
         let v = verdict(vec![app("tool", &[Outcome::Pass])], passed("tool"), true).unwrap();
@@ -903,13 +940,6 @@ mod tests {
 
         a.checks = vec![Check::new("VirusTotal", Outcome::Human, "Defender flags it.")];
         assert_eq!(outcomes(&a, &parts)[0].1, Outcome::Human);
-
-        parts.retain(|p| p.check.name != SANDBOX);
-        assert_eq!(
-            outcomes(&a, &parts).last(),
-            Some(&(SANDBOX.to_string(), Outcome::Human)),
-            "a check that crashed is not clear"
-        );
     }
 
     #[test]

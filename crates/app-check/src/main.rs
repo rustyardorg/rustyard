@@ -198,13 +198,12 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
         .then(anthropic::Client::from_env)
         .and_then(Result::ok);
     let limit = std::env::var("CLAUDE_LIMIT").ok().filter(|l| !l.is_empty());
-    let accepted = std::env::var("MAINTAINER_ACCEPTS").is_ok_and(|v| v == "true");
     let reviews = std::env::var_os("SOURCE_REVIEWS")
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from);
     let mut parts = Vec::new();
     let apps = read_json::<Vec<App>>(review)?;
-    let held = held(apps.iter().flat_map(|a| &a.checks), accepted);
+    let held = held(apps.iter().flat_map(|a| &a.checks));
     for app in apps {
         let Some(target) = app.target else { continue };
         let check = match found.iter().find(|m| m.app == app.id) {
@@ -235,17 +234,14 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
 enum Held {
     Failed,
     Waiting,
-    Undecided,
 }
 
-fn held<'a>(checks: impl Iterator<Item = &'a Prior> + Clone, accepted: bool) -> Option<Held> {
+fn held<'a>(checks: impl Iterator<Item = &'a Prior> + Clone) -> Option<Held> {
     let any = |o: &str| checks.clone().any(|c| c.outcome == o);
     if any("fail") {
         Some(Held::Failed)
     } else if any("wait") {
         Some(Held::Waiting)
-    } else if any("human") && !accepted {
-        Some(Held::Undecided)
     } else {
         None
     }
@@ -256,10 +252,7 @@ fn gate(held: Option<Held>, limit: Option<&str>, earlier: Option<Check>) -> Opti
     match held {
         Some(Held::Failed) => not_run("another check failed."),
         Some(Held::Waiting) => Some(Check::new(SOURCE, Outcome::Wait, "Runs once the other checks pass.")),
-        _ if earlier.is_some() => earlier,
-        Some(Held::Undecided) => {
-            not_run("another check needs a maintainer first. Adding the `merge` label accepts it and runs this review.")
-        }
+        None if earlier.is_some() => earlier,
         None => limit.and_then(|why| not_run(&plain(why))),
     }
 }
@@ -313,25 +306,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_reads_only_once_every_other_check_is_clear() {
-        let held = |outcomes: &[&str]| held(prior(outcomes).iter(), false);
+    fn only_a_failed_or_waiting_check_holds_the_source_review_back() {
+        let held = |outcomes: &[&str]| held(prior(outcomes).iter());
         assert_eq!(held(&["pass", "noted", "unproven"]), None);
-        assert_eq!(held(&["pass", "human"]), Some(Held::Undecided));
+        assert_eq!(held(&["pass", "human"]), None);
         assert_eq!(held(&["human", "wait"]), Some(Held::Waiting));
         assert_eq!(held(&["wait", "fail"]), Some(Held::Failed));
 
         assert_eq!(outcome(None, None), None);
-        assert_eq!(outcome(Some(Held::Undecided), None), Some(Outcome::Human));
         assert_eq!(outcome(Some(Held::Waiting), None), Some(Outcome::Wait));
         assert_eq!(outcome(Some(Held::Failed), None), Some(Outcome::Human));
-    }
-
-    #[test]
-    fn a_maintainer_accepts_what_needs_one_but_not_a_failed_or_waiting_check() {
-        let held = |outcomes: &[&str]| held(prior(outcomes).iter(), true);
-        assert_eq!(held(&["pass", "human"]), None);
-        assert_eq!(held(&["human", "wait"]), Some(Held::Waiting));
-        assert_eq!(held(&["human", "fail"]), Some(Held::Failed));
     }
 
     #[test]
@@ -355,7 +339,6 @@ mod tests {
         let draft = gate(None, Some("the pull request is a draft."), earlier()).unwrap();
         assert_eq!(draft.outcome, Outcome::Pass);
         assert_eq!(outcome(None, earlier()), Some(Outcome::Pass));
-        assert_eq!(outcome(Some(Held::Undecided), earlier()), Some(Outcome::Pass));
         assert_eq!(outcome(Some(Held::Failed), earlier()), Some(Outcome::Human));
         assert_eq!(outcome(Some(Held::Waiting), earlier()), Some(Outcome::Wait));
     }

@@ -11,15 +11,18 @@ name: New app check
 # - collect and source: Claude reading its source and those copies' changes at
 #   the release tag. `collect` picks the files, so that the job with the key
 #   handles only their text.
-#   Claude is paid for, so `source` runs last and reads the source only when
-#   every other check is clear: none failed (❌), waits (⏳) or needs a
-#   maintainer (👀), who accepts the last with the `merge` label. It reads each
-#   release once per pull request, and never a draft or one on `hold`.
+#   Claude is paid for, so `source` runs last, and not while another check has
+#   failed (❌) or waits (⏳). It reads each release once per pull request, and
+#   never a draft or one on `hold`.
 # - sandbox: its Linux programs run with --help, --version and no
 #   arguments, with no network and fake credentials, under strace.
 # - verdict: one comment with every check. The job fails only when a check
 #   fails (❌). When a maintainer decides (👀), its comment and the
 #   `waiting on maintainer` label say so.
+# - gate: sets the `Malware check` status on every pull request, which main
+#   requires before a merge. It passes when no app needs a check, when the
+#   verdict passed, or when the source review is clean and a maintainer
+#   accepted the rest with the `merge` label.
 # - merge: only after a maintainer adds the `merge` label. The pull request
 #   merges once CI passes if no check failed and Claude found nothing
 #   suspicious: adding the label accepts what else a maintainer was asked to
@@ -47,7 +50,6 @@ name: New app check
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled, closed]
-    paths: ["registry/apps/**"]
 
 permissions: {}
 
@@ -57,6 +59,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  start:
+    if: >-
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.action != 'closed' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'recheck' ||
+      github.event.label.name == 'merge')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Hold the merge until the check is done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context="Malware check" -f state=pending \
+            -f description="The New app check is running" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+
   review:
     if: >-
       github.event.action != 'closed' &&
@@ -76,7 +98,6 @@ jobs:
       previous: ${{ steps.same.outputs.previous }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
       claude_limit: ${{ steps.limit.outputs.claude_limit }}
-      accepted: ${{ steps.limit.outputs.accepted }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -162,30 +183,16 @@ jobs:
         if: steps.read.outputs.apps != '0'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          LABELED: ${{ github.event.action == 'labeled' && github.event.label.name == 'merge' }}
-          ATTEMPT: ${{ github.run_attempt }}
           DRAFT: ${{ github.event.pull_request.draft }}
           HOLD: ${{ contains(github.event.pull_request.labels.*.name, 'hold') }}
         run: |
-          accepted=false
-          if [ "$LABELED" = true ]; then
-            if [ "$ATTEMPT" = 1 ]; then
-              accepted=true
-            elif grep -qx 'merge' <<<"$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"; then
-              accepted=true
-            fi
-          fi
           limit=""
           if [ "$DRAFT" = true ]; then
             limit="the pull request is a draft. It runs once that is ready for review."
           elif [ "$HOLD" = true ]; then
             limit="the pull request is on hold. It runs when a maintainer takes the hold label off and adds recheck."
           fi
-          {
-            echo "claude_limit=$limit"
-            echo "accepted=$accepted"
-          } >> "$GITHUB_OUTPUT"
+          echo "claude_limit=$limit" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
         with:
@@ -285,7 +292,6 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_LIMIT: ${{ needs.review.outputs.claude_limit }}
-          MAINTAINER_ACCEPTS: ${{ needs.review.outputs.accepted }}
           SOURCE_REVIEWS: review/source-reviews
         run: |
           chmod +x review/rustyard-app-check
@@ -406,6 +412,7 @@ jobs:
       pull-requests: write
     outputs:
       outcome: ${{ steps.verdict.outputs.outcome }}
+      cleared: ${{ steps.verdict.outputs.cleared }}
       merge: ${{ steps.merge.outputs.merge }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -543,15 +550,58 @@ jobs:
           echo "::error::A check failed (❌): see the New app check comment."
           exit 1
 
+  # A commit status and not this job's own result, because GitHub counts a
+  # skipped job as passed.
+  gate:
+    needs: [start, review, verdict]
+    if: "!cancelled() && needs.start.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Set the malware check status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW: ${{ needs.review.result }}
+          APPS: ${{ needs.review.outputs.apps }}
+          OUTCOME: ${{ needs.verdict.outputs.outcome }}
+          CLEARED: ${{ needs.verdict.outputs.cleared }}
+        run: |
+          state=pending
+          if [ "$REVIEW" != success ] || [ -z "$APPS" ]; then
+            state=error
+            text="The New app check did not finish: add the recheck label"
+          elif [ "$APPS" = 0 ]; then
+            state=success
+            text="No app to check"
+          elif [ "$CLEARED" = true ]; then
+            state=success
+            text="Checked for malware"
+          else
+            case "$OUTCOME" in
+              none) state=success; text="No new app to check" ;;
+              fail) state=failure; text="A check failed: see the New app check comment" ;;
+              wait) text="Waiting for VirusTotal" ;;
+              human) text="Not cleared: see the New app check comment" ;;
+              *) state=error; text="The New app check did not finish: add the recheck label" ;;
+            esac
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context="Malware check" -f state="$state" \
+            -f description="$text" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          echo "$state: $text"
+
   # Merges a pull request a maintainer added the `merge` label to, once the
   # verdict allows it and every other workflow on its commit passed. The
   # `hold` label stops it. The merge uses GITHUB_TOKEN, which starts no
   # workflow, so it starts the Registry workflow itself to publish the index,
   # and the Thanks workflow to thank the author.
   merge:
-    needs: [review, verdict]
+    needs: [review, verdict, gate]
     if: >-
-      always() && needs.verdict.outputs.merge == 'true' &&
+      always() && needs.gate.result == 'success' && needs.verdict.outputs.merge == 'true' &&
       !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'hold')
     runs-on: ubuntu-latest
     timeout-minutes: 90
