@@ -9,6 +9,7 @@ Rustyard grows through the people who add apps to it. Thank you for helping.
 | Say what an app can do | [Say what an app can do](#say-what-an-app-can-do) |
 | Look up a manifest field | [Manifest reference](#manifest-reference) |
 | Change Rustyard's code | [Work on Rustyard](#work-on-rustyard) |
+| See what I earn for it | [Crew levels and stamps](#crew-levels-and-stamps) |
 | Pull a bad release (maintainers) | [Maintainers](#maintainers) |
 
 ## Add an app
@@ -311,16 +312,48 @@ A new app needs no release: installed copies get it from the registry index with
 
 Releases are automatic: the version, tag, signed binaries and every package channel ([packaging/README.md](packaging/README.md)). Don't change the version by hand.
 
+## Crew levels and stamps
+
+When your pull request is merged, a comment thanks you and shows your level in the crew. Each level has a badge to put on your GitHub profile. Keep related changes in one pull request: a maintainer can ask you to combine small ones that were split up.
+
+| Level | Merged pull requests | Badge |
+| --- | --- | --- |
+| Deckhand | 1 | <img src="site/crew/deckhand.svg" width="216" alt="Deckhand badge"> |
+| Rigger | 3 | <img src="site/crew/rigger.svg" width="216" alt="Rigger badge"> |
+| Crane operator | 10 | <img src="site/crew/crane-operator.svg" width="216" alt="Crane operator badge"> |
+| Foreman | 25 | <img src="site/crew/foreman.svg" width="216" alt="Foreman badge"> |
+| Harbourmaster | 50 | <img src="site/crew/harbourmaster.svg" width="216" alt="Harbourmaster badge"> |
+
+You also collect a stamp the first time you do each kind of work. The pull request's labels decide which.
+
+| Stamp | For |
+| --- | --- |
+| 📦 Cargo | Adding an app |
+| 🐋 Heavy lift | Adding an app with 1,000 stars or more. With several apps in one pull request, the one with the fewest stars decides |
+| 📋 Manifest | Improving a listed app |
+| 🔧 Wrench | Fixing a bug in Rustyard itself |
+| ⚙️ Engine | Building a feature for Rustyard |
+| 🎨 Paint | Working on the website or the desktop app |
+| 🏗️ Crane | Working on packaging, CI, the API or MCP |
+| 🧭 Compass | Improving the documentation |
+
+Fix a bug in Rustyard itself, or improve its code, and you are an **MVP**. The five with the most of these changes are at the top of the contributors in the [README](README.md#contributors) and on [rustyard.store](https://rustyard.store/about/#thanks). There, a **fix** is a bug fixed in Rustyard itself, and an **update** is a change to a listed app.
+
+Your first merged pull request also gives you a contributor number, counted in the order of people's first merges. The Rustyard team and bots are not counted. If you added your own app, the comment also has its **Listed on Rustyard** badge for your README.
+
 ## Maintainers
 
-Every pull request that adds an app carries one label that says whose turn it is, once the New app check has run:
+Every open pull request carries one label that says who it waits on, once its checks have run:
 
 | Label | Whose turn |
 | --- | --- |
-| `waiting on author` | The contributor's: the check found something to fix, or a maintainer asked for changes. |
-| `waiting on maintainer` | A maintainer's: to decide what the check could not, or to merge it. |
+| `waiting on author` | The contributor's: a check failed, it conflicts with `main`, or a maintainer asked for changes. |
+| `waiting on maintainer` | A maintainer's: to review, decide what the check could not, or merge it. |
+| `blocked` | Nobody's yet: it is a draft, on `hold`, builds on another pull request, or VirusTotal stops it or is still analysing. |
 
-Triage also gives it one star band (`0-100 stars`, `100-1k stars`, `1k-10k stars` or `10k+ stars`): the band of the least-starred app it adds. The other labels a maintainer uses are `merge`, `hold` and `recheck`, described below.
+The Whose turn workflow sets it after each check and once an hour, with the rules in `.github/triage/turn.cjs`. Its log says why each pull request got its label. A label you set by hand stays: `blocked` until you take it off, the others until the author pushes or comments.
+
+Triage also gives a pull request that adds an app one star band (`0-100 stars`, `100-1k stars`, `1k-10k stars` or `10k+ stars`): the band of the least-starred app it adds. The other labels a maintainer uses are `merge`, `hold` and `recheck`, described below.
 
 A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place.
 

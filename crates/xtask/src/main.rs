@@ -1,6 +1,7 @@
 mod checksums;
 mod e2e;
 mod macos_app;
+mod merge_thanks;
 mod packages;
 mod programs;
 mod release_thanks;
@@ -32,6 +33,8 @@ const USAGE: &str = "usage:
   cargo xtask votes misses            the searches that failed most
   cargo xtask release-thanks <range>  print release notes that thank the people outside the
                                       team whose merged pull requests are in a git range
+  cargo xtask merge-thanks <number>   print the comment that thanks a merged pull request's
+                                      author, with their crew level and stamps
 
 e2e installs into your own folders unless RUSTYARD_HOME points elsewhere. With CI set
 it also tests `replace`, which edits your shell profile, and on Windows `path --add`,
@@ -46,7 +49,8 @@ and what site-web wrote.
 votes needs `npx wrangler login`. D1_WHERE=--local uses the database of `wrangler dev`.
 
 release-thanks asks GitHub with the gh CLI which pull request each commit came from, for
-GITHUB_REPOSITORY or else rustyardorg/rustyard.
+GITHUB_REPOSITORY or else rustyardorg/rustyard. merge-thanks reads that repository's merged
+pull requests the same way, and prints nothing for the team, bots and unmerged ones.
 
 packages takes nfpm from PATH, or on Linux downloads the pinned version and checks it.
 
@@ -81,6 +85,7 @@ fn main() -> ExitCode {
         ),
         ["votes", args @ ..] => votes::run(&workspace_root(), args),
         ["release-thanks", range] => release_thanks::run(range),
+        ["merge-thanks", number] => merge_thanks::run(number),
         _ => Err(USAGE.to_string()),
     };
     match result {
