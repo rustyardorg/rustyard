@@ -36,7 +36,9 @@ pub(super) fn compare(prev: &App, fresh: &App, policy: &Policy) -> Verdict {
     }
     let version = f.latest_version.as_deref().unwrap_or("the release");
     if p.latest_version.is_some() && p.latest_version == f.latest_version {
-        for fa in &f.assets {
+        let mut offered = f.assets.clone();
+        assets::prune(&fresh.manifest, &mut offered);
+        for fa in &offered {
             if let Some(pa) = p.assets.iter().find(|pa| pa.name == fa.name)
                 && let Some(y) = &fa.digest
                 && pa.digest.as_ref() != Some(y)
@@ -228,6 +230,7 @@ mod tests {
     use super::*;
     use crate::test_support::{TAR, app};
     use rustyard_core::funding;
+    use rustyard_core::manifest::Manifest;
 
     #[test]
     fn a_recreated_repository_is_held_unless_accepted() {
@@ -281,6 +284,29 @@ mod tests {
         assert_eq!(compare(&prev, &fresh, &Policy::default()).hold.len(), 1);
         let accepted = Policy::parse(&format!("[[accept]]\napp = \"tool\"\nsha256 = [\"{new}\"]\n")).unwrap();
         assert_eq!(compare(&prev, &fresh, &accepted), Verdict::default());
+    }
+
+    #[test]
+    fn a_replaced_file_the_listing_no_longer_offers_is_not_held() {
+        let desktop = "Tool_1.0.0_x64-setup.exe";
+        let cli = "tool-x86_64-pc-windows-msvc.zip";
+        let listing = |mut a: App, pattern: &str| {
+            a.manifest = Manifest::parse(
+                &format!(
+                    "name = \"tool\"\nrepository = \"https://github.com/o/tool\"\ncategory = \"terminal\"\n\
+                     [install.windows]\ntype = \"github-release\"\nasset_pattern = \"{pattern}\"\narches = [\"x86_64\"]\n"
+                ),
+                "tool",
+            )
+            .unwrap();
+            a
+        };
+        let prev = listing(app("v1", Some(1), Some(9), &[(desktop, "sha256:aa")]), desktop);
+        let release = app("v1", Some(1), Some(9), &[(desktop, "sha256:bb"), (cli, "sha256:cc")]);
+        let still_offered = compare(&prev, &listing(release.clone(), desktop), &Policy::default());
+        assert_eq!(still_offered.hold.len(), 1, "{still_offered:?}");
+        let switched = compare(&prev, &listing(release, cli), &Policy::default());
+        assert!(switched.hold.is_empty(), "{switched:?}");
     }
 
     #[test]
