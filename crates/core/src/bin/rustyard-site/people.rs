@@ -4,7 +4,7 @@ use crate::pictures::{ICON_SIZE, Picture, local_pictures};
 use crate::static_files::FILES;
 use crate::text::esc;
 use rustyard_core::credits::PEOPLE;
-use rustyard_core::crew::{LEVELS, Level, Merged, level};
+use rustyard_core::crew::{LEVELS, Level, Merged, STAMPS, Stamp, level};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
@@ -76,6 +76,7 @@ pub(super) struct Work {
     pub(super) improvements: usize,
     /// How many changed Rustyard itself.
     pub(super) on_rustyard: usize,
+    pub(super) stamps: Vec<&'static Stamp>,
 }
 
 impl Work {
@@ -98,11 +99,19 @@ impl Work {
                 .filter(|p| p.changes_rustyard() && !p.has_label("bug"))
                 .count(),
             on_rustyard: theirs.iter().filter(|p| p.changes_rustyard()).count(),
+            stamps: STAMPS
+                .iter()
+                .filter(|stamp| theirs.iter().any(|p| stamp.is_on(p)))
+                .collect(),
         }
     }
 
     pub(super) fn level(&self) -> &'static Level {
         level(self.merged).0
+    }
+
+    pub(super) fn stamp_icons(&self) -> String {
+        self.stamps.iter().map(|s| s.icon).collect()
     }
 
     /// "2 apps, 1 fix".
@@ -182,7 +191,7 @@ fn initial(login: &str) -> String {
 
 const THANKS_W: usize = 720;
 const THANKS_COLUMNS: usize = 8;
-const THANKS_CELL_H: usize = 112;
+const THANKS_CELL_H: usize = 132;
 const THANKS_PICTURE: usize = 56;
 /// Longer logins are cut short to fit under their picture.
 const THANKS_LOGIN_CHARS: usize = 13;
@@ -314,11 +323,13 @@ fn grid(body: &mut String, people: &[&Contributor], top: usize, colours: &Colour
             face(body, c, cx, top, colours);
             let _ = write!(
                 body,
-                r#"<text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t q" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
+                r#"<text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t q" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
                 top + THANKS_PICTURE + 20,
                 esc(&shortened(&c.login, THANKS_LOGIN_CHARS)),
                 top + THANKS_PICTURE + 35,
-                c.work.summary()
+                c.work.summary(),
+                top + THANKS_PICTURE + 53,
+                c.work.stamp_icons()
             );
         }
     }
@@ -379,7 +390,7 @@ mod tests {
         assert_eq!(names, ["contributors-light.svg", "contributors-dark.svg"]);
         for (_, svg) in &files {
             assert!(svg.starts_with(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="173" viewBox="0 0 720 173" role="img" aria-label="Rustyard's contributors: Squirreljetpack, erkamyaman">"#
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="193" viewBox="0 0 720 193" role="img" aria-label="Rustyard's contributors: Squirreljetpack, erkamyaman">"#
             ));
             assert!(svg.contains(r#"href="data:image/png;base64,AQID""#));
             assert!(svg.contains(">Squirreljetp…</text>"));
@@ -387,7 +398,7 @@ mod tests {
             assert!(!svg.replace("http://www.w3.org/2000/svg", "").contains("http"));
         }
         let nine = vec![thanks()[1].clone(); 9];
-        assert!(contributor_files(&nine)[0].1.contains(r#"height="285""#));
+        assert!(contributor_files(&nine)[0].1.contains(r#"height="325""#));
     }
 
     #[test]
@@ -413,6 +424,7 @@ mod tests {
         let work = Work::of("ann", &merged, "a ann\nb Ann\nc bob\n");
         assert_eq!((work.merged, work.summary().as_str()), (3, "2 apps, 1 update, 1 fix"));
         assert_eq!(work.on_rustyard, 1);
+        assert_eq!(work.stamp_icons(), "📦📋🔧");
         assert_eq!(Work::of("eve", &merged, "").summary(), "");
     }
 
@@ -425,6 +437,7 @@ mod tests {
         assert!(at(">fixer<") < at(">three<"));
         assert!(at(">three<") < at(">one<"));
         assert_eq!(svg.matches("data:image/svg+xml").count(), 3);
+        assert_eq!(svg.matches(">📦<").count(), 3);
     }
 
     #[test]
@@ -455,5 +468,17 @@ mod tests {
         assert_eq!(crew.levels.len(), 1);
         assert_eq!(crew.levels[0].0.name, "Deckhand");
         assert_eq!(crew.levels[0].1.len(), people.len());
+    }
+
+    #[test]
+    fn the_readme_has_a_key_to_every_stamp() {
+        let readme = include_str!("../../../../../README.md");
+        for stamp in &STAMPS {
+            assert!(
+                readme.contains(&format!("{} {}", stamp.icon, stamp.name)),
+                "README.md lacks {}",
+                stamp.name
+            );
+        }
     }
 }

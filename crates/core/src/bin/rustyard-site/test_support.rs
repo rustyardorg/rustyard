@@ -47,6 +47,7 @@ pub(super) fn crew_members() -> Vec<Contributor> {
             fixes: 0,
             improvements: 0,
             on_rustyard,
+            stamps: vec![&rustyard_core::crew::STAMPS[0]],
         },
     };
     vec![person("one", 1, 0), person("three", 3, 0), person("fixer", 1, 1)]

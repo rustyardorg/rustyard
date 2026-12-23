@@ -331,7 +331,7 @@ You also collect a stamp the first time you do each kind of work. The pull reque
 | 📦 Cargo | Adding an app |
 | 🐋 Heavy lift | Adding an app with 1,000 stars or more. With several apps in one pull request, the one with the fewest stars decides |
 | 📋 Manifest | Improving a listed app |
-| 🔧 Wrench | Fixing a bug, in Rustyard or in a listed app's entry |
+| 🔧 Wrench | Fixing a bug in Rustyard itself |
 | ⚙️ Engine | Building a feature for Rustyard |
 | 🎨 Paint | Working on the website or the desktop app |
 | 🏗️ Crane | Working on packaging, CI, the API or MCP |
