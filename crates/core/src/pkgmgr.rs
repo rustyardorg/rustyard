@@ -1,8 +1,3 @@
-//! Package managers Rustyard can delegate to when they are already
-//! installed. Commands are fixed templates; the only variable part is the
-//! package name, which is validated and passed as a single argument
-//! without a shell.
-
 use crate::platform::Os;
 use crate::{Result, bail};
 use std::path::PathBuf;
@@ -165,15 +160,14 @@ impl Manager {
             .collect()
     }
 
-    /// System package managers need root; Rustyard asks through polkit's
-    /// `pkexec`, which shows the desktop's own authentication dialog.
+    // EXTERNAL: these need root, and polkit's `pkexec` asks for the password in the desktop's own dialog.
     pub fn needs_pkexec(self) -> bool {
         matches!(self, Manager::Apt | Manager::Dnf | Manager::Pacman)
     }
 
-    /// Whether the manager on this computer knows the package, as far as it
-    /// can tell without the network. Distributions carry different packages,
-    /// and Flatpak only reaches Flathub when it has been set up.
+    /// Whether the manager on this computer knows the package, as far as it can
+    /// tell without the network.
+    // EXTERNAL: distributions carry different packages, and Flatpak only reaches Flathub when it has been set up.
     pub fn offers(self, pkg: &str) -> bool {
         match self {
             Manager::Apt => query("apt-cache", &["show", pkg]).is_some(),
@@ -184,9 +178,6 @@ impl Manager {
         }
     }
 
-    /// Whether the package is already on this computer. Installing it again
-    /// could upgrade something the user set up without Rustyard, and
-    /// uninstalling it later would remove it.
     pub fn has_installed(self, pkg: &str) -> bool {
         match self {
             Manager::Winget => query("winget", &["list", "--exact", "--source", "winget", "--id", pkg]).is_some(),
@@ -230,12 +221,11 @@ impl Manager {
             (Manager::Dnf, Install) => &["install", "-y"],
             (Manager::Dnf, Update) => &["upgrade", "-y"],
             (Manager::Dnf, Remove) => &["remove", "-y"],
-            // Without `-y`: refreshing the database alone would be a partial upgrade.
+            // EXTERNAL: with `-y`, pacman would refresh the database alone, which is a partial upgrade.
             (Manager::Pacman, Install | Update) => &["-S", "--noconfirm", "--needed"],
             (Manager::Pacman, Remove) => &["-R", "--noconfirm"],
-            // Both build or fetch only what is newer than the installed one.
-            // cargo-binstall would otherwise compile from source when it finds
-            // no prebuilt file; that is Cargo's route, which says so.
+            // EXTERNAL: both fetch or build only what is newer than the installed version. cargo-binstall compiles from source
+            // when it finds no prebuilt file, unless that strategy is disabled.
             (Manager::CargoBinstall, Install | Update) => &["--no-confirm", "--disable-strategies", "compile"],
             (Manager::Cargo, Install | Update) => &["install", "--locked"],
             (Manager::CargoBinstall | Manager::Cargo, Remove) => &["uninstall"],
@@ -261,7 +251,7 @@ impl Manager {
         if !crate::manifest::is_valid_package(pkg) {
             bail!("invalid package name `{pkg}`");
         }
-        // cargo-binstall installs are removed with `cargo uninstall`.
+        // EXTERNAL: what cargo-binstall installs is removed with `cargo uninstall`.
         let program = if task == Task::Remove && self == Manager::CargoBinstall {
             "cargo"
         } else {
@@ -288,12 +278,12 @@ impl Manager {
 
 impl Manager {
     /// An error if removing `pkg` would also remove packages that need it, or
-    /// if the manager cannot say. APT and DNF remove those without asking when
-    /// told `-y`; the other managers refuse by themselves or have none.
+    /// if the manager cannot say.
+    // EXTERNAL: with `-y`, APT and DNF remove those without asking. The other managers refuse by themselves or have none.
     pub fn check_removal(self, pkg: &str) -> Result<()> {
         let (program, args): (_, &[&str]) = match self {
             Manager::Apt => ("apt-get", &["-s", "remove", "-y", pkg]),
-            // `dnf remove --assumeno` needs root on some systems; this does not.
+            // EXTERNAL: `dnf remove --assumeno` needs root on some systems; this does not.
             Manager::Dnf => ("rpm", &["-e", "--test", pkg]),
             _ => return Ok(()),
         };
@@ -317,8 +307,6 @@ impl Manager {
         );
     }
 
-    /// The packages that would go along with `pkg`, or `None` if the answer
-    /// does not say.
     fn parse_also_removed(self, pkg: &str, answer: &Answer) -> Option<Vec<String>> {
         let mut others: Vec<String> = match self {
             Manager::Apt if answer.success => answer
@@ -394,7 +382,7 @@ impl Manager {
     }
 
     fn parse_installed(self, pkg: &str, out: &str) -> Option<String> {
-        // `tap/name` and `bucket/name` are listed by the name alone.
+        // EXTERNAL: Homebrew and Scoop list `tap/name` and `bucket/name` by the name alone.
         let name = pkg.rsplit('/').next().unwrap_or(pkg);
         fn after<'a>(line: &'a str, name: &str) -> Option<std::str::SplitWhitespace<'a>> {
             let mut words = line.split_whitespace();
@@ -405,18 +393,17 @@ impl Manager {
         }
         let row = |line| after(line, name);
         let raw = match self {
-            // Several kegs can be installed; the last is the newest.
+            // EXTERNAL: Homebrew lists every installed version of a package on one line, the newest last.
             Manager::Homebrew | Manager::HomebrewCask => out.lines().find_map(row)?.last()?,
             Manager::Scoop | Manager::Pacman => out.lines().find_map(row)?.next()?,
-            // A table: Name, Id, Version, ... The name can have spaces; the
-            // id cannot, and the version follows it.
+            // EXTERNAL: WinGet prints a table: Name, Id, Version, ... The name can have spaces; the id cannot.
             Manager::Winget => out.lines().find_map(|l| {
                 let mut words = l.split_whitespace().skip_while(|w| !w.eq_ignore_ascii_case(pkg));
                 words.next().and(words.next())
             })?,
             Manager::Flatpak => out.lines().find_map(|l| l.trim().strip_prefix("Version:"))?,
             Manager::Apt | Manager::Dnf => out,
-            // `ripgrep v14.1.1:` or `tool v1.0.0 (https://…):`
+            // EXTERNAL: Cargo prints `ripgrep v14.1.1:` or `tool v1.0.0 (https://…):`.
             Manager::Cargo | Manager::CargoBinstall => out.lines().find_map(|l| row(l)?.next())?.trim_end_matches(':'),
         };
         let v = upstream(self, raw.trim());
@@ -424,9 +411,8 @@ impl Manager {
     }
 }
 
-/// A packaged version without what the packaging adds: an epoch (`1:`), a
-/// Debian or Arch revision (`-1ubuntu2`), a Homebrew revision (`_1`) or a
-/// cask's build after the comma. Left on, these read as pre-releases.
+// EXTERNAL: packaging adds an epoch (`1:`), a Debian or Arch revision (`-1ubuntu2`), a Homebrew revision (`_1`) or a
+// cask's build after a comma.
 fn upstream(manager: Manager, v: &str) -> &str {
     let v = match v.split_once(':') {
         Some((epoch, rest)) if !epoch.is_empty() && epoch.bytes().all(|b| b.is_ascii_digit()) => rest,
@@ -443,10 +429,8 @@ fn upstream(manager: Manager, v: &str) -> &str {
     }
 }
 
-/// Where a command Rustyard runs reads its input and writes its output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Streams {
-    /// Rustyard's own, such as the terminal it runs in.
     Inherit,
     /// No input, and output on Rustyard's stderr, so that its stdout carries
     /// only what Rustyard writes there, like `rustyard mcp`'s messages.
@@ -522,13 +506,11 @@ impl CommandLine {
     }
 }
 
-/// `winget upgrade` reports "no newer version" as a failure (0x8A15002B).
+// EXTERNAL: `winget upgrade` reports "no newer version" as a failure, 0x8A15002B.
 pub(crate) fn nothing_newer(args: &[String], code: Option<i32>) -> bool {
     args.first().is_some_and(|a| a == "upgrade") && code == Some(0x8A15_002B_u32 as i32)
 }
 
-/// Ask a manager something. Its answer, or `None` if that is no, an error, or
-/// the program is missing. Changes nothing and shows no window.
 fn query(program: &str, args: &[&str]) -> Option<String> {
     let out = quiet(program, args)?
         .stderr(std::process::Stdio::null())
@@ -539,14 +521,12 @@ fn query(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// What a manager said, in English, whether or not it succeeded.
 struct Answer {
     success: bool,
     stdout: String,
     stderr: String,
 }
 
-/// Like [`query`], for a question whose "no" explains itself.
 fn ask(program: &str, args: &[&str]) -> Option<Answer> {
     let out = quiet(program, args)?.env("LC_ALL", "C").output().ok()?;
     Some(Answer {
@@ -585,7 +565,6 @@ pub fn which(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// What a command's file name may end in, in order of preference.
 pub(crate) fn extensions() -> Vec<String> {
     if cfg!(windows) {
         std::env::var("PATHEXT")
