@@ -74,16 +74,14 @@ fn own_apps<'a>(added: &[(&'a str, &str)], login: &str, orgs: &str) -> Vec<&'a s
         .collect()
 }
 
-/// The pull requests of people to thank up to and including `this`, oldest
-/// first. GitHub's list can lag behind a merge, so `this` is added to it.
+/// The pull requests merged up to and including `this`, oldest first. The
+/// team's are there too, as they can build someone's idea. GitHub's list can lag
+/// behind a merge, so `this` is added to it.
 fn history(this: &Merged, listed: impl Iterator<Item = Merged>) -> Vec<Merged> {
     let mut by_number: BTreeMap<u64, Merged> = listed.map(|p| (p.number, p)).collect();
     by_number.insert(this.number, this.clone());
     let order = |p: &Merged| (p.merged_at.clone(), p.number);
-    let mut pulls: Vec<Merged> = by_number
-        .into_values()
-        .filter(|p| is_thanked(&p.login, &p.kind) && order(p) <= order(this))
-        .collect();
+    let mut pulls: Vec<Merged> = by_number.into_values().filter(|p| order(p) <= order(this)).collect();
     pulls.sort_by_key(order);
     pulls
 }
@@ -91,7 +89,7 @@ fn history(this: &Merged, listed: impl Iterator<Item = Merged>) -> Vec<Merged> {
 /// Their place among the people to thank, by first merge.
 fn contributor_number(history: &[Merged], login: &str) -> usize {
     let mut seen: Vec<&str> = Vec::new();
-    for p in history {
+    for p in history.iter().filter(|p| is_thanked(&p.login, &p.kind)) {
         if !seen.iter().any(|s| s.eq_ignore_ascii_case(&p.login)) {
             seen.push(&p.login);
         }
@@ -108,7 +106,7 @@ fn pull_requests(n: usize) -> String {
 
 fn comment(repo: &str, history: &[Merged], this: &Merged, own: &[&str]) -> String {
     let login = &this.login;
-    let theirs: Vec<&Merged> = history.iter().filter(|p| p.login.eq_ignore_ascii_case(login)).collect();
+    let theirs: Vec<&Merged> = history.iter().filter(|p| p.is_by(login)).collect();
     let merged = theirs.len();
     let (now, next) = level(merged);
     let levelled_up = now.merged == merged;
@@ -134,12 +132,13 @@ fn comment(repo: &str, history: &[Merged], this: &Merged, own: &[&str]) -> Strin
     });
 
     let (mut card, mut fresh) = (Vec::new(), Vec::new());
+    let before = &history[..history.len() - 1];
     for stamp in &STAMPS {
-        if !theirs.iter().any(|p| stamp.is_on(p)) {
+        if !history.iter().any(|p| stamp.is_earned_by(login, p)) {
             continue;
         }
         card.push(stamp.icon);
-        if !theirs[..merged - 1].iter().any(|p| stamp.is_on(p)) {
+        if !before.iter().any(|p| stamp.is_earned_by(login, p)) {
             fresh.push(format!("- {} **{}**: {}", stamp.icon, stamp.name, stamp.did));
         }
     }
@@ -208,6 +207,7 @@ mod tests {
             kind: "User".into(),
             merged_at: format!("2026-12-20T00:00:{number:02}Z"),
             labels: labels.iter().map(|l| l.to_string()).collect(),
+            ideas: Vec::new(),
             title: "Change something".into(),
         }
     }
@@ -237,7 +237,7 @@ New on your stamp card:
 - 📦 **Cargo**: added an app
 - 🐋 **Heavy lift**: added an app with 1,000 stars or more
 
-📦🐋 2 of 8 stamps
+📦🐋 2 of 9 stamps
 
 **Your app is on Rustyard.** Add this badge to the README, so people find it there:
 
@@ -297,7 +297,7 @@ That makes 4 merged pull requests, Rigger.
         let text = comment_on_last(&pulls, &[]);
         assert!(text.contains("**Level up!** 3 merged pull requests make you a **Rigger**."));
         assert!(
-            text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug in Rustyard\n\n📦🔧 2 of 8 stamps")
+            text.contains("New on your stamp card:\n\n- 🔧 **Wrench**: fixed a bug in Rustyard\n\n📦🔧 2 of 9 stamps")
         );
         assert!(!text.contains("MVP"));
     }
@@ -314,6 +314,17 @@ That makes 4 merged pull requests, Rigger.
     }
 
     #[test]
+    fn an_idea_the_team_built_is_on_the_card() {
+        let mut built = merged(1, "mskre", &["enhancement"]);
+        built.ideas = vec!["erkamyaman".into()];
+        let pulls = [built, merged(2, "erkamyaman", &["bug"])];
+        let text = comment_on_last(&pulls, &[]);
+        assert!(text.contains("**contributor no. 1**"), "{text}");
+        assert!(text.contains("🔧💡 2 of 9 stamps"), "{text}");
+        assert!(!text.contains("**Idea**"), "not new with this merge: {text}");
+    }
+
+    #[test]
     fn the_site_workflow_saves_pull_requests_the_same_way() {
         assert!(include_str!("../../../.github/workflows/site.yml").contains(MERGED_JQ));
     }
@@ -327,7 +338,7 @@ That makes 4 merged pull requests, Rigger.
             merged(3, "dependabot[bot]", &[]),
         ];
         let numbers: Vec<u64> = history(&this, listed.into_iter()).iter().map(|p| p.number).collect();
-        assert_eq!(numbers, [4, 5]);
+        assert_eq!(numbers, [3, 4, 5]);
     }
 
     #[test]
