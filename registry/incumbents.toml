@@ -2327,3 +2327,16 @@ name = "PopClip"
 maker = "Pilotmoon Software"
 apps = ["PopClip"]
 os = ["macos"]
+
+[[incumbent]]
+id = "terraria"
+name = "Terraria"
+maker = "Re-Logic"
+apps = ["Terraria"]
+
+[[incumbent]]
+id = "craft-the-world"
+name = "Craft The World"
+maker = "Dekovir"
+apps = ["Craft The World"]
+os = ["windows", "macos"]

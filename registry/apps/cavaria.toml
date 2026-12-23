@@ -2,5 +2,15 @@ name = "Cavaria"
 repository = "https://github.com/svviitzerland/Cavaria"
 icon = "https://raw.githubusercontent.com/svviitzerland/Cavaria/HEAD/docs/img/logo/cavaria-icon-512.png"
 category = "games"
+alternatives_to = [
+  { name = "terraria", relation = "partial",
+    notes = "A free, open-source 2D game of digging, building and fighting in an endless world, where you also lead a colony that lives and works on its own. Missing: gamepad support, console and mobile versions, Steam Workshop, and Terraria's far larger set of items, enemies and bosses. Keep Terraria if you play for those. Compared from its public descriptions, not by running it.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+  { name = "craft-the-world", relation = "partial",
+    notes = "A free, open-source 2D game where you dig, build homes and lead a small crew that needs food and warm clothes, and you can play as any of them. Missing: separate levels, the spells you cast to help your crew, the level editor and Steam Workshop. Keep Craft The World if you want those. Compared from its store page, not by running it.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+]
 gui = true
 keywords = ["mining", "colony", "sandbox", "2d", "crafting", "multiplayer"]
