@@ -1,17 +1,11 @@
-//! The people outside the team whose pull requests were merged: their level,
-//! and what kind of work they did. Shared by the thank-you comment and the
-//! contributors in the README.
-
 use crate::credits::PEOPLE;
 
-/// A contributor's level in the crew, from their merged pull requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Level {
     pub name: &'static str,
     /// Its badge is `https://rustyard.store/crew/<slug>.svg`. People copy that
     /// address into their profiles, so it never changes.
     pub slug: &'static str,
-    /// Merged pull requests it takes.
     pub merged: usize,
 }
 
@@ -69,10 +63,8 @@ pub const MERGED_JQ: &str = r#"select(.merged_at != null and .base.ref == "main"
 /// describes a listing, not a feature of Rustyard.
 pub const FEATURE_LABEL: &str = "enhancement";
 
-/// The same for a title's `fix`.
 const BUG_LABEL: &str = "bug";
 
-/// Labels of work on Rustyard itself.
 const CODE_LABELS: [&str; 8] = [
     BUG_LABEL,
     FEATURE_LABEL,
@@ -84,7 +76,6 @@ const CODE_LABELS: [&str; 8] = [
     "security",
 ];
 
-/// A kind of work to collect, shown by the labels Triage sets.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stamp {
     pub icon: &'static str,
@@ -93,7 +84,6 @@ pub struct Stamp {
     pub labels: &'static [&'static str],
 }
 
-/// For the person a pull request names, not its author, so no label sets it.
 const IDEA: Stamp = Stamp {
     icon: "💡",
     name: "Idea",
@@ -162,7 +152,6 @@ impl Stamp {
     }
 }
 
-/// A pull request merged into `main`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Merged {
     pub number: u64,
@@ -172,7 +161,6 @@ pub struct Merged {
     /// ISO 8601 in UTC, so it sorts as text.
     pub merged_at: String,
     pub labels: Vec<String>,
-    /// Logins of the people the description says had the idea.
     pub ideas: Vec<String>,
     pub title: String,
 }
@@ -201,7 +189,6 @@ impl Merged {
         self.login.eq_ignore_ascii_case(login)
     }
 
-    /// Building your own idea is credited as the work alone.
     pub fn is_idea_of(&self, login: &str) -> bool {
         !self.is_by(login) && self.ideas.iter().any(|i| i.eq_ignore_ascii_case(login))
     }
@@ -216,12 +203,10 @@ impl Merged {
             .is_some_and(|(kind, _)| kind.trim_end_matches('!').ends_with("(registry)"))
     }
 
-    /// It fixed or improved Rustyard itself, not only what it lists.
     pub fn changes_rustyard(&self) -> bool {
         !self.has_label("new app") && !self.is_about_a_listing() && CODE_LABELS.iter().any(|l| self.has_label(l))
     }
 
-    /// It corrected or added to what Rustyard says about an app it lists.
     pub fn updates_a_listing(&self) -> bool {
         !self.has_label("new app")
             && !self.changes_rustyard()
