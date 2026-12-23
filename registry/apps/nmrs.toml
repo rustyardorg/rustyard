@@ -1,0 +1,4 @@
+name = "nmrs"
+repository = "https://github.com/freedesktop-rs/nmrs"
+category = "development"
+kind = "library"

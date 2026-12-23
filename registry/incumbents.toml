@@ -2327,3 +2327,11 @@ name = "PopClip"
 maker = "Pilotmoon Software"
 apps = ["PopClip"]
 os = ["macos"]
+
+[[incumbent]]
+id = "nm-applet"
+name = "NetworkManager applet"
+aliases = ["network-manager-applet", "nm-connection-editor", "network-manager-gnome"]
+commands = ["nm-applet", "nm-connection-editor"]
+apps = ["Advanced Network Configuration"]
+os = ["linux"]
