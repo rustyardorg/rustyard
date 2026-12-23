@@ -1,0 +1,25 @@
+name = "Folio"
+repository = "https://github.com/MarkOne-dev/folio"
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/MarkOne-dev/folio/HEAD/packaging/icons/512x512.png"
+keywords = ["typst", "latex", "markdown", "quarto", "docs-as-code", "ide", "pdf"]
+alternatives_to = [
+  { name = "typora", relation = "partial",
+    notes = "Covers Markdown, Typst, LaTeX, and technical writing workspaces with native GPU rendering. Missing: Typora's WYSIWYG-only single-file mode and custom export themes.",
+    compared_on = "linux",
+    checked = "2026-12-23" },
+]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "folio-linux-*.tar.gz"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Folio_*.dmg"
+
+[install.windows]
+type = "msi"
+asset_pattern = "*.msi"
+arches = ["x86_64"]
