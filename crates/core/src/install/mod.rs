@@ -20,10 +20,14 @@ mod ahead;
 #[cfg(test)]
 mod finish_tests;
 mod launch;
+mod launcher;
 #[cfg(test)]
 mod layout_tests;
 mod place;
 mod plan;
+mod running;
+#[cfg(test)]
+mod running_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -216,7 +220,8 @@ fn keeps_promise(planned: Verification, actual: Verification, file_name: &str) -
 #[derive(Debug, Clone)]
 pub struct Installed {
     pub receipt: Receipt,
-    /// What the user should know: old names that still open the old version.
+    /// What the user should know: old names that still open the old version, or
+    /// that the old version is still running.
     pub note: Option<String>,
 }
 
@@ -321,6 +326,8 @@ pub fn complete(
         copies: Default::default(),
         sha256: None,
     };
+
+    let running = before.as_ref().and_then(|r| running::Running::before_update(r, paths));
 
     let _turn;
     let receipt = match &plan.action {
@@ -479,7 +486,13 @@ pub fn complete(
             }
         }
     };
-    finish(paths, receipt, app)
+    let mut done = finish(paths, receipt, app)?;
+    let still = running.and_then(|r| r.note(&done.receipt));
+    done.note = [done.note, still]
+        .into_iter()
+        .flatten()
+        .reduce(|a, b| format!("{a} {b}"));
+    Ok(done)
 }
 
 /// Record what is now on disk and move the old names to it. Once the receipt

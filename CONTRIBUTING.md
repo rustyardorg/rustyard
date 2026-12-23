@@ -9,6 +9,7 @@ Rustyard grows through the people who add apps to it. Thank you for helping.
 | Say what an app can do | [Say what an app can do](#say-what-an-app-can-do) |
 | Look up a manifest field | [Manifest reference](#manifest-reference) |
 | Change Rustyard's code | [Work on Rustyard](#work-on-rustyard) |
+| See what I earn for it | [Crew levels and stamps](#crew-levels-and-stamps) |
 | Pull a bad release (maintainers) | [Maintainers](#maintainers) |
 
 ## Add an app
@@ -75,7 +76,7 @@ A pull request that adds an app, or points one at another repository, gets these
 | --- | --- | --- |
 | Provenance | Where each release file came from | GitHub attests the build, or GitHub Actions uploaded the file from a tag on the default branch |
 | Publisher | The account that owns the repository (new projects) | The account is at least 90 days old and has a track record: 10+ followers, or another repository of its own (not a fork) at least 90 days old |
-| VirusTotal | Each file (new projects) | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer |
+| VirusTotal | Each file (new projects) | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer, and so does an app with an unresolved entry in the [flagged files](#flagged-files) |
 | Dependencies | `cargo-deny` on the source at the release tag, and each crate the app builds from a copy in its repository (`[patch]`, `[replace]` or `.cargo/config.toml`), compared with the crates.io release it says it is | Every crate is from crates.io or a copy of a crates.io release, and the source review reads what each copy changes. Anything else, and serious known vulnerabilities (reachable over the network, with high impact on the data the app handles), are noted (⚠️) |
 | Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches, and every file was read. A match, a file over 2 MB or one that is not text is noted (⚠️) |
 | Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read. When it cannot tell, or a crate is missing, it shows ➖ and the app is listed as an Unverified build |
@@ -311,20 +312,52 @@ A new app needs no release: installed copies get it from the registry index with
 
 Releases are automatic: the version, tag, signed binaries and every package channel ([packaging/README.md](packaging/README.md)). Don't change the version by hand.
 
+## Crew levels and stamps
+
+When your pull request is merged, a comment thanks you and shows your level in the crew. Each level has a badge to put on your GitHub profile. Keep related changes in one pull request: a maintainer can ask you to combine small ones that were split up.
+
+| Level | Merged pull requests | Badge |
+| --- | --- | --- |
+| Deckhand | 1 | <img src="site/crew/deckhand.svg" width="216" alt="Deckhand badge"> |
+| Rigger | 3 | <img src="site/crew/rigger.svg" width="216" alt="Rigger badge"> |
+| Crane operator | 10 | <img src="site/crew/crane-operator.svg" width="216" alt="Crane operator badge"> |
+| Foreman | 25 | <img src="site/crew/foreman.svg" width="216" alt="Foreman badge"> |
+| Harbourmaster | 50 | <img src="site/crew/harbourmaster.svg" width="216" alt="Harbourmaster badge"> |
+
+You also collect a stamp the first time you do each kind of work. The pull request's labels decide which.
+
+| Stamp | For |
+| --- | --- |
+| 📦 Cargo | Adding an app |
+| 🐋 Heavy lift | Adding an app with 1,000 stars or more. With several apps in one pull request, the one with the fewest stars decides |
+| 📋 Manifest | Improving a listed app |
+| 🔧 Wrench | Fixing a bug in Rustyard itself |
+| ⚙️ Engine | Building a feature for Rustyard |
+| 🎨 Paint | Working on the website or the desktop app |
+| 🏗️ Crane | Working on packaging, CI, the API or MCP |
+| 🧭 Compass | Improving the documentation |
+
+Fix a bug in Rustyard itself, or improve its code, and you are an **MVP**. The five with the most of these changes are at the top of the contributors in the [README](README.md#contributors) and on [rustyard.store](https://rustyard.store/about/#thanks). There, a **fix** is a bug fixed in Rustyard itself, and an **update** is a change to a listed app.
+
+Your first merged pull request also gives you a contributor number, counted in the order of people's first merges. The Rustyard team and bots are not counted. If you added your own app, the comment also has its **Listed on Rustyard** badge for your README.
+
 ## Maintainers
 
-Every pull request that adds an app carries one label that says whose turn it is, once the New app check has run:
+Every open pull request carries one label that says who it waits on, once its checks have run:
 
 | Label | Whose turn |
 | --- | --- |
-| `waiting on author` | The contributor's: the check found something to fix, or a maintainer asked for changes. |
-| `waiting on maintainer` | A maintainer's: to decide what the check could not, or to merge it. |
+| `waiting on author` | The contributor's: a check failed, it conflicts with `main`, or a maintainer asked for changes. |
+| `waiting on maintainer` | A maintainer's: to review, decide what the check could not, or merge it. |
+| `blocked` | Nobody's yet: it is a draft, on `hold`, builds on another pull request, or VirusTotal stops it or is still analysing. |
 
-Triage also gives it one star band (`0-100 stars`, `100-1k stars`, `1k-10k stars` or `10k+ stars`): the band of the least-starred app it adds. The other labels a maintainer uses are `merge`, `hold` and `recheck`, described below.
+The Whose turn workflow sets it after each check and once an hour, with the rules in `.github/triage/turn.cjs`. Its log says why each pull request got its label. A label you set by hand stays: `blocked` until you take it off, the others until the author pushes or comments.
+
+Triage also gives a pull request that adds an app one star band (`0-100 stars`, `100-1k stars`, `1k-10k stars` or `10k+ stars`): the band of the least-starred app it adds. The other labels a maintainer uses are `merge`, `hold` and `recheck`, described below.
 
 A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place.
 
-A maintainer merges a pull request with GitHub's button once the check's comment has a clean source review, or adds the `merge` label to have it merged when CI passes. With the label, it merges if it only adds apps, no check failed (❌) and the source review is clean. One that changes more than that is merged by hand, and the check's comment names the other files. Adding the label accepts everything else a maintainer was asked to decide (👀), such as a single antivirus engine flagging a file. A first-time contributor's CI runs wait for a maintainer's approval; for a pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`), the check approves them itself, since it changes only registry data and they run `main`'s code. Just before merging, it checks the pull request against the current `main` with `.github/app-check/fits-main.sh`, because other merges may have made it a duplicate or a conflict. When it does not merge, it comments why and takes the label off, so it can be added again once that is fixed. Before merging a registry pull request by hand, run the same check: `bash .github/app-check/fits-main.sh <number> target/debug/rustyard-registry` after `cargo build -p rustyard-core --bin rustyard-registry`. To stop the merge, add the `hold` label or take `merge` off. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request whose app manifests are all new, add the `recheck` label: the check takes it off when it finishes, so it can be added again. A push that changes no manifest, such as merging `main` into the branch, keeps the last verdict instead of checking again. A check that waits runs again on its own (the New app recheck workflow, hourly). The check's CI job fails only when a check fails (❌); when a maintainer decides (👀), it passes and the label says whose turn it is. The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. Claude is paid for, so the source review runs last, and only when every other check of every app in the pull request is clear: none failed (❌), waits (⏳), needs a maintainer (👀) or did not finish. ⚠️ and ➖ do not hold it back. When a check needs a maintainer, adding `merge` accepts it and runs the source review. It never runs on a draft or a pull request on `hold`. While another check waits, such as VirusTotal still scanning, the hourly re-run finishes the review, and a `merge` label stays on until then. Every run reuses the pull request's last review of the same release (the same repository and release commit), so a push, a re-run or adding `merge` does not pay for it twice. Reviews are kept for 30 days as an artifact of the run that made them.
+A maintainer merges a pull request with GitHub's button once the check's comment has a clean source review, or adds the `merge` label to have it merged when CI passes. With the label, it merges if it only adds apps, no check failed (❌) and the source review is clean. One that changes more than that is merged by hand, and the check's comment names the other files. Adding the label accepts everything else a maintainer was asked to decide (👀), such as a single antivirus engine flagging a file. A first-time contributor's CI runs wait for a maintainer's approval; for a pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`), the check approves them itself, since it changes only registry data and they run `main`'s code. Just before merging, it checks the pull request against the current `main` with `rustyard-registry fits-main`, because other merges may have made it a duplicate or a conflict. When it does not merge, it comments why and takes the label off, so it can be added again once that is fixed. Before merging a registry pull request by hand, run the same check: `cargo run -q -p rustyard-core --bin rustyard-registry -- fits-main <number>`. To stop the merge, add the `hold` label or take `merge` off. To check a listed app again, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request whose app manifests are all new, add the `recheck` label: the check takes it off when it finishes, so it can be added again. A push that changes no manifest, such as merging `main` into the branch, keeps the last verdict instead of checking again. A check that waits runs again on its own (the New app recheck workflow, hourly). The check's CI job fails only when a check fails (❌); when a maintainer decides (👀), it passes and the label says whose turn it is. The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. Claude is paid for, so the source review runs last, and only when every other check of every app in the pull request is clear: none failed (❌), waits (⏳), needs a maintainer (👀) or did not finish. ⚠️ and ➖ do not hold it back. When a check needs a maintainer, adding `merge` accepts it and runs the source review. It never runs on a draft or a pull request on `hold`. While another check waits, such as VirusTotal still scanning, the hourly re-run finishes the review, and a `merge` label stays on until then. Every run reuses the pull request's last review of the same release (the same repository and release commit), so a push, a re-run or adding `merge` does not pay for it twice. Reviews are kept for 30 days as an artifact of the run that made them.
 
 [`registry/security.toml`](registry/security.toml) pulls releases and accepts upstream changes. A merge publishes a new index within minutes.
 
@@ -342,3 +375,12 @@ repo_id = 123456789          # and/or owner_id, version, or sha256 = ["<new file
 ```
 
 When an app's repository is re-created, changes owner, has a release file replaced, or a new project's release was made less verifiably than the one before, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, add an `[[accept]]` or a `[[block]]`, and close the issue. Smaller changes, such as a release without checksum files, are only noted in the Registry workflow's log.
+
+#### Flagged files
+
+[`registry/flagged.toml`](registry/flagged.toml) lists files that failed the VirusTotal check, with what each engine called them. A detection is not proof of malware: some are mistakes. Only the New app check reads the list; it is not in the index.
+
+When the check fails on a file that is not in the list, its comment ends with an entry to add. Add it in a pull request of its own. The check then compares every submission with the list, by exact file, repository and owner:
+
+- With an unresolved entry, the app waits for a maintainer (👀) even when nothing is flagged now. If something is flagged, the comment says whether the same detections came back.
+- Once an entry is cleared, for example because the vendor answered that it was a mistake, add `resolved = "<why>"` above its `[flagged.engines]`. The check then only mentions it. Keep the entry.

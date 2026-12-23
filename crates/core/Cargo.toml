@@ -29,6 +29,11 @@ required-features = ["site"]
 name = "site_programs"
 required-features = ["site"]
 
+# Runs rustyard-compat, so it needs the same feature.
+[[test]]
+name = "registry_files"
+required-features = ["net"]
+
 [features]
 default = ["net"]
 # Off for the Cloudflare Worker (WebAssembly).
@@ -71,6 +76,7 @@ windows = { version = "0.101", features = [
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Environment",
+    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

@@ -118,7 +118,7 @@ jobs:
             merge_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq .merge_base_commit.sha)
             git fetch -q --depth=1 origin "$merge_base"
             git show "$merge_base:registry/incumbents.toml" > "$RUNNER_TEMP/incumbents-base.toml"
-            python3 .github/app-check/incumbents-added.py "$RUNNER_TEMP/incumbents-base.toml" \
+            cargo run -q -p rustyard-core --bin rustyard-registry -- incumbents-added "$RUNNER_TEMP/incumbents-base.toml" \
               "$RUNNER_TEMP/incumbents-head.toml" "$RUNNER_TEMP"/submitted/*.toml || {
                 only_new=false
                 echo registry/incumbents.toml >> out/other-files.txt
@@ -205,13 +205,14 @@ jobs:
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
           RUSTYARD_RECHECK: ${{ contains(github.event.pull_request.labels.*.name, 'recheck') }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR: ${{ github.event.pull_request.number }}
         run: out/rustyard-registry review registry out/review.json "$RUNNER_TEMP"/submitted/*.toml
       - name: Fetch the source reviews of earlier runs
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: bash .github/app-check/kept-reviews.sh "$PR" out/source-reviews
+        run: out/rustyard-app-check kept-reviews "$PR" out/source-reviews
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
@@ -229,18 +230,16 @@ jobs:
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.review.outputs.artifact }}
           path: review
       - name: Fetch each app's source at its release tag
-        run: bash .github/app-check/clone.sh review/review.json "$RUNNER_TEMP/src"
-      - name: Pick the files Claude reads
         run: |
           chmod +x review/rustyard-app-check
+          review/rustyard-app-check clone review/review.json "$RUNNER_TEMP/src"
+      - name: Pick the files Claude reads
+        run: |
           review/rustyard-app-check collect review/review.json "$RUNNER_TEMP/src" source-files.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
@@ -293,7 +292,7 @@ jobs:
           mkdir -p parts "$SOURCE_REVIEWS"
           review/rustyard-app-check source checked.json files/source-files.json parts/source.json
       # An artifact, because GitHub gives pull_request_target runs a read-only
-      # cache. The next run's review job fetches it (kept-reviews.sh).
+      # cache. The next run's review job fetches it (rustyard-app-check kept-reviews).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.review.outputs.claude_limit == ''
         with:
@@ -327,19 +326,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-deny@0.22.3
       - name: Fetch each app's source at its release tag
-        run: bash .github/app-check/clone.sh review/review.json "$RUNNER_TEMP/src"
+        run: |
+          chmod +x review/rustyard-app-check
+          review/rustyard-app-check clone review/review.json "$RUNNER_TEMP/src"
       - name: List the crates each app's programs were built with
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq rpm2cpio cpio p7zip-full
-          bash .github/app-check/crates.sh review/review.json "$RUNNER_TEMP/crates"
+          review/rustyard-app-check crates review/review.json "$RUNNER_TEMP/crates"
       - name: Check the source
         run: |
-          chmod +x review/rustyard-app-check
           mkdir -p parts
           review/rustyard-app-check inspect review/review.json "$RUNNER_TEMP/src" "$RUNNER_TEMP/crates" \
             "$GITHUB_WORKSPACE/.github/app-check/deny.toml" parts/inspect.json
@@ -549,7 +549,8 @@ jobs:
   # Merges a pull request a maintainer added the `merge` label to, once the
   # verdict allows it and every other workflow on its commit passed. The
   # `hold` label stops it. The merge uses GITHUB_TOKEN, which starts no
-  # workflow, so it starts the Registry workflow itself to publish the index.
+  # workflow, so it starts the Registry workflow itself to publish the index,
+  # and the Thanks workflow to thank the author.
   merge:
     needs: [review, verdict]
     if: >-
@@ -618,8 +619,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           cargo build -q -p rustyard-core --bin rustyard-registry
-          cp target/debug/rustyard-registry "$RUNNER_TEMP/"
-          if out=$(bash .github/app-check/fits-main.sh "$PR" "$RUNNER_TEMP/rustyard-registry" 2>&1); then
+          if out=$(target/debug/rustyard-registry fits-main "$PR" 2>&1); then
             echo "$out"
             echo "fits=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -651,6 +651,8 @@ jobs:
           gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA" \
             --subject "$TITLE (#$PR)" --body "Merged by the New app check after a maintainer added the merge label."
           echo "done=true" >> "$GITHUB_OUTPUT"
+          gh workflow run thanks.yml -R "$GITHUB_REPOSITORY" --ref main -f "pr=$PR" ||
+            echo "::warning::The Thanks workflow did not start, so nobody has thanked the author"
           gh workflow run registry.yml -R "$GITHUB_REPOSITORY" --ref main
       - name: Say why it did not merge
         if: always() && steps.merged.outputs.done != 'true'
