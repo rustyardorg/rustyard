@@ -5,7 +5,7 @@ use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
 use super::resolve::resolve_each;
 use super::validate::{features, validate, without_blocked};
-use super::{advisories, review, verified};
+use super::{advisories, review, rolling, verified};
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
@@ -127,7 +127,8 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         &mut advisories::GitHub,
         &mut advisories::CratesIo::default(),
     );
-    apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
+    let followed = rolling::accept_rebuilds(&policy, &resolved, &before, &mut rolling::GitHub, &mut alerts);
+    apps.extend(reconcile(resolved, &before, &followed, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
     }

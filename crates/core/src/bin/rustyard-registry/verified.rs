@@ -161,6 +161,7 @@ mod tests {
             funding_unknown: false,
             by_actions: by_actions.iter().map(|s| s.to_string()).collect(),
             default_branch: "main".into(),
+            release: None,
         }
     }
 

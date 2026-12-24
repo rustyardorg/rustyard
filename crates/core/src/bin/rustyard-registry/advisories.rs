@@ -618,6 +618,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             funding_unknown: false,
             by_actions: Vec::new(),
             default_branch: "main".into(),
+            release: None,
         }
     }
 

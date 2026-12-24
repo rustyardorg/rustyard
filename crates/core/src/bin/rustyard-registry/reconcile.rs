@@ -370,6 +370,7 @@ mod tests {
             funding_unknown: false,
             by_actions: vec![],
             default_branch: "main".into(),
+            release: None,
         }
     }
 

@@ -118,7 +118,7 @@ pub(super) fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, S
             rust_percent,
             crate_name,
             latest_version: release.as_ref().map(|r| r.tag_name.clone()),
-            released_at: release.and_then(|r| r.published_at),
+            released_at: release.as_ref().and_then(|r| r.published_at.clone()),
             assets: assets_kept,
             tested: Vec::new(),
             features: Vec::new(),
@@ -147,6 +147,7 @@ pub(super) fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, S
         funding_unknown,
         by_actions: release_by_actions,
         default_branch,
+        release,
     }))
 }
 
@@ -182,6 +183,7 @@ pub(super) struct Resolved {
     pub(super) funding_unknown: bool,
     pub(super) by_actions: Vec<String>,
     pub(super) default_branch: String,
+    pub(super) release: Option<github::Release>,
 }
 
 #[derive(Debug, Default)]

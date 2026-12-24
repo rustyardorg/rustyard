@@ -59,7 +59,7 @@ fn same_version(a: &str, b: &str) -> bool {
 
 /// A checked change of repository, owner, release or file: the registry
 /// follows it instead of holding the application at its previous release.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Accept {
     pub app: String,
@@ -73,6 +73,12 @@ pub struct Accept {
     /// Files replaced after their release, as their new SHA-256, lowercase hex.
     #[serde(default)]
     pub sha256: Vec<String>,
+    /// A tag the project publishes again with new files, such as `nightly`.
+    #[serde(default)]
+    pub rolling: Option<String>,
+    /// The file of the workflow that publishes `rolling`.
+    #[serde(default)]
+    pub workflow: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -157,9 +163,30 @@ impl Policy {
             if !known(&a.app) {
                 problems.push(format!("accept: no application `{}`", a.app));
             }
-            if a.repo_id.is_none() && a.owner_id.is_none() && a.version.is_none() && a.sha256.is_empty() {
+            if a.repo_id.is_none()
+                && a.owner_id.is_none()
+                && a.version.is_none()
+                && a.sha256.is_empty()
+                && a.rolling.is_none()
+                && a.workflow.is_none()
+            {
                 problems.push(format!(
-                    "accept `{}`: name `repo_id`, `owner_id`, `version` or `sha256`",
+                    "accept `{}`: name `repo_id`, `owner_id`, `version`, `sha256` or `rolling`",
+                    a.app
+                ));
+            }
+            if a.rolling.is_some() != a.workflow.is_some() {
+                problems.push(format!("accept `{}`: `rolling` and `workflow` go together", a.app));
+            }
+            if let Some(tag) = a.rolling.as_deref().filter(|t| !is_rolling_tag(t)) {
+                problems.push(format!(
+                    "accept `{}`: `rolling` is for a tag without a version number, not `{tag}`",
+                    a.app
+                ));
+            }
+            if let Some(file) = a.workflow.as_deref().filter(|w| !is_workflow_file(w)) {
+                problems.push(format!(
+                    "accept `{}`: `workflow` must be a file such as `.github/workflows/release.yml`, not `{file}`",
                     a.app
                 ));
             }
@@ -192,11 +219,29 @@ impl Policy {
             .any(|a| a.app == id && a.version.as_deref() == Some(version))
     }
 
+    /// The workflow that may publish `tag` of the application again with new files.
+    pub fn rolling_workflow(&self, id: &str, tag: &str) -> Option<&str> {
+        self.accept
+            .iter()
+            .find(|a| a.app == id && a.rolling.as_deref() == Some(tag))
+            .and_then(|a| a.workflow.as_deref())
+    }
+
     pub fn accepts_sha256(&self, id: &str, sha256: &str) -> bool {
         self.accept
             .iter()
             .any(|a| a.app == id && a.sha256.iter().any(|s| s.eq_ignore_ascii_case(sha256)))
     }
+}
+
+fn is_rolling_tag(tag: &str) -> bool {
+    !tag.trim().is_empty() && !tag.contains(|c: char| c.is_ascii_digit())
+}
+
+fn is_workflow_file(path: &str) -> bool {
+    path.strip_prefix(".github/workflows/")
+        .and_then(|file| file.strip_suffix(".yml").or_else(|| file.strip_suffix(".yaml")))
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
 pub fn is_sha256(s: &str) -> bool {
@@ -379,10 +424,53 @@ version = "v2"
                 "block `Foo`: `reason` is empty",
                 "block `Foo`: `date` must be YYYY-MM-DD, not `17.12.2026`",
                 "block `Foo`: `abc` is not a SHA-256",
-                "accept `foo`: name `repo_id`, `owner_id`, `version` or `sha256`",
+                "accept `foo`: name `repo_id`, `owner_id`, `version`, `sha256` or `rolling`",
                 "accept `foo`: `abc` is not a SHA-256",
             ]
         );
+    }
+
+    #[test]
+    fn a_rolling_tag_is_accepted_for_one_app_tag_and_workflow() {
+        let p = Policy::parse(
+            "[[accept]]\napp = \"foo\"\nrolling = \"nightly\"\nworkflow = \".github/workflows/nightly.yml\"\n",
+        )
+        .unwrap();
+        assert_eq!(p.validate(&["foo"]), Vec::<String>::new());
+        assert_eq!(
+            p.rolling_workflow("foo", "nightly"),
+            Some(".github/workflows/nightly.yml")
+        );
+        assert_eq!(p.rolling_workflow("foo", "v1.2.0"), None);
+        assert_eq!(p.rolling_workflow("bar", "nightly"), None);
+    }
+
+    #[test]
+    fn a_rolling_entry_needs_a_workflow_file_and_a_tag_without_a_version() {
+        let problems = |fields: &str| {
+            Policy::parse(&format!("[[accept]]\napp = \"foo\"\n{fields}"))
+                .unwrap()
+                .validate(&["foo"])
+        };
+        let together = ["accept `foo`: `rolling` and `workflow` go together"];
+        assert_eq!(problems("rolling = \"nightly\"\n"), together);
+        assert_eq!(problems("workflow = \".github/workflows/nightly.yml\"\n"), together);
+        for tag in ["v1.2.0", "v1", " "] {
+            let found = problems(&format!(
+                "rolling = \"{tag}\"\nworkflow = \".github/workflows/nightly.yaml\"\n"
+            ));
+            assert_eq!(
+                found,
+                [format!(
+                    "accept `foo`: `rolling` is for a tag without a version number, not `{tag}`"
+                )]
+            );
+        }
+        for file in ["nightly.yml", ".github/workflows/.yml", ".github/workflows/a/b.yml"] {
+            let found = problems(&format!("rolling = \"nightly\"\nworkflow = \"{file}\"\n"));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("`workflow` must be a file"), "{found:?}");
+        }
     }
 
     #[test]

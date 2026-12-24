@@ -23,6 +23,15 @@
 # owner_id = 987654
 # version = "v1.5.0"
 # sha256 = ["<64 hex digits of the new file>"]
+#
+# Follow a tag the project publishes again with new files on every push, such
+# as `nightly`. Only that tag, and only when this workflow published it from the
+# default branch; see CONTRIBUTING.md, "Rolling release tags".
+#
+# [[accept]]
+# app = "example"
+# rolling = "nightly"
+# workflow = ".github/workflows/nightly.yml"
 
 # Anora v1.7.1: AppImage rebuilt with linuxdeploy by its publisher (#243).
 [[accept]]
@@ -40,3 +49,10 @@ sha256 = ["5f4be4e326b8ed8345751b1d06468b1253669436a0e19e704fda8809176034fd"]
 [[accept]]
 app = "fish"
 sha256 = ["94536e26ee0edfc849ca6fa51dd43250365d3f26f17340a1d54af1749c8ffae6"]
+
+# Ki Editor publishes only `latest`, which latest.yml deletes and creates again
+# on every push to master (#533).
+[[accept]]
+app = "ki-editor"
+rolling = "latest"
+workflow = ".github/workflows/latest.yml"

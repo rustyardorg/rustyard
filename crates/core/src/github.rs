@@ -31,6 +31,8 @@ pub struct ReleaseAsset {
     pub digest: Option<String>,
     #[serde(default)]
     pub uploader: Option<Account>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
 
 impl ReleaseAsset {
@@ -421,6 +423,65 @@ pub fn tag_on_branch(owner: &str, name: &str, branch: &str, tag: &str) -> Result
         path_segment(tag)
     ))?;
     Ok(found.is_some_and(|c| matches!(c.status.as_str(), "behind" | "identical")))
+}
+
+/// The commit `tag` points at, also when a branch has the same name.
+pub fn tag_commit(owner: &str, name: &str, tag: &str) -> Result<Option<String>> {
+    head_commit(owner, name, &format!("tags/{tag}"))
+}
+
+/// `branch` has `commit`, or is it. A tag named like the branch does not count.
+pub fn commit_on_branch(owner: &str, name: &str, branch: &str, commit: &str) -> Result<bool> {
+    tag_on_branch(owner, name, &format!("heads/{branch}"), commit)
+}
+
+/// One run of a GitHub Actions workflow.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Run {
+    pub id: u64,
+    /// The workflow's file, such as `.github/workflows/release.yml`.
+    pub path: String,
+    pub event: String,
+    #[serde(default)]
+    pub head_branch: Option<String>,
+    pub head_sha: String,
+    #[serde(default)]
+    pub conclusion: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Runs {
+    workflow_runs: Vec<Run>,
+}
+
+/// The successful runs that a push of `commit` started.
+pub fn push_runs(owner: &str, name: &str, commit: &str) -> Result<Vec<Run>> {
+    let runs: Option<Runs> = api(&format!(
+        "/repos/{owner}/{name}/actions/runs?head_sha={}&event=push&status=success&per_page=100",
+        path_segment(commit)
+    ))?;
+    Ok(runs.map(|r| r.workflow_runs).unwrap_or_default())
+}
+
+/// One job of a [`Run`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Job {
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Jobs {
+    jobs: Vec<Job>,
+}
+
+pub fn run_jobs(owner: &str, name: &str, run: u64) -> Result<Vec<Job>> {
+    let jobs: Option<Jobs> = api(&format!("/repos/{owner}/{name}/actions/runs/{run}/jobs?per_page=100"))?;
+    Ok(jobs.map(|j| j.jobs).unwrap_or_default())
 }
 
 fn path_segment(s: &str) -> String {

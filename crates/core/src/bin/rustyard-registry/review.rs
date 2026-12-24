@@ -970,6 +970,7 @@ mod tests {
                         size: 1,
                         digest: None,
                         uploader: uploader.clone(),
+                        updated_at: None,
                     })
                     .collect(),
             }))

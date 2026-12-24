@@ -44,6 +44,8 @@ mod release_files;
 mod resolve;
 #[path = "rustyard-registry/review.rs"]
 mod review;
+#[path = "rustyard-registry/rolling.rs"]
+mod rolling;
 #[cfg(test)]
 #[path = "rustyard-registry/test_support.rs"]
 mod test_support;

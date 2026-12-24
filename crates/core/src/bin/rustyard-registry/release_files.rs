@@ -210,6 +210,7 @@ mod tests {
                     size: 1,
                     digest: None,
                     uploader: None,
+                    updated_at: None,
                 })
                 .collect(),
         };

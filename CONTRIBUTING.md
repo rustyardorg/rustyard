@@ -381,6 +381,30 @@ repo_id = 123456789          # and/or owner_id, version, or sha256 = ["<new file
 
 When an app's repository is re-created, changes owner, has a release file replaced, or a new project's release was made less verifiably than the one before, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, add an `[[accept]]` or a `[[block]]`, and close the issue. Smaller changes, such as a release without checksum files, are only noted in the Registry workflow's log.
 
+#### Rolling release tags
+
+Some projects publish every build under one tag, such as `latest` or `nightly`, so its files change on each push and the app is held each time. If the project has no versioned releases to offer instead, a maintainer can let the registry follow that tag:
+
+```toml
+[[accept]]
+app = "example"
+rolling = "nightly"                          # this exact tag; one with a digit is refused
+workflow = ".github/workflows/nightly.yml"   # the workflow that publishes it
+```
+
+Before adding it, read the workflow: it should build the files from the commit that was pushed, and run on pushes to the default branch. New files are then followed only when all of these hold:
+
+- The release was published again, later than the one offered now.
+- GitHub Actions uploaded every file, none of them after the release was published.
+- The tag's commit is on the default branch.
+- A successful run of that workflow, started by a push of that commit to the default branch, had a job running when the release was published.
+
+Otherwise the app is held as usual, and the alert says which one failed. Replaced files under any other tag of the app are always held.
+
+This does not prove what is in the files. Someone with write access to the repository who creates the whole release again from another branch, while a real run is in progress, passes these checks. Add an entry only for a project you would trust with that.
+
+After each push, installs of the app fail their checksum until the registry has read the new release, which takes at least half an hour. Copies already installed are not offered an update, because the version name stays the same.
+
 #### Flagged files
 
 [`registry/flagged.toml`](registry/flagged.toml) lists files that failed the VirusTotal check, with what each engine called them. A detection is not proof of malware: some are mistakes. Only the New app check reads the list; it is not in the index.
