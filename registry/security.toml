@@ -40,3 +40,16 @@ sha256 = ["5f4be4e326b8ed8345751b1d06468b1253669436a0e19e704fda8809176034fd"]
 [[accept]]
 app = "fish"
 sha256 = ["94536e26ee0edfc849ca6fa51dd43250365d3f26f17340a1d54af1749c8ffae6"]
+
+# Ki Editor latest: its release workflow rebuilds this tag on every push to
+# master, here from ki-editor/ki-editor@b0c3fe8 (#533).
+[[accept]]
+app = "ki-editor"
+sha256 = [
+  "66d521ef356a313f67fe074b85bc866cd4b411fc5c4edcc0059ec2f4c6a9238d",
+  "4cc28bf2934dd26ee5b327a457fee0f54d35f58351e9b756f75303b9c23dbc1a",
+  "c46c1c761b05e062eb624bcfee66269610bc385dbf3a50243f24295b9121df06",
+  "316c129fb085f8383ba2f2fb97156bcc775bc66264b5ae6c4546fc808527e870",
+  "12835e72faddc0890716c64ce3b47caeff345197932b76b66776278ab06eedca",
+  "dc1e09367d691ae7183adf081b7c7a20868a926303fd2700f2341306e12cf0b9",
+]
