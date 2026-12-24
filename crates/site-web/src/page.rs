@@ -11,9 +11,18 @@ use web_sys::{
 
 use crate::dom::{data, elements, first, js_round, on};
 
-pub fn system(user_agent: &str) -> &'static str {
+pub fn system_of(navigator: &Navigator) -> &'static str {
+    system(
+        &navigator.user_agent().unwrap_or_default(),
+        navigator.max_touch_points(),
+    )
+}
+
+fn system(user_agent: &str, touch_points: i32) -> &'static str {
     let has = |s: &str| user_agent.contains(s);
-    if has("Android") || has("iPhone") || has("iPad") {
+    // EXTERNAL: Safari on iPad sends the user agent of a Mac, and no Mac has a touch screen.
+    let ipad_as_mac = has("Macintosh") && touch_points > 1;
+    if has("Android") || has("iPhone") || has("iPad") || ipad_as_mac {
         ""
     } else if has("Windows") {
         "windows"
@@ -220,11 +229,12 @@ mod tests {
         let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)";
         let android = "Mozilla/5.0 (Linux; Android 14; Pixel 8)";
         let linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
-        assert_eq!(system(mac), "macos");
-        assert_eq!(system(windows), "windows");
-        assert_eq!(system(iphone), "");
-        assert_eq!(system(android), "");
-        assert_eq!(system(linux), "linux");
+        assert_eq!(system(mac, 0), "macos");
+        assert_eq!(system(mac, 5), "", "an iPad");
+        assert_eq!(system(windows, 10), "windows");
+        assert_eq!(system(iphone, 5), "");
+        assert_eq!(system(android, 5), "");
+        assert_eq!(system(linux, 0), "linux");
     }
 
     #[test]

@@ -19,7 +19,7 @@ pub fn start() {
     let Some(document) = window.document() else {
         return;
     };
-    let system = page::system(&window.navigator().user_agent().unwrap_or_default());
+    let system = page::system_of(&window.navigator());
     theme::start(&window, &document);
     page::pick_system(&document, system);
     #[cfg(feature = "search")]
