@@ -80,6 +80,8 @@
 | **Nix** | Linux x86-64 and ARM64, Apple silicon | `nix profile install github:rustyardorg/rustyard` |
 | **From source** | Rust 1.89 or later | `cargo install --git https://github.com/rustyardorg/rustyard --locked rustyard` |
 
+Already use WinGet, Scoop or Homebrew? [Rustyard works alongside them](docs/FAQ.md#why-not-winget-scoop-or-homebrew).
+
 > [!TIP]
 > Every download, Windows and NixOS notes, updates and a prompt that lets an AI assistant install it: [Install and update](docs/INSTALL.md).
 
@@ -191,7 +193,7 @@ If your app is in the registry, add the badge to its README. It links to the app
   </tr>
 </table>
 
-<p align="center">Rustyard is a team effort by Einar Holt, Mikkel Skretteberg and Oscar Westbye, AI engineers at <a href="https://wybe.me">Wybe Robotics</a>.<br>We started the project together in December 2026. <a href="https://rustyard.store/about/">More about us →</a></p>
+<p align="center">Rustyard is a team effort by Einar Holt, Mikkel Skretteberg and Oscar Westbye, AI engineers at <a href="https://wybe.me">Wybe Robotics</a>.<br>We write much of it <a href="docs/FAQ.md#is-rustyard-built-with-ai">with Claude Code</a>.<br>We started the project together in December 2026. <a href="https://rustyard.store/about/">More about us →</a></p>
 
 ## License
 
