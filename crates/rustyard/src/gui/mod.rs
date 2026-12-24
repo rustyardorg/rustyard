@@ -268,6 +268,7 @@ enum Message {
     PathAdded(Result<String, String>),
     SystemTheme(Mode),
     Dismiss,
+    Nothing,
     Window(chrome::Op),
     Icons(Vec<(String, img::Handle)>),
     IconsLoaded,
@@ -421,7 +422,7 @@ fn work<T: Send + 'static>(
         let _ = tx.send(f());
     });
     Task::perform(async move { rx.await.ok() }, move |r| {
-        r.map(&to).unwrap_or(Message::Dismiss)
+        r.map(&to).unwrap_or(Message::Nothing)
     })
 }
 
@@ -956,7 +957,7 @@ impl Rustyard {
         let paths = state.paths.clone();
         let tasks = Task::batch([
             if replaced || replace::behind(&state.paths) {
-                work(move || drop(replace::sync(&paths)), |()| Message::Dismiss).discard()
+                work(move || drop(replace::sync(&paths)), |()| Message::Nothing).discard()
             } else {
                 Task::none()
             },
@@ -1052,7 +1053,7 @@ impl Rustyard {
     fn remove_unused_icons(&self) -> Task<Message> {
         let urls: Vec<String> = self.index.apps.iter().filter_map(|a| a.meta.icon.clone()).collect();
         let paths = self.paths.clone();
-        work(move || icons::remove_unused(&paths, &urls), |()| Message::Dismiss).discard()
+        work(move || icons::remove_unused(&paths, &urls), |()| Message::Nothing).discard()
     }
 
     fn framed<'a>(&self, id: &str, name: &str, size: f32) -> Element<'a, Message> {

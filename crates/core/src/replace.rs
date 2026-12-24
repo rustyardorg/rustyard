@@ -117,9 +117,17 @@ pub(crate) fn refresh(r: &mut Receipt, app: &App) -> bool {
     moved
 }
 
-/// Let the installed `app` take over `commands`. Returns what changed, in
-/// words. A name belongs to one app at a time; the latest choice wins.
-pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Result<String> {
+/// What [`apply`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    /// In words, for the user.
+    pub said: String,
+    /// A shell here does not run the script with the new names; `said` tells why.
+    pub blocked: bool,
+}
+
+/// Let the installed `app` take over `commands`. A name belongs to one app at a time; the latest choice wins.
+pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Result<Applied> {
     refuse_while_unreadable(paths)?;
     let Some(mut r) = receipts::load(paths, app.id()) else {
         bail!("{} is not installed", app.manifest.name);
@@ -163,9 +171,9 @@ pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Resul
         Mode::Redirect => format!("In new terminals, {names} now opens {}.", r.name),
         Mode::Retire => format!("In new terminals, {names} is retired; use `{new}` instead."),
     };
-    Ok(match blocked {
-        None => effect,
-        Some(why) => why,
+    Ok(Applied {
+        blocked: blocked.is_some(),
+        said: blocked.unwrap_or(effect),
     })
 }
 

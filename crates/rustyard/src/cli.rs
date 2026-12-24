@@ -1086,7 +1086,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 app.id()
             );
             if confirm(&question, yes)? {
-                say!("{}", replace::apply(&ctx.paths, app, &names, mode)?);
+                say!("{}", replace::apply(&ctx.paths, app, &names, mode)?.said);
             }
         }
         Command::Restore { app } => {
