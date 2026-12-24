@@ -9,8 +9,9 @@ alternatives_to = [
   { name = "lively-wallpaper", relation = "partial", notes = "Plays video, images, GIFs, web pages and scene wallpapers on Windows 10 and 11. Missing: Lively's built-in gallery, screensaver mode and its web page editor. Keep Lively Wallpaper if you rely on those.", compared_on = "windows", checked = "2026-12-24" },
 ]
 gui = true
+binaries = ["rustywallpaper.exe", "rustywallpaper-engine.exe"]
 
 [install.windows]
-type = "exe"
-asset_pattern = "rustywallpaper-*-setup-x64.exe"
+type = "zip"
+asset_pattern = "rustywallpaper-*-x64.zip"
 arches = ["x86_64"]
