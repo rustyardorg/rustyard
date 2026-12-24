@@ -5,3 +5,8 @@ category = "development"
 
 [packages]
 cargo = "ptags"
+
+[install.linux]
+type = "zip"
+asset_pattern = "ptags-*-x86_64-lnx.zip"
+arches = ["x86_64"]
