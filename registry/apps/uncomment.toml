@@ -1,0 +1,15 @@
+name = "uncomment"
+repository = "https://github.com/polylint/uncomment"
+description = "Removes comments from source code without touching strings, for many languages."
+category = "development"
+
+[packages]
+cargo = "uncomment"
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "uncomment-*-apple-darwin.tar.gz"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "uncomment-*-unknown-linux-gnu.tar.gz"
