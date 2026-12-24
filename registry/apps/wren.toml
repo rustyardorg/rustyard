@@ -9,5 +9,5 @@ alternatives_to = [
 ]
 
 [install.windows]
-type = "exe"
-asset_pattern = "Wren-*-windows-x64-setup.exe"
+type = "zip"
+asset_pattern = "Wren-*-windows-x64-portable.zip"
