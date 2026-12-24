@@ -1,0 +1,26 @@
+name = "rosier"
+repository = "https://github.com/nao1215/rosier"
+description = "A fast viewer for huge folders of pictures, videos, comics and manga. Watch up to four at once."
+icon = "https://raw.githubusercontent.com/nao1215/rosier/HEAD/assets/rosier-1024.png"
+category = "productivity"
+keywords = ["image viewer", "photo viewer", "video player", "comic reader", "manga reader", "cbz", "cbr", "slideshow", "picture in picture"]
+gui = true
+alternatives_to = [
+  { name = "yacreader", relation = "partial",
+    notes = "Reads CBZ, CBR, CB7 and PDF. It has no comic metadata and no server for reading on other devices. Keep YACReader if you use those.",
+    compared_on = "linux",
+    checked = "2026-12-24" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "rosier-*-pc-windows-msvc.zip"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "rosier-*-aarch64-apple-darwin.dmg"
+arches = ["aarch64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "rosier-*-unknown-linux-gnu.AppImage"

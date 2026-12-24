@@ -2354,3 +2354,9 @@ name = "Craft The World"
 maker = "Dekovir"
 apps = ["Craft The World"]
 os = ["windows", "macos"]
+
+[[incumbent]]
+id = "yacreader"
+name = "YACReader"
+commands = ["YACReader", "YACReaderLibrary"]
+apps = ["YACReader", "YACReaderLibrary"]
