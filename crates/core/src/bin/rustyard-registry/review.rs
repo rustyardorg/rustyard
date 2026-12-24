@@ -86,6 +86,7 @@ pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> O
             plain(&b.repository),
             plain(&submitted.repository)
         )),
+        Some(b) if b.install != submitted.install => Some("Listed app, with other download files".into()),
         Some(_) if recheck => Some("Listed app, checked again".into()),
         Some(_) => None,
     }
@@ -890,6 +891,34 @@ mod tests {
                 .unwrap()
                 .starts_with("Repository changed")
         );
+    }
+
+    #[test]
+    fn a_listed_app_is_reviewed_when_its_download_files_change() {
+        let with = |extra: &str| {
+            let text = format!(
+                "name = \"tool\"\nrepository = \"https://github.com/a/tool\"\n\
+                 alternatives_to = [\"grep\"]\ncategory = \"terminal\"\n{extra}"
+            );
+            Manifest::parse(&text, "tool").unwrap()
+        };
+        let listed = with("[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n");
+        for changed in [
+            "",
+            "[install.windows]\ntype = \"zip\"\nasset_pattern = \"other-*.zip\"\n",
+            "[install.windows]\ntype = \"exe\"\nasset_pattern = \"tool-*.exe\"\n",
+            "[install.windows]\ntype = \"zip\"\nurl = \"https://example.com/tool.zip\"\n",
+            "[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n[install.linux]\ntype = \"deb\"\n",
+        ] {
+            assert_eq!(
+                reason(&with(changed), Some(&listed), false).as_deref(),
+                Some("Listed app, with other download files"),
+                "{changed}"
+            );
+        }
+        let described =
+            with("description = \"Finds text.\"\n[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n");
+        assert_eq!(reason(&described, Some(&listed), false), None);
     }
 
     #[test]

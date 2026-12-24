@@ -36,7 +36,7 @@ fn add_dir(bin: &str) -> Result<String> {
     let home = dirs::home_dir().ok_or_else(|| crate::Error::new("no home directory"))?;
     let mut files = vec![home.join(".profile")];
     if cfg!(target_os = "macos") || std::env::var("SHELL").is_ok_and(|s| s.ends_with("zsh")) {
-        files.push(home.join(".zprofile"));
+        files.push(zsh_dir(&home).join(".zprofile"));
     }
     if std::env::var("SHELL").is_ok_and(|s| s.ends_with("bash")) && home.join(".bash_profile").exists() {
         files.push(home.join(".bash_profile"));
@@ -48,6 +48,9 @@ fn add_dir(bin: &str) -> Result<String> {
         let existing = std::fs::read_to_string(&f).unwrap_or_default();
         if existing.contains(MARKER) {
             continue;
+        }
+        if let Some(dir) = f.parent() {
+            std::fs::create_dir_all(dir)?;
         }
         use std::io::Write;
         std::fs::OpenOptions::new()
@@ -65,6 +68,15 @@ fn add_dir(bin: &str) -> Result<String> {
             changed.join(", ")
         )
     })
+}
+
+// EXTERNAL: zsh reads its startup files from the folder in ZDOTDIR instead of the home folder.
+#[cfg(not(windows))]
+fn zsh_dir(home: &Path) -> std::path::PathBuf {
+    std::env::var_os("ZDOTDIR")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .unwrap_or_else(|| home.to_path_buf())
 }
 
 // EXTERNAL: Windows ignores case and a trailing `\` in PATH entries.

@@ -1,7 +1,8 @@
 name: New app check
 
-# A pull request that adds an app, or points one at another repository, is
-# checked before anyone merges it (CONTRIBUTING.md#how-a-new-app-is-checked):
+# A pull request that adds an app, points one at another repository, or changes
+# which files a listed one downloads (its `[install]` sections), is checked
+# before anyone merges it (CONTRIBUTING.md#how-a-new-app-is-checked):
 #
 # - review: where its files came from (provenance), who publishes it, how old
 #   the release is and, for a new project, VirusTotal's verdict.
@@ -581,7 +582,7 @@ jobs:
             text="Checked for malware"
           else
             case "$OUTCOME" in
-              none) state=success; text="No new app to check" ;;
+              none) state=success; text="No new app or changed downloads to check" ;;
               fail) state=failure; text="A check failed: see the New app check comment" ;;
               wait) text="Waiting for VirusTotal" ;;
               human) text="Not cleared: see the New app check comment" ;;

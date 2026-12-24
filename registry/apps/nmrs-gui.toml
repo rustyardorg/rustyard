@@ -1,0 +1,17 @@
+name = "nmrs-gui"
+repository = "https://github.com/freedesktop-rs/nmrs-gui"
+category = "system"
+gui = true
+alternatives_to = [
+  { name = "nm-applet", relation = "partial",
+    notes = "Wi-Fi, Ethernet, WireGuard and OpenVPN with a tray menu; no other VPN plugins or VLAN, bond and bridge editors.",
+    compared_on = "linux",
+    checked = "2026-12-21" },
+]
+
+[packages]
+cargo = "nmrs-gui"
+
+[install.linux]
+type = "binary"
+asset_pattern = "nmrs-gui-*-linux"

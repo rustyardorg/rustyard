@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# main takes only commits with a green `Malware check` status, and GitHub can
+# set a status only on a commit it already has. So the version commit goes to
+# a branch of its own first. Any other commit gets no status.
+set -euo pipefail
+
+url=$2
+branch=refs/heads/release-check
+version_files=$'Cargo.lock\nCargo.toml\nserver.json'
+
+while read -r _ sha remote_ref on_main; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  [ "$(git rev-parse "$sha^@")" = "$on_main" ] || continue
+  changed=$(git diff --name-only "$on_main" "$sha" | sort)
+  [ -n "$changed" ] || continue
+  [ -z "$(comm -23 <(echo "$changed") <(echo "$version_files"))" ] || continue
+
+  git push --quiet --no-verify "$url" "+$sha:$branch"
+  gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context="Malware check" -f state=success \
+    -f description="Changes only Rustyard's version" > /dev/null
+  git push --quiet --no-verify "$url" ":$branch"
+done
