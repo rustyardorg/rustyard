@@ -27,7 +27,7 @@ impl Step {
                     return None;
                 }
                 *last = Some(pct.unwrap_or(u32::MAX));
-                Step::Download((total > 0).then(|| done as f32 / total as f32))
+                Step::Download((total > 0).then_some(done as f32 / total as f32))
             }
             Progress::Verify => Step::Verify,
             Progress::Extract | Progress::Install => Step::Install,
