@@ -1,0 +1,22 @@
+name = "danDown"
+repository = "https://github.com/DanialZaree/danDown"
+description = "Fast, crash-resistant cross-platform download manager with multi-threaded Rust & aria2c engines, yt-dlp 4K media & audio extraction, and Chrome/Firefox browser integration."
+icon = "https://raw.githubusercontent.com/DanialZaree/danDown/main/src-tauri/icons/icon.png"
+category = "productivity"
+alternatives_to = ["idm"]
+gui = true
+keywords = ["download-manager", "yt-dlp", "aria2", "video-downloader", "audio-downloader", "soundcloud", "youtube", "torrent", "tauri"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "danDown.Beta._*_x64-setup.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "danDown.Beta._*_*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "danDown.Beta._*_amd64.AppImage"
+arches = ["x86_64"]
