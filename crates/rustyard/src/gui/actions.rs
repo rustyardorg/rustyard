@@ -64,7 +64,9 @@ impl Rustyard {
             let plans: Vec<&Plan> = jobs.iter().map(|(p, ..)| p).collect();
             install::fetch_ahead(&plans, &paths, report, |i, download| {
                 let (plan, app, takeover) = &jobs[i];
-                let r = download.and_then(|d| install::complete(plan, app, &host, &paths, d, false, &mut report(i)));
+                let r = download.and_then(|d| {
+                    install::complete(plan, app, &host, &paths, d, install::Console::Watched, &mut report(i))
+                });
                 let (mut r, note) = match r {
                     Ok(done) => (Ok(done.receipt), done.note),
                     Err(e) => (Err(e), None),

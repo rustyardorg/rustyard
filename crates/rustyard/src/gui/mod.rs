@@ -26,6 +26,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Task, Theme, mouse, theme::Mode};
 use progress::{Run, Step};
 use rustyard_core::config::{Config, ThemeChoice};
+use rustyard_core::console::Output;
 use rustyard_core::install::{self, Action, Host, Plan, Progress};
 use rustyard_core::manifest::{Kind, Relation};
 use rustyard_core::paths::Paths;
@@ -449,6 +450,9 @@ fn progress_label(busy: &str, progress: Option<&Progress>) -> String {
         Some(Progress::Extract) => "Unpacking…".into(),
         Some(Progress::Install) => "Installing…".into(),
         Some(Progress::Failed(_)) => "Failed".into(),
+        Some(Progress::Output(Output {
+            fraction: Some(done), ..
+        })) => format!("{} {:.0}%", busy.trim_end_matches('…'), done * 100.0),
         Some(Progress::Run(_) | Progress::Output(_)) | None => busy.into(),
     }
 }
@@ -1632,6 +1636,18 @@ mod tests {
         let labels: Vec<_> = sent.borrow().iter().map(|(_, l)| l.clone()).collect();
         assert_eq!(labels, ["Downloading 1.0 / 2.0 MB", "Downloaded"]);
         assert!(sent.borrow().iter().all(|(id, _)| id == "eza"));
+    }
+
+    #[test]
+    fn a_card_shows_how_far_a_package_manager_is() {
+        let said = |fraction| {
+            Progress::Output(Output {
+                fraction,
+                ..Output::default()
+            })
+        };
+        assert_eq!(progress_label("Updating…", Some(&said(Some(0.45)))), "Updating 45%");
+        assert_eq!(progress_label("Updating…", Some(&said(None))), "Updating…");
     }
 
     #[test]
