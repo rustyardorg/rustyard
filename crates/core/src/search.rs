@@ -960,6 +960,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
         return Vec::new();
     }
     let typos = if len < 7 { 1 } else { 2 };
+    let longest = len + usize::from(typos);
     let mut matcher = Matcher::new(q, &Config::default().max_typos(Some(typos)));
     let perfect = matcher.match_one(q, 0).map_or(0, |m| i64::from(m.score));
     index
@@ -970,7 +971,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
             let names = [m.name.as_str(), app.id()]
                 .into_iter()
                 .chain(m.binaries.iter().map(String::as_str));
-            let own = closest(&mut matcher, perfect, names);
+            let own = closest(&mut matcher, perfect, longest, names);
             let replaced = m
                 .alternatives_to
                 .iter()
@@ -979,7 +980,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
                     let names = std::iter::once(alt.name())
                         .chain(inc.map(|i| i.name.as_str()))
                         .chain(inc.into_iter().flat_map(|i| i.aliases.iter().map(String::as_str)));
-                    (closest(&mut matcher, perfect, names), alt, inc)
+                    (closest(&mut matcher, perfect, longest, names), alt, inc)
                 })
                 .max_by_key(|(score, alt, _)| (*score, alt.relation() == Relation::Direct))
                 .filter(|(score, ..)| *score > own);
@@ -999,9 +1000,11 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
         .collect()
 }
 
-fn closest<'n>(matcher: &mut Matcher, perfect: i64, names: impl Iterator<Item = &'n str>) -> i64 {
+fn closest<'n>(matcher: &mut Matcher, perfect: i64, longest: usize, names: impl Iterator<Item = &'n str>) -> i64 {
     names
-        .filter_map(|n| matcher.match_one(normal_form(n).as_ref(), 0))
+        .map(normal_form)
+        .filter(|n| n.chars().count() <= longest)
+        .filter_map(|n| matcher.match_one(n.as_ref(), 0))
         .map(|m| i64::from(m.score))
         .filter(|&score| score * 10 >= perfect * 7)
         .max()
@@ -1011,6 +1014,7 @@ fn closest<'n>(matcher: &mut Matcher, perfect: i64, names: impl Iterator<Item = 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::Alternative;
     use crate::registry::{Index, bundled};
 
     fn index() -> Index {
@@ -1144,6 +1148,15 @@ mod tests {
         let ids: Vec<&str> = hits.iter().take(2).map(|h| h.app.id()).collect();
         assert!(ids.contains(&"meilisearch") && ids.contains(&"quickwit"), "{ids:?}");
         assert_eq!(hits[0].replaces.as_ref().unwrap().0, "Elasticsearch");
+    }
+
+    #[test]
+    fn a_much_longer_name_is_not_a_misspelling() {
+        let mut idx = index();
+        idx.apps.retain(|app| app.id() == "ripgrep");
+        idx.apps[0].manifest.alternatives_to = vec![Alternative::Name("StartAllBack".into())];
+        assert!(search(&idx, "slack", None).is_empty());
+        assert_eq!(search(&idx, "startalback", None).len(), 1);
     }
 
     #[test]
