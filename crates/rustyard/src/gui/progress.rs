@@ -1,4 +1,5 @@
 use super::*;
+use apps::clip;
 use iced::widget::{column, progress_bar};
 use rustyard_core::install::Progress;
 use std::time::Instant;
@@ -9,10 +10,16 @@ pub(super) enum Step {
     Download(Option<f32>),
     Verify,
     Install,
-    Run,
+    Run(Doing),
     Rename,
     Done(Option<String>),
     Failed(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Doing {
+    pub what: String,
+    pub fraction: Option<f32>,
 }
 
 impl Step {
@@ -31,9 +38,12 @@ impl Step {
             }
             Progress::Verify => Step::Verify,
             Progress::Extract | Progress::Install => Step::Install,
-            Progress::Run(_) => Step::Run,
+            Progress::Run(_) => Step::Run(Doing::default()),
             Progress::Failed(why) => Step::Failed(why),
-            Progress::Output(_) => return None,
+            Progress::Output(out) => Step::Run(Doing {
+                what: out.step,
+                fraction: out.fraction,
+            }),
         })
     }
 
@@ -44,7 +54,11 @@ impl Step {
     fn unknown(&self) -> bool {
         matches!(
             self,
-            Step::Download(None) | Step::Verify | Step::Install | Step::Run | Step::Rename
+            Step::Download(None)
+                | Step::Verify
+                | Step::Install
+                | Step::Run(Doing { fraction: None, .. })
+                | Step::Rename
         )
     }
 
@@ -56,7 +70,8 @@ impl Step {
             Step::Download(None) => "Downloading…".into(),
             Step::Verify => "Verifying…".into(),
             Step::Install => "Installing…".into(),
-            Step::Run => "Running…".into(),
+            Step::Run(Doing { fraction: Some(f), .. }) => format!("Running {:.0}%", f * 100.0),
+            Step::Run(_) => "Running…".into(),
             Step::Rename => "Taking over names…".into(),
             Step::Done(_) => "Done ✓".into(),
             Step::Failed(_) => "Failed".into(),
@@ -117,6 +132,7 @@ impl Run {
             .map(|r| match r.step {
                 Step::Done(_) | Step::Failed(_) => 1.0,
                 Step::Download(Some(f)) => 0.8 * f,
+                Step::Run(Doing { fraction: Some(f), .. }) => 0.8 * f,
                 Step::Verify | Step::Install => 0.85,
                 Step::Rename => 0.95,
                 _ => 0.0,
@@ -224,8 +240,13 @@ impl Rustyard {
             ]
             .spacing(6)
             .width(FILL);
+            if let Step::Run(doing) = &r.step
+                && !doing.what.is_empty()
+            {
+                info = info.push(muted(clip(&doing.what, 64)).size(12).wrapping(text::Wrapping::None));
+            }
             match &r.step {
-                Step::Download(Some(f)) => info = info.push(bar(*f, 4.0)),
+                Step::Download(Some(f)) | Step::Run(Doing { fraction: Some(f), .. }) => info = info.push(bar(*f, 4.0)),
                 s if s.unknown() => info = info.push(sweep(phase)),
                 Step::Done(Some(why)) => info = info.push(muted(why.clone()).size(12)),
                 Step::Failed(why) => info = info.push(muted(why.clone()).size(12)),
@@ -322,6 +343,25 @@ mod tests {
         assert_eq!(step(20, 20), None);
         let failed = Step::from_progress(Progress::Failed("no".into()), &mut last);
         assert_eq!(failed, Some(Step::Failed("no".into())));
+    }
+
+    #[test]
+    fn a_package_manager_is_followed_while_it_runs() {
+        let step = |p| Step::from_progress(p, &mut None).unwrap();
+        let started = step(Progress::Run("brew upgrade eza".into()));
+        assert!(started.unknown());
+        assert_eq!(started.words(), "Running…");
+
+        let half = step(Progress::Output(rustyard_core::console::Output {
+            step: "Formula eza (0.24.0) Downloading".into(),
+            fraction: Some(0.5),
+            ..Default::default()
+        }));
+        assert!(!half.unknown());
+        assert_eq!(half.words(), "Running 50%");
+        let mut run = Run::new(1, true, false, &[("eza".into(), "eza".into())]);
+        run.rows[0].step = half;
+        assert!((run.share() - 0.4).abs() < 0.001, "{}", run.share());
     }
 
     #[test]

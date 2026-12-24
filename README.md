@@ -80,6 +80,8 @@
 | **Nix** | Linux x86-64 and ARM64, Apple silicon | `nix profile install github:rustyardorg/rustyard` |
 | **From source** | Rust 1.89 or later | `cargo install --git https://github.com/rustyardorg/rustyard --locked rustyard` |
 
+Already use WinGet, Scoop or Homebrew? [Rustyard works alongside them](docs/FAQ.md#why-not-winget-scoop-or-homebrew).
+
 > [!TIP]
 > Every download, Windows and NixOS notes, updates and a prompt that lets an AI assistant install it: [Install and update](docs/INSTALL.md).
 
@@ -89,7 +91,7 @@ Run `rustyard` to open the app:
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/app-light.png">
-  <img src="docs/assets/app-dark.png" width="800" alt="The Rustyard app on macOS. A featured banner for Zed sits above a row titled Faster versions of what you use, found on this Mac: Zed for VS Code and Helix for Vim, marked Partial, and ripgrep for grep and eza for ls, marked Direct, each with an Install or Swap in button. The sidebar has search across 467 apps, Discover, Categories, Oxidize this Mac and My apps.">
+  <img src="docs/assets/app-dark.png" width="800" alt="The Rustyard app on macOS. A featured banner for Zed sits above a row titled Faster versions of what you use, found on this Mac: Zed for VS Code and Helix for Vim, marked Partial, and ripgrep for grep and eza for ls, marked Direct, each with an Install or Swap in button. The sidebar has search, Discover, Categories, Oxidize this Mac and My apps.">
 </picture>
 
 Everything it does also works in a terminal, and the [command-line edition](docs/HOW-IT-WORKS.md#command-line) has only the terminal part:
@@ -191,7 +193,7 @@ If your app is in the registry, add the badge to its README. It links to the app
   </tr>
 </table>
 
-<p align="center">Rustyard is a team effort by Einar Holt, Mikkel Skretteberg and Oscar Westbye, AI engineers at <a href="https://wybe.me">Wybe Robotics</a>.<br>We started the project together in December 2026. <a href="https://rustyard.store/about/">More about us →</a></p>
+<p align="center">Rustyard is a team effort by Einar Holt, Mikkel Skretteberg and Oscar Westbye, AI engineers at <a href="https://wybe.me">Wybe Robotics</a>.<br>We write much of it <a href="docs/FAQ.md#is-rustyard-built-with-ai">with Claude Code</a>.<br>We started the project together in December 2026. <a href="https://rustyard.store/about/">More about us →</a></p>
 
 ## License
 

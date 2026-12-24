@@ -1,0 +1,7 @@
+name = "dupehound"
+repository = "https://github.com/Rafaelpta/dupehound"
+description = "Finds duplicated code in a project."
+category = "development"
+
+[packages]
+cargo = "dupehound"

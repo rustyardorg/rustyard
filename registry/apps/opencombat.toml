@@ -1,0 +1,20 @@
+name = "Open Combat"
+repository = "https://github.com/buxx/OpenCombat"
+description = "A real-time tactics game set in World War II."
+category = "games"
+gui = true
+
+[install.windows]
+type = "zip"
+asset_pattern = "oc-*-Windows.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "oc-*-macOS.tar.gz"
+arches = ["aarch64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "oc-*-Linux.tar.gz"
+arches = ["x86_64"]

@@ -227,9 +227,17 @@ mod tests {
             &[true; 5],
             |i| fetch_with(&download_here, &plans[i], &paths, &mut |_| {}),
             |i, download| {
-                let done = download
-                    .unwrap()
-                    .and_then(|d| complete(&plans[i], &app(&plans[i].id), &host, &paths, d, false, &mut |_| {}));
+                let done = download.unwrap().and_then(|d| {
+                    complete(
+                        &plans[i],
+                        &app(&plans[i].id),
+                        &host,
+                        &paths,
+                        d,
+                        Console::Detached,
+                        &mut |_| {},
+                    )
+                });
                 let program = paths.apps.join(&plans[i].id).join(&plans[i].id);
                 results.push((done.map(|_| ()).map_err(|e| e.0), fs::read_to_string(program).ok()));
             },
@@ -287,7 +295,15 @@ mod tests {
         server.join().unwrap();
         fs::write(&download.as_ref().unwrap().file, "evil").unwrap();
         let host = Host::with_managers(PLATFORM, Vec::new());
-        let done = complete(&plan, &app("tool"), &host, &paths, download, false, &mut |_| {});
+        let done = complete(
+            &plan,
+            &app("tool"),
+            &host,
+            &paths,
+            download,
+            Console::Detached,
+            &mut |_| {},
+        );
         assert!(done.unwrap_err().0.contains("changed on disk"));
         assert!(!paths.apps.join("tool").exists());
         assert_eq!(staged(&paths), 0);

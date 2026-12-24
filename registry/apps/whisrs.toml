@@ -1,0 +1,7 @@
+name = "whisrs"
+repository = "https://github.com/y0sif/whisrs"
+description = "Dictation and read-aloud for the Linux desktop, on Wayland and X11."
+category = "productivity"
+
+[packages]
+cargo = "whisrs"

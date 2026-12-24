@@ -541,10 +541,18 @@ fn update_each(ctx: &Ctx, jobs: &[(Plan, &registry::App)], failed: &mut Failed) 
             if jobs.len() > 1 {
                 say!("{}", version::titled(&plan.name, &plan.version));
             }
-            install::complete(plan, app, &ctx.host, &ctx.paths, d, true, &mut |p| match p {
-                Progress::Verify => warn!("  verifying checksum"),
-                p => progress(p),
-            })
+            install::complete(
+                plan,
+                app,
+                &ctx.host,
+                &ctx.paths,
+                d,
+                install::Console::Terminal,
+                &mut |p| match p {
+                    Progress::Verify => warn!("  verifying checksum"),
+                    p => progress(p),
+                },
+            )
         });
         match done {
             Ok(done) => say_installed(ctx, plan, done, false, "Update"),
@@ -672,7 +680,14 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, adopt: bool, verb: &str, then: &s
     if !approve(app, &plan, yes, verb)? {
         return Ok(false);
     }
-    let done = install::execute(&plan, app, &ctx.host, &ctx.paths, true, &mut progress)?;
+    let done = install::execute(
+        &plan,
+        app,
+        &ctx.host,
+        &ctx.paths,
+        install::Console::Terminal,
+        &mut progress,
+    )?;
     say_installed(ctx, &plan, done, installed.is_none(), verb);
     Ok(true)
 }
@@ -1071,7 +1086,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 app.id()
             );
             if confirm(&question, yes)? {
-                say!("{}", replace::apply(&ctx.paths, app, &names, mode)?);
+                say!("{}", replace::apply(&ctx.paths, app, &names, mode)?.said);
             }
         }
         Command::Restore { app } => {
@@ -1170,8 +1185,17 @@ pub fn run(cmd: Command) -> Result<()> {
                 |_| |_| {},
                 |i, download| {
                     let (plan, app) = &ready[i];
-                    let done = download
-                        .and_then(|d| install::complete(plan, app, &ctx.host, &ctx.paths, d, false, &mut |_| {}));
+                    let done = download.and_then(|d| {
+                        install::complete(
+                            plan,
+                            app,
+                            &ctx.host,
+                            &ctx.paths,
+                            d,
+                            install::Console::Detached,
+                            &mut |_| {},
+                        )
+                    });
                     match done {
                         Ok(Installed { receipt: r, note }) => {
                             say!("{} updated to {}.", r.name, version::display(&r.version));

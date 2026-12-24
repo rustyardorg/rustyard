@@ -58,13 +58,18 @@ fn ls() -> Vec<String> {
     vec!["ls".to_string()]
 }
 
+fn blocked(paths: &Paths) -> rustyard_core::Result<replace::Applied> {
+    let done = replace::apply(paths, &app(), &ls(), NameMode::Redirect)?;
+    Ok(replace::Applied { blocked: true, ..done })
+}
+
 #[test]
 fn an_unreadable_receipt_that_stops_replacing_is_said() {
     let (_home, paths) = home("unreadable");
     install(&paths);
     std::fs::write(paths.receipts.join("other.toml"), "id = [not toml").unwrap();
 
-    let note = rename_note(&paths, &app(), &ls(), NameMode::Redirect, None);
+    let note = rename_note(replace::apply(&paths, &app(), &ls(), NameMode::Redirect));
 
     assert!(!script(&paths).contains("new-tool"), "nothing may be replaced here");
     let note = note.expect("`ls` was not replaced, which the window must say");
@@ -77,7 +82,7 @@ fn a_replaced_name_needs_no_note() {
     let (_home, paths) = home("good");
     install(&paths);
 
-    let note = rename_note(&paths, &app(), &ls(), NameMode::Redirect, None);
+    let note = rename_note(replace::apply(&paths, &app(), &ls(), NameMode::Redirect));
 
     assert_eq!(note, None);
     let script = script(&paths);
@@ -87,15 +92,14 @@ fn a_replaced_name_needs_no_note() {
 #[test]
 fn an_error_and_a_blocked_shell_are_said() {
     let (_home, paths) = home("other-notes");
-    let missing = rename_note(&paths, &app(), &ls(), NameMode::Redirect, None);
+    let missing = rename_note(replace::apply(&paths, &app(), &ls(), NameMode::Redirect));
     assert!(
         missing.as_deref().is_some_and(|n| n.contains("not installed")),
         "note: {missing:?}"
     );
 
     install(&paths);
-    let answer = replace::apply(&paths, &app(), &ls(), NameMode::Redirect).unwrap();
-    let blocked = rename_note(&paths, &app(), &ls(), NameMode::Redirect, Some(&answer));
+    let blocked = rename_note(blocked(&paths));
     assert_eq!(blocked, Some(short_blocked()));
 }
 
@@ -105,7 +109,12 @@ fn a_taken_name_is_on_the_receipt_the_window_reads() {
     install(&paths);
     let mut receipt = receipts::load(&paths, "tool").unwrap();
 
-    let note = take_over(&paths, &app(), &ls(), NameMode::Redirect, None, &mut receipt);
+    let note = take_over(
+        &paths,
+        "tool",
+        replace::apply(&paths, &app(), &ls(), NameMode::Redirect),
+        &mut receipt,
+    );
 
     assert_eq!(note, None);
     let (line, _) = summary(&[receipt], &[], 1, false, &[]);
@@ -116,11 +125,9 @@ fn a_taken_name_is_on_the_receipt_the_window_reads() {
 fn a_blocked_shell_is_not_said_to_open_the_app() {
     let (_home, paths) = home("blocked-receipt");
     install(&paths);
-    let answer = replace::apply(&paths, &app(), &ls(), NameMode::Redirect).unwrap();
-    replace::restore(&paths, "tool").unwrap();
     let mut receipt = receipts::load(&paths, "tool").unwrap();
 
-    let note = take_over(&paths, &app(), &ls(), NameMode::Redirect, Some(&answer), &mut receipt);
+    let note = take_over(&paths, "tool", blocked(&paths), &mut receipt);
 
     assert_eq!(note, Some(short_blocked()));
     let (line, _) = summary(&[receipt], &[], 1, false, &[]);
@@ -132,7 +139,12 @@ fn a_retired_name_is_not_said_to_open_the_app() {
     let (_home, paths) = home("retired");
     install(&paths);
     let mut receipt = receipts::load(&paths, "tool").unwrap();
-    take_over(&paths, &app(), &ls(), NameMode::Retire, None, &mut receipt);
+    take_over(
+        &paths,
+        "tool",
+        replace::apply(&paths, &app(), &ls(), NameMode::Retire),
+        &mut receipt,
+    );
 
     assert_eq!(receipt.replaces.len(), 1);
     let (line, _) = summary(&[receipt], &[], 1, false, &[]);

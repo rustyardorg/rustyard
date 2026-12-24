@@ -1,0 +1,5 @@
+name = "YAKC"
+repository = "https://github.com/iammodev/YAKC"
+description = "Shows your key presses and mouse clicks on the screen, for recordings and streams."
+category = "productivity"
+gui = true

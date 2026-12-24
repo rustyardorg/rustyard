@@ -543,7 +543,7 @@ type Readers = Vec<Box<dyn Read + Send>>;
 const ASKPASS: &str = r#"#!/bin/sh
 # Written by Rustyard: asks for the administrator password for sudo -A.
 exec /usr/bin/osascript \
-  -e 'display dialog "Homebrew needs your administrator password to update Rustyard." default answer "" with hidden answer with title "Rustyard" with icon caution buttons {"Cancel", "OK"} default button "OK"' \
+  -e 'display dialog "Homebrew needs your administrator password to continue." default answer "" with hidden answer with title "Rustyard" with icon caution buttons {"Cancel", "OK"} default button "OK"' \
   -e 'text returned of result'
 "#;
 

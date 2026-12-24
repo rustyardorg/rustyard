@@ -1075,6 +1075,24 @@ fn hold_open(file: &Path) -> std::fs::File {
         .unwrap()
 }
 
+#[cfg(windows)]
+#[test]
+fn a_move_waits_until_a_scanner_closes_the_file() {
+    let root = temp_dir("move held");
+    let (from, to) = (root.join("rustyard.exe"), root.join("parked.exe"));
+    std::fs::write(&from, b"x").unwrap();
+    let held = hold_open(&from);
+    assert!(std::fs::rename(&from, &to).is_err());
+    let scanner = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(held);
+    });
+    crate::install::rename_patiently(&from, &to).unwrap();
+    scanner.join().unwrap();
+    assert!(to.exists() && !from.exists());
+    std::fs::remove_dir_all(root).ok();
+}
+
 #[test]
 fn delete_later_command_retries_and_quotes() {
     let ping = Path::new(r"C:\Windows\System32\ping.exe");
@@ -1273,6 +1291,7 @@ fn uninstall_with_a_window_open() {
         i20_child(&root, "i20_child_uninstall")
             .current_dir(&work)
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
@@ -1287,7 +1306,9 @@ fn uninstall_with_a_window_open() {
     let output = output
         .recv_timeout(std::time::Duration::from_secs(20))
         .expect("the output of uninstall did not end while the window was open");
-    assert!(uninstall.0.wait().unwrap().success(), "{output}");
+    let mut errors = String::new();
+    std::io::Read::read_to_string(&mut uninstall.0.stderr.take().unwrap(), &mut errors).unwrap();
+    assert!(uninstall.0.wait().unwrap().success(), "{output}{errors}");
     let message = format!(
         "Deleted {}. The copy that is running, {}, goes when the last Rustyard window closes. \
          If a window stays open for more than an hour, or you sign out first, \

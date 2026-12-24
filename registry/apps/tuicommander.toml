@@ -1,0 +1,17 @@
+name = "TUICommander"
+repository = "https://github.com/sstraus/tuicommander"
+description = "Runs coding agents side by side, each on its own Git branch."
+category = "development"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "TUICommander_*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "TUICommander_*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "TUICommander_*.AppImage"

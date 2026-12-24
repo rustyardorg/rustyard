@@ -219,7 +219,7 @@ fn copy_in(from: &Path, exe: &Path) -> Result<()> {
     let placed = fs::copy(from, &next)
         .map_err(Error::from)
         .and_then(|_| crate::install::make_executable(&next))
-        .and_then(|()| fs::rename(&next, exe).map_err(Error::from));
+        .and_then(|()| crate::install::rename_patiently(&next, exe).map_err(Error::from));
     if placed.is_err() {
         let _ = fs::remove_file(&next);
     }
@@ -315,7 +315,7 @@ fn delete_exe(exe: &Path, isolated: bool) -> Result<String> {
 fn delete_running(exe: &Path, isolated: bool) -> Result<String> {
     let parked = std::env::temp_dir().join(format!("{PARKED_PREFIX}{}.exe", std::process::id()));
     let _ = fs::remove_file(&parked);
-    fs::rename(exe, &parked)
+    crate::install::rename_patiently(exe, &parked)
         .map_err(|e| Error::new(format!("Rustyard cannot move {} out of the way: {e}", exe.display())))?;
     let then = if isolated {
         "it stays there for you to delete"
