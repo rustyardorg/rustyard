@@ -18,8 +18,8 @@ mod unattended_tests;
 pub use ahead::fetch_ahead;
 pub use launch::launch;
 use launch::open_installer;
-pub(crate) use place::make_executable;
 use place::*;
+pub(crate) use place::{make_executable, rename_patiently};
 pub(crate) use plan::download_action;
 pub use plan::{
     Action, Asks, Check, Host, PackageJob, Plan, adopt, no_answer, plan, plan_asking, plan_for, plan_for_asking,
