@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
+const WORKSPACES: [&str; 3] = [".", "worker", "votes-worker"];
+
 pub fn run(root: &Path, version: &str) -> Result<(), String> {
     if !is_version(version) {
         return Err(format!("not a version: {version}"));
@@ -8,14 +10,24 @@ pub fn run(root: &Path, version: &str) -> Result<(), String> {
     rewrite(&root.join("Cargo.toml"), |text| with_workspace_version(text, version))?;
     rewrite(&root.join("server.json"), |text| with_server_version(text, version))?;
 
+    for workspace in WORKSPACES {
+        update_lockfile(&root.join(workspace))?;
+    }
+    Ok(())
+}
+
+fn update_lockfile(workspace: &Path) -> Result<(), String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = Command::new(cargo)
         .args(["update", "--workspace", "--quiet"])
-        .current_dir(root)
+        .current_dir(workspace)
         .status()
         .map_err(|e| format!("cargo update: {e}"))?;
     if !status.success() {
-        return Err(format!("cargo update --workspace failed: {status}"));
+        return Err(format!(
+            "cargo update --workspace failed in {}: {status}",
+            workspace.display()
+        ));
     }
     Ok(())
 }
@@ -143,6 +155,20 @@ mod tests {
         let server = "{\n  \"name\": \"x\",\n  \"version\": \"0.15.0\",\n  \"packages\": [\n    {\n      \"version\": \"0.15.0\"\n    }\n  ]\n}\n";
         let updated = with_server_version(server, "0.24.0").unwrap();
         assert_eq!(updated, server.replacen("0.15.0", "0.24.0", 1));
+    }
+
+    #[test]
+    fn every_lockfile_that_names_a_workspace_crate_is_updated_and_committed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let release = std::fs::read_to_string(root.join(".releaserc.json")).unwrap();
+        for folder in [".", "worker", "votes-worker", "link-worker"] {
+            let lock = std::fs::read_to_string(root.join(folder).join("Cargo.lock")).unwrap();
+            let names_ours = lock.contains("name = \"rustyard-core\"");
+            assert_eq!(names_ours, WORKSPACES.contains(&folder), "{folder}");
+            let file = Path::new(folder).join("Cargo.lock");
+            let file = file.strip_prefix(".").unwrap_or(&file).display().to_string();
+            assert_eq!(names_ours, release.contains(&format!("\"{file}\"")), "{file}");
+        }
     }
 
     #[test]
