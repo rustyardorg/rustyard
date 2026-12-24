@@ -189,6 +189,8 @@ const PART_OF_NAME: i64 = 60;
 
 const WHOLE_ON_TOP: i64 = 1000;
 
+const OWN_NAME: i64 = 1100;
+
 pub(crate) fn words_of(query: &str) -> impl Iterator<Item = String> + '_ {
     query
         .split(|c: char| !c.is_alphanumeric())
@@ -257,7 +259,9 @@ fn whole_query(incumbents: &Incumbents, app: &App, q: &str) -> (i64, Option<(Str
     let name = normal_form(&app.manifest.name);
     let id = normal_form(app.id());
     let is_binary = app.manifest.binaries.iter().any(|b| normalizes_to(b, q));
-    let name_score = if name == q || id == q || is_binary {
+    let name_score = if name == q || id == q {
+        OWN_NAME
+    } else if is_binary {
         900
     } else if name.starts_with(q) || id.starts_with(q) {
         700
@@ -1011,6 +1015,7 @@ fn closest<'n>(matcher: &mut Matcher, perfect: i64, names: impl Iterator<Item = 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::Alternative;
     use crate::registry::{Index, bundled};
 
     fn index() -> Index {
@@ -1230,6 +1235,19 @@ mod tests {
             (none.clone(), vec!["search".into(), "replace".into()])
         );
         assert_eq!(wanted(&idx, "sync sync"), (none, vec!["sync".into()]));
+    }
+
+    #[test]
+    fn an_app_comes_before_what_replaces_it_when_its_own_name_is_typed() {
+        let mut idx = index();
+        let fd = idx.apps.iter_mut().find(|a| a.id() == "fd").unwrap();
+        fd.manifest.alternatives_to = vec![Alternative::Name("ripgrep".into())];
+        let ids = |q: &str| -> Vec<String> {
+            let hits = search(&idx, q, None);
+            hits.iter().take(2).map(|h| h.app.id().to_string()).collect()
+        };
+        assert_eq!(ids("ripgrep"), ["ripgrep", "fd"]);
+        assert_eq!(ids("ripgrep alternative")[0], "fd");
     }
 
     #[test]
