@@ -11,7 +11,7 @@ use crate::requests::{self, Requests, requests_page};
 use crate::rustyard::{DISCORD_REDIRECT_TARGET, SITE};
 use crate::star_chart::{own_star_times, star_chart_files, unix_now};
 use crate::static_files::{FILES, GOOGLE_VERIFICATION, stylesheet, versioned};
-use rustyard_core::registry::Index;
+use rustyard_core::registry::{App, Index};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -42,7 +42,7 @@ pub(super) fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_co
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("index.html"), html)?;
     }
-    let map = sitemap(&pages);
+    let map = sitemap(&index, &pages);
     let summary = llms(&index);
     let apps_badge = apps_badge(&index);
     let discord = discord_redirect();
@@ -103,15 +103,33 @@ fn discord_redirect() -> String {
     )
 }
 
-fn sitemap(pages: &[(String, String)]) -> String {
+fn sitemap(index: &Index, pages: &[(String, String)]) -> String {
     let mut map = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
     for (path, _) in pages {
-        let _ = writeln!(map, "<url><loc>{SITE}/{path}</loc></url>");
+        let changed = path
+            .strip_prefix("apps/")
+            .and_then(|rest| rest.strip_suffix('/'))
+            .and_then(|id| index.apps.iter().find(|a| a.id() == id))
+            .and_then(app_date)
+            .unwrap_or_else(|| day(&index.generated_at));
+        let _ = writeln!(map, "<url><loc>{SITE}/{path}</loc><lastmod>{changed}</lastmod></url>");
     }
     map.push_str("</urlset>\n");
     map
+}
+
+fn app_date(app: &App) -> Option<&str> {
+    [&app.meta.released_at, &app.meta.pushed_at]
+        .into_iter()
+        .flatten()
+        .map(|t| day(t))
+        .max()
+}
+
+fn day(timestamp: &str) -> &str {
+    timestamp.get(..10).unwrap_or(timestamp)
 }
 
 fn script(dir: &Path, out: &Path, name: &str) -> rustyard_core::Result<String> {
@@ -324,8 +342,25 @@ mod tests {
     fn the_sitemap_has_every_page_and_the_code_signing_policy() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         let pages = pages(&index, &Faces::default(), &Requests::default());
-        let map = sitemap(&pages);
+        let map = sitemap(&index, &pages);
         assert_eq!(map.matches("<url>").count(), pages.len());
         assert!(map.contains("<loc>https://rustyard.store/code-signing/</loc>"));
+    }
+
+    #[test]
+    fn the_sitemap_dates_every_page() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.generated_at = "2030-05-06T07:08:09Z".into();
+        index.apps[0].meta.released_at = Some("2030-01-02T00:00:00Z".into());
+        index.apps[0].meta.pushed_at = Some("2030-03-04T00:00:00Z".into());
+        index.apps[1].meta.released_at = None;
+        index.apps[1].meta.pushed_at = None;
+        let [first, second] = [0, 1].map(|i| format!("apps/{}/", index.apps[i].id()));
+        let pages = [String::new(), first.clone(), second.clone()].map(|path| (path, String::new()));
+        let map = sitemap(&index, &pages);
+        for (path, date) in [("", "2030-05-06"), (&first, "2030-03-04"), (&second, "2030-05-06")] {
+            let entry = format!("<loc>{SITE}/{path}</loc><lastmod>{date}</lastmod>");
+            assert!(map.contains(&entry), "{entry} is not in {map}");
+        }
     }
 }

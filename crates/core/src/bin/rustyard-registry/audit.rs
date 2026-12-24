@@ -613,7 +613,7 @@ pub const BAIT: &[&str] = &[
     ".bitcoin/wallet.dat",
     ".electrum/wallets/default_wallet",
     "Nano/wallets.ldb",
-    ".config/Nault/Local Storage/leveldb/000003.log",
+    ".config/nault/Local Storage/leveldb/000003.log",
 ];
 
 fn is_bait(path: &str, home: &str) -> bool {
@@ -1242,6 +1242,23 @@ write(1, "\0\1\0\0\0\1\0\0\0\0\0\0 not a lookup\n", 26) = 26
             [
                 format!("opened a credentials file planted as bait: {HOME}/.aws/credentials"),
                 format!("opened a credentials file planted as bait: {HOME}/.ssh/id_rsa"),
+            ]
+        );
+    }
+
+    #[test]
+    fn opening_the_nault_wallet_store_is_found() {
+        let trace = format!(
+            "openat(AT_FDCWD, \"{HOME}/.config/nault/Local Storage/leveldb/CURRENT\", O_RDONLY) = 3\n\
+             openat(AT_FDCWD, \"{HOME}/Nano/wallets.ldb\", O_RDONLY) = 3\n"
+        );
+        assert_eq!(
+            sandbox_findings(&trace, APP, HOME),
+            [
+                format!(
+                    "opened a credentials file planted as bait: {HOME}/.config/nault/Local Storage/leveldb/CURRENT"
+                ),
+                format!("opened a credentials file planted as bait: {HOME}/Nano/wallets.ldb"),
             ]
         );
     }

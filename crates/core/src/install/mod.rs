@@ -18,8 +18,8 @@ mod unattended_tests;
 pub use ahead::fetch_ahead;
 pub use launch::launch;
 use launch::open_installer;
-pub(crate) use place::make_executable;
 use place::*;
+pub(crate) use place::{make_executable, rename_patiently};
 pub(crate) use plan::download_action;
 pub use plan::{
     Action, Asks, Check, Host, PackageJob, Plan, adopt, no_answer, plan, plan_asking, plan_for, plan_for_asking,
@@ -30,10 +30,11 @@ use plan::{adopt_if_present, adopting, plan_with};
 use crate::archive::{self, Extracted};
 use crate::assets::{self, Asset, Filter, Format, Resolution};
 use crate::config::Config;
+use crate::console;
 use crate::manifest::{Kind, Source, url_file_name};
 use crate::oxidize::Present;
 use crate::paths::Paths;
-use crate::pkgmgr::{Manager, Task, TimedOut, which};
+use crate::pkgmgr::{CommandLine, Manager, Task, TimedOut, which};
 use crate::platform::{Os, Platform};
 use crate::policy::Block;
 use crate::receipts::{self, InstalledBy, Method, Receipt, Verification};
@@ -59,6 +60,28 @@ pub enum Progress {
     Output(crate::console::Output),
     /// The download of [`fetch_ahead`] failed, before its turn to be placed.
     Failed(String),
+}
+
+/// Where a package manager's output goes while [`complete`] waits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Console {
+    /// The user's terminal, where they can also answer it.
+    Terminal,
+    /// Apart from this program, which hears nothing of it.
+    Detached,
+    /// [`Progress::Output`].
+    Watched,
+}
+
+fn run_manager(cmd: &CommandLine, console: Console, paths: &Paths, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    match console {
+        Console::Terminal => cmd.run(true),
+        Console::Detached => cmd.run(false),
+        Console::Watched => {
+            let askpass = console::askpass(&paths.cache)?;
+            cmd.run_watched(askpass.as_deref(), &mut |out| progress(Progress::Output(out)))
+        }
+    }
 }
 
 pub(crate) struct Cleanup(pub(crate) PathBuf);
@@ -246,18 +269,17 @@ fn fetch_with(
     }))
 }
 
-/// `interactive` is true when a terminal is attached (CLI).
 pub fn execute(
     plan: &Plan,
     app: &App,
     host: &Host,
     paths: &Paths,
-    interactive: bool,
+    console: Console,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed> {
     tidy(paths);
     let download = fetch(plan, paths, progress)?;
-    complete(plan, app, host, paths, download, interactive, progress)
+    complete(plan, app, host, paths, download, console, progress)
 }
 
 /// Verify what [`fetch`] downloaded for `plan` and put it in place, or let the
@@ -268,7 +290,7 @@ pub fn complete(
     host: &Host,
     paths: &Paths,
     download: Option<Download>,
-    interactive: bool,
+    console: Console,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed> {
     let before = receipts::load(paths, &plan.id);
@@ -298,7 +320,7 @@ pub fn complete(
                 let cmd = manager.command(task, package)?;
                 check_copy(*job, &plan.name, *manager, || manager.has_installed(package))?;
                 progress(Progress::Run(cmd.display()));
-                cmd.run(interactive)?;
+                run_manager(&cmd, console, paths, progress)?;
             } else {
                 check_copy(*job, &plan.name, *manager, || manager.has_installed(package))?;
             }

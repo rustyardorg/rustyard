@@ -1,0 +1,9 @@
+name = "FutureOS"
+repository = "https://github.com/futuregene/future-os"
+description = "An AI agent for the terminal, the desktop and chat apps."
+category = "development"
+gui = true
+
+[install.linux]
+type = "deb"
+asset_pattern = "FutureOS_*.deb"

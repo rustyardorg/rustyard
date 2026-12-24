@@ -1,0 +1,7 @@
+name = "ComChan"
+repository = "https://github.com/Vaishnav-Sabari-Girish/ComChan"
+description = "A serial monitor for the terminal that can also plot the values."
+category = "development"
+
+[packages]
+cargo = "comchan"

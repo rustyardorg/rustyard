@@ -191,7 +191,7 @@ fn a_whole_update_ends_with_the_message() {
     let download = fetch_with(&get, &plan, &paths, &mut |_| {}).unwrap();
     let host = Host::with_managers(Platform::current().unwrap(), Vec::new());
 
-    let done = complete(&plan, &app, &host, &paths, download, false, &mut |_| {}).unwrap();
+    let done = complete(&plan, &app, &host, &paths, download, Console::Detached, &mut |_| {}).unwrap();
 
     assert_eq!(done.receipt.version, "2.0.0");
     assert_eq!(fs::read_to_string(&program).unwrap(), "version 2");

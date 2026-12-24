@@ -1,0 +1,14 @@
+name = "Hyperspeedcube"
+repository = "https://github.com/HactarCE/Hyperspeedcube"
+description = "A simulator for 3D and 4D Rubik's cubes and other twisty puzzles."
+category = "games"
+gui = true
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "hyperspeedcube_macos.tar.gz"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "hyperspeedcube_linux.tar.gz"
+arches = ["x86_64"]
