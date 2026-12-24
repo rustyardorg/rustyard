@@ -1042,7 +1042,8 @@ fn a_plan_to_install_a_package_stops_when_its_manager_gives_no_answer() {
 #[cfg(unix)]
 #[test]
 fn a_watched_manager_is_heard_and_a_detached_one_is_not() {
-    let (_home, paths) = temp_paths("watched");
+    let dir = crate::archive::tests::temp_dir("watched");
+    let paths = Paths::under(dir.clone());
     let echo = CommandLine {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), "echo pouring".into()],
@@ -1060,4 +1061,5 @@ fn a_watched_manager_is_heard_and_a_detached_one_is_not() {
     };
     assert_eq!(heard(Console::Watched), ["pouring"]);
     assert!(heard(Console::Detached).is_empty());
+    fs::remove_dir_all(dir).ok();
 }
