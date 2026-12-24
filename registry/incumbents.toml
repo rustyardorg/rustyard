@@ -501,6 +501,12 @@ aliases = ["GeForce Experience", "ShadowPlay", "NVIDIA Instant Replay"]
 apps = ["NVIDIA App", "GeForce Experience"]
 
 [[incumbent]]
+id = "medal"
+name = "Medal"
+aliases = ["Medal.tv", "MedalTV"]
+apps = ["Medal"]
+
+[[incumbent]]
 id = "obsidian"
 name = "Obsidian"
 commands = ["obsidian"]
