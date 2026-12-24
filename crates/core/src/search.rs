@@ -1,5 +1,5 @@
 use crate::features::{Feature, Named, State, Vocabulary, state_of};
-use crate::manifest::{Kind, Relation};
+use crate::manifest::{Alternative, Kind, Relation};
 use crate::platform::Os;
 use crate::registry::{App, Incumbent, Index, normal_form, normalize, normalizes_to, normalizes_to_start};
 use frizbee::{Config, Matcher};
@@ -158,7 +158,7 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
             let (score, replaces) = match &wanted {
                 Some(_) if whole > 0 => (whole + WHOLE_ON_TOP, whole_replaces),
                 Some(wanted) => wanted.score(&words[at]),
-                None if whole > 0 => (whole, whole_replaces),
+                None if whole > START_OF_ALIAS => (whole, whole_replaces),
                 None => {
                     let base = by_one_word(app, &one_word);
                     let words = one_term.as_ref().map(|_| AppWords::new(&incumbents, app, os));
@@ -171,7 +171,11 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
                     } else {
                         0
                     };
-                    (score.max(part), None)
+                    if whole > score.max(part) {
+                        (whole, whole_replaces)
+                    } else {
+                        (score.max(part), None)
+                    }
                 }
             };
             (score > 0).then_some(Hit { app, score, replaces })
@@ -288,7 +292,24 @@ fn whole_query(incumbents: &Incumbents, app: &App, q: &str) -> (i64, Option<(Str
         score = keyword_score;
         replaces = None;
     }
+    if score == 0
+        && let Some(alt) = replaces_an_alias_that_starts(incumbents, app, q)
+    {
+        score = START_OF_ALIAS;
+        replaces = Some((label(incumbents.get(alt.name()), alt.name()), alt.relation()));
+    }
     (score, replaces.map(|(label, relation)| (label.to_string(), relation)))
+}
+
+const START_OF_ALIAS: i64 = 90;
+
+fn replaces_an_alias_that_starts<'a>(incumbents: &Incumbents, app: &'a App, q: &str) -> Option<&'a Alternative> {
+    app.manifest.alternatives_to.iter().find(|alt| {
+        q.len() >= 3
+            && incumbents
+                .get(alt.name())
+                .is_some_and(|inc| inc.aliases.iter().any(|alias| normalizes_to_start(alias, q)))
+    })
 }
 
 fn name_contains(app: &App, q: &str) -> bool {
@@ -1055,6 +1076,13 @@ mod tests {
             es.contains(&"meilisearch".to_string()) && es.contains(&"quickwit".to_string()),
             "{es:?}"
         );
+    }
+
+    #[test]
+    fn a_program_is_found_while_another_of_its_names_is_typed() {
+        for typed in ["visual studio", "visual studio c", "visual studio cod"] {
+            assert_eq!(top(typed), top("visual studio code"), "{typed}");
+        }
     }
 
     #[test]
