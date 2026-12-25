@@ -1,7 +1,8 @@
 name: Site
 
 # The Registry workflow starts this once it has published an index. Thanks
-# starts it after a merge that leads to no run of this otherwise.
+# starts it after a merge that leads to no run of this otherwise: keep the
+# paths there (thanks.yml) in step with these.
 on:
   push:
     branches: [main]

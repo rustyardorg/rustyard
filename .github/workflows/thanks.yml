@@ -68,7 +68,9 @@ jobs:
           { echo "$marker"; cat thanks.md; } > comment.md
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@comment.md" > /dev/null
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' || true)
-          if grep -qE '^(registry|crates/core|site)/' <<<"$files"; then
+          # The paths that start Registry, which starts Site, and those in
+          # site.yml's push trigger.
+          if grep -qE '^(registry/|crates/(core|site-web)/|crates/rustyard/assets/logo-[^/]*\.png$|crates/xtask/src/site_web\.rs$|site/|docs/assets/hero\.(gif|avif|png)$|Cargo\.lock$|\.github/workflows/site\.yml$)' <<<"$files"; then
             echo "The merge itself leads to a Site run."
             exit 0
           fi
