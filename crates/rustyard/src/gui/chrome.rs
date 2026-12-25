@@ -40,6 +40,11 @@ pub fn settings() -> window::Settings {
         s.platform_specific.titlebar_transparent = true;
         s.platform_specific.fullsize_content_view = true;
     }
+    #[cfg(windows)]
+    {
+        s.platform_specific.undecorated_shadow = true;
+        s.platform_specific.corner_preference = window::settings::platform::CornerPreference::Round;
+    }
     // EXTERNAL: Linux desktops match a window to its .desktop file by the Wayland app id or X11 WM_CLASS; without a match the dock shows a generic icon.
     #[cfg(target_os = "linux")]
     {
@@ -157,4 +162,19 @@ pub fn frame<'a, M: Clone + From<Op> + 'a>(content: Element<'a, M>) -> Element<'
         ],
     ];
     stack![content, edges].into()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_shows_where_it_ends() {
+        let window = settings().platform_specific;
+        assert!(window.undecorated_shadow);
+        assert_eq!(
+            window.corner_preference,
+            window::settings::platform::CornerPreference::Round
+        );
+    }
 }
