@@ -8,9 +8,15 @@ name: Dependabot merge
 # that is merged. Everything else stays with a maintainer, and so does a pull
 # request with the `hold` label.
 #
-# It merges one at a time, so that the next one is tested with it. An update
-# has already waited a week (.github/dependabot.yml), so a schedule is fast
-# enough and no event from a pull request starts this job.
+# It leaves a pull request alone when main has since changed files that the
+# same workflows test, because its checks did not see them. A merge does that to
+# every other Dependabot pull request, so those need a rebase by Dependabot or
+# a maintainer. It also merges nothing while a workflow that tests the merged
+# files on main has no `workflow_dispatch`: a merge here starts none on its own.
+#
+# A new version has waited a week (.github/dependabot.yml), but a security
+# update has not, and merges here too. No event from a pull request starts this
+# job: a schedule is fast enough.
 on:
   schedule:
     - cron: "7 */3 * * *"

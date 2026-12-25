@@ -57,6 +57,9 @@ const commit = (sha, changes) => ({
   ...changes,
 });
 const modified = (filename, patch) => ({ filename, status: "modified", patch });
+const workflow = (name, on) => [`.github/workflows/${name}.yml`, parse(`name: ${name}\non:\n${on}\n`)];
+const cargo = (event) => `  ${event}:\n    branches: [main]\n    paths: ["**/Cargo.lock", "crates/**"]`;
+const rules = new Map([workflow("ci", `${cargo("push")}\n${cargo("pull_request")}\n  workflow_dispatch:`)]);
 const good = () => ({
   repository: "o/r",
   pull: {
@@ -67,8 +70,10 @@ const good = () => ({
     total_commits: 1, commits: [commit("s")], merge_base_commit: { sha: "b" },
     files: [modified("worker/Cargo.toml", '-zip = "9.9"\n+zip = "9.10"'), modified("worker/Cargo.lock")],
   },
+  onMain: [],
   statuses: [status("Checks passed"), status("Malware check")],
   reviews: [],
+  rules,
 });
 const why = (change) => {
   const args = good();
@@ -78,6 +83,7 @@ const why = (change) => {
 
 test("merges what is wholly Dependabot's and green", () => {
   assert.equal(refusal(good()), null);
+  assert.equal(why((a) => a.onMain.push("registry/apps/a.toml")), null);
 });
 
 test("leaves the rest to a person", () => {
@@ -102,6 +108,10 @@ test("leaves the rest to a person", () => {
     "no status": (a) => a.statuses.pop(),
     "an older green status": (a) => a.statuses.unshift(status("Checks passed", "pending")),
     "a red status": (a) => (a.statuses[1].state = "failure"),
+    "a lock file main changed since": (a) => a.onMain.push("Cargo.lock"),
+    "code main changed since": (a) => a.onMain.push("registry/apps/a.toml", "crates/core/src/lib.rs"),
+    "more changes on main than GitHub lists": (a) => (a.onMain = Array(300).fill("registry/apps/a.toml")),
+    "a workflow nothing can start on main": (a) => (a.rules = new Map([workflow("ci", cargo("push"))])),
     "a status from a person": (a) => (a.statuses[0] = status("Checks passed", "success", "ann")),
   };
   for (const [name, change] of Object.entries(changes)) assert.equal(typeof why(change), "string", name);
@@ -117,7 +127,6 @@ test("the commit message comes from the versions, not from the title", () => {
 });
 
 test("starts what a push would have started", () => {
-  const workflow = (name, on) => [`.github/workflows/${name}.yml`, parse(`name: ${name}\non:\n${on}\n`)];
   const rules = new Map([
     workflow("a", '  push:\n    branches: [main]\n    paths: ["**/Cargo.lock"]\n  workflow_dispatch:'),
     workflow("b", '  push:\n    branches: [main]\n    paths: ["**/Cargo.lock"]'),
@@ -129,6 +138,7 @@ test("starts what a push would have started", () => {
 
 test("picks one pull request and names its exact commit", async () => {
   const outputs = {};
+  const compared = [];
   const answer = (data) => async () => ({ data });
   const { pull, comparison, statuses } = good();
   const person = { ...pull, number: 2, user: { login: "ann", id: 2 } };
@@ -138,15 +148,20 @@ test("picks one pull request and names its exact commit", async () => {
     rest: {
       pulls: { list: answer([person, pull, { ...pull, number: 3 }]), get: async ({ pull_number }) => ({ data: { ...pull, number: pull_number } }), listReviews: answer([]) },
       repos: {
-        compareCommitsWithBasehead: answer(comparison),
+        compareCommitsWithBasehead: async ({ basehead }) => {
+          compared.push(basehead);
+          return { data: basehead === "b...main" ? { files: [{ filename: "registry/apps/a.toml" }] } : { ...comparison, behind_by: 1 } };
+        },
         listCommitStatusesForRef: answer(statuses),
         getContent: async (args) => ({ data: { encoding: "base64", content: Buffer.from(content(args)).toString("base64") } }),
       },
     },
   };
   const core = { info() {}, warning() {}, setOutput: (name, value) => (outputs[name] = value) };
-  await run({ github, context: { repo: { owner: "o", repo: "r" } }, core });
+  await run({ github, context: { repo: { owner: "o", repo: "r" } }, core, rules });
+  assert.deepEqual(compared, ["main...s", "b...main"]);
   assert.equal(outputs.number, 1);
+  assert.equal(outputs.start, "ci.yml");
   assert.equal(outputs.sha, "s");
   assert.equal(outputs.subject, "chore(deps): update zip (#1)");
 });

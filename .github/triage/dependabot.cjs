@@ -1,4 +1,4 @@
-const { matchesPaths, readAll } = require("./workflows.cjs");
+const { matchesPaths, readAll, starts } = require("./workflows.cjs");
 const { CHECKS_STATUS, MALWARE_STATUS } = require("./turn.cjs");
 
 const DEPENDABOT = { login: "dependabot[bot]", id: 49699333 };
@@ -83,8 +83,18 @@ const byDependabot = (commit) =>
   commit.committer?.login === "web-flow" &&
   commit.commit.verification?.verified === true;
 
-/** Why a person must merge the pull request, or null. `comparison` is GitHub's, from main to its newest commit. */
-function refusal({ pull, comparison, statuses, reviews, repository }) {
+/** Whether main changed files that a workflow of this pull request tests, after the pull request's base. */
+function outdated(rules, files, onMain) {
+  const tests = (list) => (rule) => starts(rule.on.pull_request, { files: list, branch: "main" });
+  return onMain.length >= MOST_FILES || [...rules.values()].filter(tests(files)).some(tests(onMain));
+}
+
+/**
+ * Why a person must merge the pull request, or null. `comparison` is GitHub's,
+ * from main to its newest commit, and `onMain` the files main changed since
+ * the commit they share.
+ */
+function refusal({ pull, comparison, onMain, statuses, reviews, repository, rules }) {
   const labels = pull.labels.map((l) => l.name);
   if (pull.user?.login !== DEPENDABOT.login || pull.user.id !== DEPENDABOT.id) return "Dependabot did not open it";
   if (pull.head.repo?.full_name !== repository || pull.base.ref !== "main") return "it does not go from this repository to main";
@@ -104,6 +114,10 @@ function refusal({ pull, comparison, statuses, reviews, repository }) {
     const newest = statuses.find((s) => s.context === context);
     if (newest?.state !== "success" || newest.creator?.login !== BOT) return `${context} is not green on its newest commit`;
   }
+  const files = comparison.files.map((f) => f.filename);
+  if (outdated(rules, files, onMain)) return "main has changed since its checks ran";
+  const { cannot } = toStart(rules, files);
+  if (cannot.length > 0) return `nothing can start ${cannot.join(", ")} on main after the merge (no workflow_dispatch)`;
   return null;
 }
 
@@ -124,6 +138,13 @@ function toStart(rules, files) {
   };
 }
 
+async function changedOnMain({ github, repo, comparison }) {
+  if (comparison.behind_by === 0) return [];
+  const basehead = `${comparison.merge_base_commit.sha}...main`;
+  const { data } = await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead });
+  return data.files.map((f) => f.filename);
+}
+
 async function updatesOf({ github, repo, pull, comparison }) {
   const read = async (path, ref) => {
     const { data } = await github.rest.repos.getContent({ ...repo, path, ref });
@@ -139,7 +160,7 @@ async function updatesOf({ github, repo, pull, comparison }) {
   return updates;
 }
 
-/** Picks one pull request to merge. The next one is then checked against the new main. */
+/** Picks one pull request to merge. The merge changes main's lock file, so the other ones then wait for a rebase. */
 async function run({ github, context, core, rules = readAll() }) {
   const { owner, repo: name } = context.repo;
   const repo = { owner, repo: name };
@@ -148,9 +169,10 @@ async function run({ github, context, core, rules = readAll() }) {
     const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: number });
     const sha = pull.head.sha;
     const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `main...${sha}` });
+    const onMain = await changedOnMain({ github, repo, comparison });
     const { data: statuses } = await github.rest.repos.listCommitStatusesForRef({ ...repo, ref: sha, per_page: 100 });
     const reviews = await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 });
-    let why = refusal({ pull, comparison, statuses, reviews, repository: `${owner}/${name}` });
+    let why = refusal({ pull, comparison, onMain, statuses, reviews, repository: `${owner}/${name}`, rules });
     let updates = [];
     if (!why) {
       updates = await updatesOf({ github, repo, pull, comparison }).catch((e) => {
@@ -162,8 +184,7 @@ async function run({ github, context, core, rules = readAll() }) {
       core.info(`#${number} stays with a maintainer: ${why}`);
       continue;
     }
-    const { start, cannot } = toStart(rules, comparison.files.map((f) => f.filename));
-    if (cannot.length > 0) core.warning(`Not run on main after this merge, because they have no workflow_dispatch: ${cannot.join(", ")}`);
+    const { start } = toStart(rules, comparison.files.map((f) => f.filename));
     const { subject, body } = message(number, updates);
     core.info(`#${number}: ${subject}`);
     core.setOutput("number", number);
