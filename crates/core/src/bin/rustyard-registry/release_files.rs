@@ -85,6 +85,7 @@ pub(super) fn files(m: &Manifest, release: Option<&github::Release>) -> Result<F
                         Some((o, Ok(Source::Release(format)))) => Filter {
                             pattern: o.asset_pattern.as_deref(),
                             arches: &o.arches,
+                            native_only: !o.emulation,
                             format,
                             allow_deb: true,
                             allow_rpm: false,
@@ -143,6 +144,7 @@ fn release_filter(m: &Manifest, os: Os, allow_deb: bool, allow_rpm: bool) -> Opt
     Some(Filter {
         pattern: o.and_then(|o| o.asset_pattern.as_deref()),
         arches: o.map_or(&[], |o| o.arches.as_slice()),
+        native_only: o.is_some_and(|o| !o.emulation),
         format,
         allow_deb,
         allow_rpm,

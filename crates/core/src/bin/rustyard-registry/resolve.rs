@@ -126,6 +126,7 @@ pub(super) fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, S
             icon,
             unofficial: m.unofficial.clone(),
             keywords: m.keywords.clone(),
+            native_only: m.native_only(),
             partial_rust: share == RustShare::Partial,
             repo_id: (info.id != 0).then_some(info.id),
             owner_id: Some(info.owner.id),
