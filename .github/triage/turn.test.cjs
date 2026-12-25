@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { turn, latestChecks } = require("./turn.cjs");
 
 // workflows.yml runs only this file, so it brings the others along.
-for (const name of ["workflows", "checks", "summary"]) require(`./${name}.test.cjs`);
+for (const name of ["workflows", "checks", "summary", "dependabot"]) require(`./${name}.test.cjs`);
 
 const PUSHED = "2026-01-02T00:00:00Z";
 const BEFORE = "2026-01-01T00:00:00Z";
