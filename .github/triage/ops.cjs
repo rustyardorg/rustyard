@@ -36,7 +36,7 @@ function failingBody(name, run, jobs) {
     `- Started: ${run.created_at.slice(0, 16).replace("T", " ")} UTC`,
     `- Jobs that did not pass: ${failed.join(", ") || "none started"}`,
     "",
-    "This issue closes itself once a run on `main` passes.",
+    "This issue closes itself, at the next scheduled look, once a run on `main` passes.",
   ].join("\n");
 }
 

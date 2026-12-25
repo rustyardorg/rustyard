@@ -1,9 +1,9 @@
 name: Ops alert
 
-# Opens an issue labelled `ops-alert` when a workflow fails on main, and closes
-# it when that workflow passes again: one issue per workflow, updated in place
-# (.github/triage/ops.cjs). A cancelled or skipped run says nothing, so the run
-# before it counts.
+# Opens an issue labelled `ops-alert` when a workflow fails on main: one issue
+# per workflow, updated in place (.github/triage/ops.cjs). The schedule closes
+# it once that workflow passes again, so a run that passed needs no runner here.
+# A cancelled or skipped run says nothing, so the run before it counts.
 on:
   workflow_run:
     workflows:
@@ -25,7 +25,8 @@ on:
   # A run that GITHUB_TOKEN started, such as the Registry run after a release,
   # does not start this workflow. So the schedule reads the newest runs itself.
   # It also looks at what no failed run shows: a release that is still a draft
-  # and a registry index that is no longer published.
+  # and a registry index that is no longer published. GitHub skips many
+  # scheduled runs, so expect a few of these a day, not 24.
   schedule:
     - cron: "13 * * * *"
   workflow_dispatch:
@@ -34,12 +35,12 @@ permissions: {}
 
 jobs:
   ended:
-    name: Look at the workflow that ended
+    name: Look at the workflow that failed
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event != 'pull_request' &&
       github.event.workflow_run.event != 'pull_request_target' &&
-      contains(fromJSON('["success", "failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
     # One at a time for each workflow, so that two jobs cannot open the same
     # issue. A run this condition skips does not take a waiting job's place.
     concurrency:
