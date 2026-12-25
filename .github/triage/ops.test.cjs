@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { newestResult, draftsBody, indexBody, watched, run } = require("./ops.cjs");
+const { newestResult, draftsBody, failingBody, indexBody, watched, run } = require("./ops.cjs");
 const { readAll } = require("./workflows.cjs");
 
 const NOW = Date.parse("2026-01-02T00:00:00Z");
@@ -16,16 +16,29 @@ const ran = (conclusion, changes) => ({
   created_at: hoursAgo(1),
   ...changes,
 });
-const result = (...runs) => newestResult(runs, "o/r")?.conclusion;
+const failedJobs = [{ name: "Test", conclusion: "failure", runner_name: "x", steps: [{}] }];
+const result = async (...runs) => (await newestResult(runs, "o/r", async (run) => run.jobs ?? failedJobs))?.run.conclusion;
 
-test("a cancelled, skipped or unfinished run says nothing, so the one before it counts", () => {
-  assert.equal(result(ran("cancelled"), ran("skipped"), ran(null, { status: "in_progress" }), ran("failure")), "failure");
-  assert.equal(result(ran("cancelled")), undefined);
+test("a cancelled, skipped or unfinished run says nothing, so the one before it counts", async () => {
+  assert.equal(await result(ran("cancelled"), ran("skipped"), ran(null, { status: "in_progress" }), ran("failure")), "failure");
+  assert.equal(await result(ran("cancelled")), undefined);
 });
 
-test("a pull request's run does not count, also from a fork's main", () => {
+test("a run GitHub had no machine for says nothing, until it happens five times in a row", async () => {
+  const mac = { name: "macOS", conclusion: "cancelled", runner_name: "", steps: [] };
+  const none = ran("failure", { jobs: [mac, { name: "Linux", conclusion: "skipped" }] });
+  assert.equal(await result(none, ran("success")), "success");
+  assert.equal(await result(none, none, none, none), undefined);
+  assert.equal(await result(none, none, none, none, none, ran("success")), "failure");
+  assert.equal(await result(ran("failure", { jobs: [mac, ...failedJobs] }), ran("success")), "failure");
+  assert.equal(await result(ran("failure", { jobs: [{ ...mac, runner_name: "x", steps: [{}] }] }), ran("success")), "failure");
+  assert.equal(await result(ran("startup_failure", { jobs: [] }), ran("success")), "startup_failure");
+  assert.match(failingBody("Install test", none, none.jobs), /`macOS` \(GitHub had no machine for it\)/);
+});
+
+test("a pull request's run does not count, also from a fork's main", async () => {
   const fork = { head_repository: { full_name: "x/r" } };
-  assert.equal(result(ran("failure", { event: "pull_request" }), ran("failure", fork), ran("success")), "success");
+  assert.equal(await result(ran("failure", { event: "pull_request" }), ran("failure", fork), ran("success")), "success");
 });
 
 test("only drafts older than six hours are left over", () => {
