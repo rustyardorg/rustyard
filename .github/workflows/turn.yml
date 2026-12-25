@@ -8,6 +8,8 @@ name: Whose turn
 # Checks passed ends after each workflow of a pull request, so this one listens
 # to that and not to the workflows themselves. After a push to main it runs
 # once, after Registry, because a merge can give another pull request a conflict.
+# Triage starts on every comment and mostly ends as skipped, but a comment can
+# change whose turn it is, so those runs count too.
 on:
   workflow_run:
     workflows: [Triage, New app check, Registry, Checks passed]
@@ -23,6 +25,7 @@ jobs:
     name: Label
     if: >-
       github.event_name != 'workflow_run' ||
+      github.event.workflow_run.event == 'issue_comment' ||
       (github.event.workflow_run.conclusion != 'skipped' &&
         (github.event.workflow.name == 'New app check' || github.event.workflow.name == 'Checks passed' ||
           !startsWith(github.event.workflow_run.event, 'pull_request')))
