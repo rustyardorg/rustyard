@@ -1,0 +1,28 @@
+name = "Papermoth"
+repository = "https://github.com/CosmicSharts/Papermoth"
+category = "productivity"
+description = "A free PDF editor with no account and nothing uploaded. Edit text and pictures, fill in and make forms, sign, comment, combine, compare, scan and recognize text, with classic menus and small toolbars."
+icon = "https://raw.githubusercontent.com/CosmicSharts/Papermoth/HEAD/pictures/icon.png"
+alternatives_to = [
+  { name = "acrobat", relation = "partial",
+    notes = "Edits text and pictures, fills in and makes forms, signs, comments, redacts, combines, compares, scans and recognizes text, all on your computer. Missing: saving as PDF/A, making a PDF from a web address, spell checking, smart card signing, XFA forms and scripts inside PDFs. It is version 0.1. Keep Acrobat if you need any of those. Compared from both programs' documentation, not by running them side by side.",
+    compared_on = "macos",
+    checked = "2026-12-25" },
+]
+binaries = ["papermoth", "papermoth-cli"]
+gui = true
+keywords = ["pdf editor", "ocr", "scanner", "e-signature", "redaction", "merge pdf", "split pdf", "pdf forms", "egui"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Papermoth-*-Windows.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Papermoth-*-Mac.dmg"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "Papermoth-*-Linux.tar.gz"
+arches = ["x86_64"]
