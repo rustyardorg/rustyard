@@ -172,13 +172,35 @@ mod tests {
         files
     }
 
+    fn workspace_version() -> String {
+        let manifest = std::fs::read_to_string(repository().join("Cargo.toml")).unwrap();
+        let (_, section) = manifest.split_once("[workspace.package]").unwrap();
+        let (_, value) = section.split_once("\nversion = \"").unwrap();
+        value.split_once('"').unwrap().0.into()
+    }
+
+    fn shared_crates(lock: &str) -> Vec<(&str, &str)> {
+        let lines: Vec<&str> = lock.lines().collect();
+        lines
+            .windows(2)
+            .filter_map(|pair| {
+                let name = pair[0].strip_prefix("name = \"")?.strip_suffix('"')?;
+                let version = pair[1].strip_prefix("version = \"")?.strip_suffix('"')?;
+                ["rustyard-api", "rustyard-core"]
+                    .contains(&name)
+                    .then_some((name, version))
+            })
+            .collect()
+    }
+
     #[test]
-    fn every_lockfile_that_names_a_workspace_crate_is_updated_and_committed() {
+    fn every_lockfile_that_names_a_workspace_crate_is_updated_committed_and_current() {
         let root = repository();
         let folders = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap());
         let names = folders
             .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name().into_string().unwrap());
+        let version = workspace_version();
         let mut found = Vec::new();
         for folder in names.chain([".".to_string()]) {
             let Ok(lock) = std::fs::read_to_string(root.join(&folder).join("Cargo.lock")) else {
@@ -192,6 +214,12 @@ mod tests {
                 format!("{folder}/Cargo.lock")
             };
             assert_eq!(names_ours, committed_by_a_release().contains(&file), "{file}");
+            for (name, locked) in shared_crates(&lock) {
+                assert_eq!(
+                    locked, version,
+                    "{file} is stale: it has {name} {locked}. Run `cargo xtask set-version {version}`"
+                );
+            }
             found.push(folder);
         }
         assert!(WORKSPACES.iter().all(|w| found.iter().any(|f| f == w)), "{found:?}");
