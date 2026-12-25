@@ -10,6 +10,8 @@ on:
     paths:
       - "link-worker/**"
       - ".github/workflows/link-worker.yml"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read
