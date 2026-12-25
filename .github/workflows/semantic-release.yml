@@ -7,8 +7,9 @@ name: Semantic Release
 # A tag pushed with GITHUB_TOKEN starts no other workflow, so release.yml is
 # called from here rather than by its tag trigger.
 #
-# Tests run in CI (ci.yml), not here: a release waits until the newest CI run
-# that finished on main has passed.
+# Tests run in CI (ci.yml), not here. Nothing is released while the newest CI
+# run that finished on main is red. That run can be older than the released
+# commit; the run's summary then says so.
 on:
   schedule:
     - cron: "23 9 * * *"
@@ -51,26 +52,39 @@ jobs:
           fetch-depth: 0
       # CI skips commits that change no code, and a newer push cancels the run
       # before it. So this looks for the newest run with a result, whichever
-      # commit on main it tested.
+      # commit on main it tested. It does not wait for a newer run that is
+      # still going, but says that there is one.
       - name: Did CI pass on main?
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
           IGNORE_CI: ${{ inputs.ignore_ci == true }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
-            --jq '.workflow_runs[] | select(.conclusion | IN("cancelled", "skipped", "neutral", "stale") | not)
-              | [.head_sha, .conclusion, .html_url] | @tsv' > runs.tsv
-          sha="" result=missing url=""
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+            --jq '.workflow_runs[]
+              | [.head_sha, (if .status == "completed" then .conclusion else "unfinished" end), .html_url]
+              | @tsv' > runs.tsv
+          sha="" result=missing url="" newer=""
           while IFS=$'\t' read -r run_sha run_result run_url; do
-            if git merge-base --is-ancestor "$run_sha" HEAD 2> /dev/null; then
-              sha=$run_sha result=$run_result url=$run_url
-              break
-            fi
+            git merge-base --is-ancestor "$run_sha" HEAD 2> /dev/null || continue
+            case "$run_result" in
+              unfinished | cancelled | skipped | neutral | stale)
+                newer=${newer:-"$run_url ($run_result)"}
+                ;;
+              *)
+                sha=$run_sha result=$run_result url=$run_url
+                break
+                ;;
+            esac
           done < runs.tsv
           rm runs.tsv
           if [ "$result" = success ]; then
             echo "CI passed on ${sha::8}: $url"
+            if [ -n "$newer" ]; then
+              untested="CI passed on ${sha::8}, but has no result yet for the newest code after it: $newer. Commits since then: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$sha...$(git rev-parse HEAD)"
+              echo "::notice title=The newest commits have no CI result::$untested"
+              echo "**The newest commits have no CI result.** $untested" >> "$GITHUB_STEP_SUMMARY"
+            fi
             echo "release=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
