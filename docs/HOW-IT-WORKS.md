@@ -238,7 +238,7 @@ index.json ──(Site workflow)──▶ rustyard.store/api/v1/*.json ──▶
 
 The Worker is Rust compiled to WebAssembly: `worker/` is a thin shell around `crates/api`, which answers with `crates/core`'s own search and records, so the API ranks exactly like `rustyard search`. It reads only `index.json`, holds it in memory, installs nothing and does not log queries.
 
-**How new registry data reaches agents.** A registry change starts the Registry workflow, which publishes `index.json`; the Site workflow then rebuilds rustyard.store, `/api/v1` included, so a pulled app disappears from every file. GitHub Pages caches files for up to 10 minutes, and the Worker checks for a new version at most every 10 minutes. It keeps its last good copy when the new one is missing, broken, too large or less than half the size. `rustyard mcp` reads the registry release directly: before every install or update, and at most hourly for searches. The records (`crates/core/src/api.rs`) carry `"schema": 1`; within a schema version fields are only added.
+**How new registry data reaches agents.** A registry change starts the Registry workflow, which publishes `index.json` and starts the Site workflow; that rebuilds rustyard.store, `/api/v1` included, so a pulled app disappears from every file. GitHub Pages caches files for up to 10 minutes, and the Worker checks for a new version at most every 10 minutes. It keeps its last good copy when the new one is missing, broken, too large or less than half the size. `rustyard mcp` reads the registry release directly: before every install or update, and at most hourly for searches. The records (`crates/core/src/api.rs`) carry `"schema": 1`; within a schema version fields are only added.
 
 ## Where files go
 

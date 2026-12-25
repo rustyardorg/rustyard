@@ -3,7 +3,8 @@ name: Thanks
 # Thanks the author of a merged pull request with their crew level and stamps
 # (CONTRIBUTING.md#crew-levels-and-stamps). The team and bots get no comment.
 # Then starts the Site workflow, which updates the contributors on the About
-# page and in the README's picture.
+# page, unless the merge leads to a run of it anyway. The README's picture
+# follows within a day (readme-pictures.yml).
 #
 # pull_request_target gives a merged pull request from a fork a token that can
 # comment. The job builds and runs only main's code, and the build gets no token.
@@ -66,5 +67,10 @@ jobs:
           fi
           { echo "$marker"; cat thanks.md; } > comment.md
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@comment.md" > /dev/null
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' || true)
+          if grep -qE '^(registry|crates/core|site)/' <<<"$files"; then
+            echo "The merge itself leads to a Site run."
+            exit 0
+          fi
           gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main ||
             echo "::warning::The Site workflow did not start, so the contributors update with its hourly run"

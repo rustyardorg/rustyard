@@ -131,6 +131,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       id-token: write
       attestations: write
@@ -161,6 +162,15 @@ jobs:
           gh release view registry >/dev/null 2>&1 || gh release create registry --title "Registry index" --notes "Generated through the day by the Registry workflow." --prerelease
           gh release upload registry index.json.gz --clobber
           gh release upload registry index.json index.json.sha256 --clobber
+      # Started here, not by a workflow_run trigger in site.yml: GitHub starts
+      # nothing after a run that a workflow started with its own token, which
+      # is how a release, Compat and the merge label start this one.
+      - name: Rebuild the website from the new index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main ||
+            echo "::warning::The Site workflow did not start, so the website gets this index with its hourly run"
       # One open issue per application. A later run comments only with lines
       # the issue does not have yet, so a hold that lasts days is not repeated.
       - name: Open issues for held applications

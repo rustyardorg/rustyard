@@ -1,10 +1,8 @@
 name: Site
 
+# The Registry workflow starts this once it has published an index. Thanks
+# starts it after a merge that leads to no run of this otherwise.
 on:
-  workflow_run:
-    workflows: [Registry]
-    types: [completed]
-    branches: [main]
   push:
     branches: [main]
     paths: ["site/**", "crates/core/src/bin/rustyard-site.rs", "crates/core/src/bin/rustyard-site/**", "docs/assets/hero.gif", "docs/assets/hero.avif", "docs/assets/hero.png", "crates/rustyard/assets/logo-*.png", "crates/site-web/**", "crates/xtask/src/site_web.rs", "Cargo.lock", ".github/workflows/site.yml"]
@@ -30,7 +28,6 @@ jobs:
   # run adds a line per new star at the time it sees it, and drops the newest
   # lines when stars are taken back.
   stars:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -69,7 +66,8 @@ jobs:
 
   build:
     needs: stars
-    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    # Without an `if`, a failed stars job would skip this one too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
