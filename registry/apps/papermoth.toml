@@ -15,7 +15,7 @@ keywords = ["pdf editor", "ocr", "scanner", "e-signature", "redaction", "merge p
 
 [install.windows]
 type = "zip"
-asset_pattern = "Papermoth-*-Windows.zip"
+asset_pattern = "Papermoth-*-Windows*.zip"
 arches = ["x86_64"]
 
 [install.macos]
@@ -24,5 +24,5 @@ asset_pattern = "Papermoth-*-Mac.dmg"
 
 [install.linux]
 type = "tar.gz"
-asset_pattern = "Papermoth-*-Linux.tar.gz"
+asset_pattern = "Papermoth-*-Linux*.tar.gz"
 arches = ["x86_64"]
