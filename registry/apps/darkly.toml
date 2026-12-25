@@ -3,3 +3,7 @@ repository = "https://github.com/darkly-art/darkly"
 description = "A painting program for artists."
 category = "productivity"
 gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "Darkly-*-windows-*.exe"
