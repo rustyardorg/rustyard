@@ -1,7 +1,0 @@
-name = "llmtrim"
-repository = "https://github.com/fkiene/llmtrim"
-description = "A local proxy that reads and shortens your requests to language model APIs. Its setup makes your tools trust its own certificate, so it can intercept that traffic, and starts it at login."
-category = "development"
-
-[packages]
-cargo = "llmtrim"

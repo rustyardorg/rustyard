@@ -1,7 +1,0 @@
-name = "RSigma"
-repository = "https://github.com/timescale/rsigma"
-description = "Checks, converts and runs Sigma detection rules."
-category = "development"
-
-[packages]
-cargo = "rsigma"
