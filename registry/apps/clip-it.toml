@@ -1,0 +1,17 @@
+name = "Clip it!"
+repository = "https://github.com/Aplex1234/Clip-It-Software"
+description = "Instant replay and game clipper for Windows. Saves the last moments of your game when you press a hotkey, say \"clip that\" or laugh, with a built-in clip library and editor. Voice and sound detection run offline."
+category = "productivity"
+alternatives_to = [
+  { name = "medal", relation = "partial", notes = "Covers clipping with a hotkey, controller button or voice command, automatic clips of laughs and other reactions, full recordings, screenshots, a clip library and a basic editor, all saved locally without an account. Missing: automatic clips of in-game events such as kills, cloud storage, share links, the social feed and the mobile app. Keep Medal for those.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "nvidia-app", relation = "partial", notes = "Covers ShadowPlay's Instant Replay, manual recording and screenshots on NVIDIA, AMD or Intel graphics cards. Missing: broadcasting, game filters, the performance overlay, driver updates and game optimisation. Keep the NVIDIA App for those.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "obs-studio", relation = "partial", notes = "Covers the replay buffer and recording a display with microphone, game and chat audio. Missing: streaming, scenes, webcams and other sources, filters, plugins, and macOS and Linux. Keep OBS Studio if you need any of those.", compared_on = "windows", checked = "2026-12-24" },
+]
+icon = "https://raw.githubusercontent.com/Aplex1234/Clip-It-Software/HEAD/Clip%20it!/assets/icon.png"
+gui = true
+keywords = ["shadowplay", "clips", "clipping", "replay buffer", "voice commands", "screen recorder", "highlights", "gaming"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "ClipIt-Setup-*.exe"
+arches = ["x86_64"]
