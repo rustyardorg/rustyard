@@ -288,7 +288,7 @@ cargo test --workspace
 cargo xtask comments
 ```
 
-Linux needs `libxkbcommon-dev` and `libwayland-dev` to build the app. CI runs the checks on Windows, macOS and Linux.
+Linux needs `libxkbcommon-dev` and `libwayland-dev` to build the app. CI runs the checks on Windows, macOS and Linux. Everyone builds with the Rust version in `rust-toolchain.toml`: rustup installs it when you first run `cargo`, and CI uses the same one.
 
 - **No comments.** The code says what it does. `cargo xtask comments` checks it, and [the few exceptions](docs/DEVELOPMENT.md#comments) need a marker.
 - **Keep it small.** A new dependency, module or abstraction needs a reason a reviewer can check. Say it in the pull request.
