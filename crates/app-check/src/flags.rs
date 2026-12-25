@@ -192,7 +192,7 @@ fn scan(name: &str, text: &str, priority: &Priority, rust: bool) -> Vec<String> 
     for (i, line) in text.lines().enumerate() {
         let at = || format!("`{}:{}`", crate::plain(name), i + 1);
         if (rust || script)
-            && let Some(e) = EXFIL.iter().find(|e| line.contains(*e))
+            && let Some(e) = EXFIL.iter().find(|e| names_site(line, e))
         {
             out.push(format!("{}: sends to {e}", at()));
         }
@@ -243,6 +243,14 @@ const IMAGES: &[&str] = &[
     "AAABAA",
 ];
 
+fn names_site(line: &str, site: &str) -> bool {
+    let is_host = site.contains('.') && !site.contains('/');
+    line.match_indices(site).any(|(at, _)| {
+        let next = line[at + site.len()..].chars().next();
+        !is_host || !next.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 fn longest_blob(line: &str) -> usize {
     let mut best = 0;
     let mut run = 0;
@@ -273,6 +281,31 @@ mod tests {
         assert!(f[0].contains("`src/sync.rs:1`: sends to discord.com/api/webhooks"));
         assert!(f[1].contains("credentials store (Login Data)"));
         assert!(flags("src/x.rs", "let u = \"https://webhook.site/abc\";", Priority::Other).len() == 1);
+    }
+
+    #[test]
+    fn a_field_that_starts_like_an_upload_site_is_not_one() {
+        let count = |line: &str| flags("src/x.rs", line, Priority::Other).len();
+        for line in [
+            "if doc.text() != Some(&transfer.shown[to]) {",
+            "transfer.shutdown();",
+            "self.interact.shape",
+        ] {
+            assert_eq!(count(line), 0, "{line}");
+        }
+        for line in [
+            "\"https://transfer.sh/x\"",
+            "\"transfer.sh\"",
+            "curl transfer.sh:443",
+            "\"https://a.ngrok.io\"",
+            "let host = \"transfer.sh\"; transfer.shown = true;",
+            "transfer.shown = true; let host = \"transfer.sh\";",
+            "\"https://requestbin.com/x\"",
+            "\"https://requestbins.example\"",
+            "\"https://pastebin.com/raw/x\"",
+        ] {
+            assert_eq!(count(line), 1, "{line}");
+        }
     }
 
     #[test]
