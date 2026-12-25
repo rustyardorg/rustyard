@@ -1,8 +1,0 @@
-name = "RustZX"
-repository = "https://github.com/rustzx/rustzx"
-description = "A ZX Spectrum emulator."
-category = "games"
-gui = true
-
-[packages]
-cargo = "rustzx"
