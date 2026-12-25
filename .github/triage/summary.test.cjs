@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { plain, render, run } = require("./summary.cjs");
-const { READY } = require("./turn.cjs");
+const { READY, OWN_CHECKS } = require("./turn.cjs");
 
 const MAINTAINER = "waiting on maintainer";
 const GREEN = { malware: "SUCCESS", passed: "SUCCESS" };
@@ -23,6 +23,15 @@ test("ready to merge needs both statuses green", () => {
     assert.match(section({ turns: [waits(1, changes)] }, "Ready to merge"), /\(0\)/);
     assert.match(section({ turns: [waits(1, changes)] }, "Needs a decision"), /#1\].*is not green/);
   }
+});
+
+test("a pull request that changes its own checks needs a decision until a maintainer accepts it", () => {
+  const own = { turns: [waits(1, { passedWhy: OWN_CHECKS })] };
+  assert.match(section(own, "Ready to merge"), /\(0\)/);
+  assert.match(section(own, "Needs a decision"), /#1\].*: it changes the workflows that check it/);
+  assert.match(section({ turns: [waits(1, { passedWhy: "All checks passed. A maintainer accepted this commit" })] }, "Ready to merge"), /#1\]/);
+  const stopped = { turns: [waits(1, { passed: "PENDING", passedWhy: "A maintainer must accept this commit: @x" })] };
+  assert.match(section(stopped, "Needs a decision"), /is not green: `A maintainer must accept this commit: @x`/);
 });
 
 test("a decision names the checks and links the report, without its text", () => {

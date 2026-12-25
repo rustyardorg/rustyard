@@ -6,6 +6,12 @@ name: Checks passed
 # reads which workflows have to run from their own `paths:`, so there is no
 # second list to keep up to date.
 #
+# When a pull request stops one of main's workflows from running on it, or
+# GitHub does not show enough to decide, the status stays pending until a
+# maintainer has read the change and accepts that commit: run this workflow by
+# hand with the commit. A new commit has to be accepted again. That never hides
+# a run that failed or has not finished.
+#
 # It does not wait for the New app check, which has the `Malware check` status
 # of its own and waits for these workflows before it merges.
 #
@@ -31,10 +37,14 @@ on:
       - Worker
       - Workflows
     types: [completed]
-  # Sets what a failed run of this workflow left out, on every open pull request.
+  # Sets what a failed run of this workflow left out, on every open pull
+  # request. GitHub skips many scheduled runs, so that can take hours.
   schedule:
     - cron: "53 * * * *"
   workflow_dispatch:
+    inputs:
+      accept:
+        description: "Accept this commit (all 40 characters), after reading what the status says about it"
 
 permissions: {}
 
@@ -46,9 +56,11 @@ jobs:
       contains(fromJSON('["pull_request", "pull_request_target", "dynamic"]'), github.event.workflow_run.event)
     # Of the jobs that wait, GitHub keeps the newest, and that one sees every
     # workflow that ended before it. Cancelling the one in progress could leave
-    # an old status behind.
+    # an old status behind. An accepted commit has a group of its own, so that
+    # a workflow that ends cannot take its place. Jobs in different groups can
+    # look at the same commit: checks.cjs reads again after it writes.
     concurrency:
-      group: checks-passed-${{ github.event.workflow_run.head_sha || 'all' }}
+      group: checks-passed-${{ github.event.workflow_run.head_sha || (inputs.accept && format('accept-{0}', inputs.accept)) || 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

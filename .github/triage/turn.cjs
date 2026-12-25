@@ -6,6 +6,7 @@ const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 const REVIEW_COMMENT = "<!-- rustyard-review -->";
 const MALWARE_STATUS = "Malware check";
 const CHECKS_STATUS = "Checks passed";
+const OWN_CHECKS = "All checks passed. This pull request changes the workflows that check it";
 const READY = "ready to review or merge";
 
 const QUERY = `query($owner: String!, $repo: String!, $cursor: String) {
@@ -25,7 +26,7 @@ const QUERY = `query($owner: String!, $repo: String!, $cursor: String) {
         commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
           __typename
           ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
-          ... on StatusContext { context state createdAt }
+          ... on StatusContext { context state description createdAt }
         } } } } } }
       }
     }
@@ -35,7 +36,7 @@ const QUERY = `query($owner: String!, $repo: String!, $cursor: String) {
 function simplify(node, defaultBranch) {
   const { commit } = node.commits.nodes[0];
   const contexts = commit.statusCheckRollup?.contexts.nodes ?? [];
-  const status = (name) => contexts.find((c) => c.context === name)?.state;
+  const status = (name) => contexts.find((c) => c.context === name);
   return {
     number: node.number,
     title: node.title,
@@ -67,8 +68,9 @@ function simplify(node, defaultBranch) {
       .sort()
       .at(-1),
     checks: latestChecks(contexts),
-    malware: status(MALWARE_STATUS),
-    passed: status(CHECKS_STATUS),
+    malware: status(MALWARE_STATUS)?.state,
+    passed: status(CHECKS_STATUS)?.state,
+    passedWhy: status(CHECKS_STATUS)?.description,
   };
 }
 
@@ -165,4 +167,4 @@ async function run({ github, context, core, dryRun = false }) {
   return turns;
 }
 
-module.exports = { turn, latestChecks, appCheck, run, MAINTAINER, READY, CHECKS_STATUS, MALWARE_STATUS };
+module.exports = { turn, latestChecks, appCheck, run, MAINTAINER, READY, CHECKS_STATUS, MALWARE_STATUS, OWN_CHECKS };

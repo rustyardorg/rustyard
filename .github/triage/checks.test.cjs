@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { decide, withEnded, run } = require("./checks.cjs");
+const { OWN_CHECKS } = require("./turn.cjs");
 const { readAll } = require("./workflows.cjs");
 
 const rules = readAll();
@@ -102,7 +103,13 @@ test("listens to every workflow that runs on pull requests, except the New app c
   assert.ok(["opened", "reopened", "synchronize"].every((type) => triaged.types.includes(type)) && !triaged.paths);
 });
 
-function github({ pulls, files, runs, statuses = [], contents = {} }) {
+const BOT = "github-actions[bot]";
+const HEAD = { sha: "abc", ref: "change", repo: { id: 5 }, user: { login: "ann" } };
+const pull = { number: 1, html_url: "https://github.com/o/r/pull/1", head: HEAD, base: { ref: "main" } };
+const own = (r) => ({ head_branch: HEAD.ref, head_repository: HEAD.repo, ...r });
+
+/** GitHub as one job sees it. `runs` can be a function, to change between two reads. */
+function github({ pulls = [pull], files, runs, statuses = [], contents = {}, baseChangedAt, siblings = [] }) {
   const set = [];
   const answer = (data) => async () => ({ data });
   const rest = {
@@ -111,54 +118,158 @@ function github({ pulls, files, runs, statuses = [], contents = {} }) {
       get: async ({ pull_number }) => ({ data: { changed_files: files.length, ...pulls.find((p) => p.number === pull_number) } }),
       listFiles: answer(files),
     },
-    actions: { listWorkflowRunsForRepo: answer(runs) },
+    actions: { listWorkflowRunsForRepo: async () => ({ data: typeof runs === "function" ? runs() : runs }) },
     repos: {
-      listCommitStatusesForRef: answer(statuses),
-      createCommitStatus: async (status) => set.push(status),
+      listCommitStatusesForRef: async () => ({ data: [...statuses] }),
+      createCommitStatus: async (status) => {
+        set.push(status);
+        statuses.unshift({ ...status, creator: { login: BOT } });
+      },
       getContent: async ({ path }) => ({ data: { content: Buffer.from(contents[path]).toString("base64") } }),
     },
   };
-  return { set, rest, paginate: async (call, args) => (await call(args)).data };
+  const repository = {
+    pullRequest: { timelineItems: { nodes: baseChangedAt ? [{ createdAt: baseChangedAt }] : [] } },
+    pullRequests: { nodes: siblings },
+  };
+  return { set, rest, graphql: async () => ({ repository }), paginate: async (call, args) => (await call(args)).data };
 }
-const pull = { number: 1, html_url: "https://github.com/o/r/pull/1", head: { sha: "abc" }, base: { ref: "main" } };
-const context = (workflow_run) => ({ repo: { owner: "o", repo: "r" }, payload: { workflow_run } });
-const core = { info() {} };
+const context = (workflow_run, inputs) => ({ repo: { owner: "o", repo: "r" }, actor: "mia", payload: { workflow_run, inputs } });
+const core = { info() {}, warning() {}, setFailed() {} };
+const judge = async (world, ...payload) => {
+  const fake = github(world);
+  await run({ github: fake, context: context(...payload), core });
+  return fake.set;
+};
+const app = [{ filename: APP[0], status: "added" }];
+const green = [triage, ran("registry", "success")].map(own);
 
 test("sets the status on the newest commit, once", async () => {
-  const files = [{ filename: APP[0], status: "added" }];
-  const world = { pulls: [pull], files, runs: [triage, ran("registry", "success")] };
-  const first = github(world);
-  await run({ github: first, context: context(), core });
-  assert.equal(first.set.length, 1);
-  assert.deepEqual([first.set[0].sha, first.set[0].context, first.set[0].state], ["abc", "Checks passed", "success"]);
+  const world = { files: app, runs: green, statuses: [] };
+  const [first, ...more] = await judge(world);
+  assert.deepEqual([first.sha, first.context, first.state, more.length], ["abc", "Checks passed", "success", 0]);
+  assert.deepEqual(await judge(world), []);
 
-  const again = github({ ...world, statuses: [first.set[0]] });
-  await run({ github: again, context: context(), core });
-  assert.equal(again.set.length, 0);
+  const old = { id: 9, head_sha: "older", ...own(ran("registry", "cancelled")) };
+  assert.deepEqual(await judge({ files: app, runs: green }, old), []);
+});
 
-  const old = github(world);
-  await run({ github: old, context: context({ id: 9, head_sha: "older", ...ran("registry", "cancelled") }), core });
-  assert.equal(old.set.length, 0);
+test("says nothing about a commit that a newer one replaced while it ran", async () => {
+  const fake = github({ files: app, runs: green });
+  fake.rest.pulls.get = async () => ({ data: { ...pull, changed_files: 1, head: { ...HEAD, sha: "newer" } } });
+  await run({ github: fake, context: context(), core });
+  assert.deepEqual(fake.set, []);
+});
+
+test("a job that read before another one wrote corrects itself", async () => {
+  const statuses = [];
+  let reads = 0;
+  const running = [triage, ran("registry", null)].map(own);
+  const slow = github({ files: app, statuses, runs: () => (reads++ === 0 ? running : green) });
+  const write = slow.rest.repos.createCommitStatus;
+  slow.rest.repos.createCommitStatus = async (status) => {
+    if (slow.set.length === 0) await judge({ files: app, runs: green, statuses });
+    await write(status);
+  };
+  await run({ github: slow, context: context(), core });
+  assert.deepEqual(slow.set.map((s) => s.state), ["pending", "success"]);
+  assert.equal(statuses[0].state, "success");
 });
 
 test("is not green when GitHub leaves out changed files", async () => {
   const files = [{ filename: "docs/FAQ.md", status: "modified" }];
-  const world = github({ pulls: [{ ...pull, changed_files: 2 }], files, runs: [triage] });
-  await run({ github: world, context: context(), core });
-  assert.equal(world.set[0].state, "pending");
+  const [status] = await judge({ pulls: [{ ...pull, changed_files: 2 }], files, runs: [triage] });
+  assert.equal(status.state, "pending");
+  assert.match(status.description, /must accept this commit: GitHub does not list/);
 });
 
-test("a workflow the pull request changes follows its own rules, and the status says so", async () => {
-  const path = ".github/workflows/comments.yml";
-  const files = [{ filename: path, status: "modified" }, { filename: "a.css", status: "added" }];
-  const contents = { [path]: "name: Comments\non:\n  pull_request:\n    paths: [other]\njobs:\n" };
-  const runs = [triage, ran("ci", "success"), ran("workflows", "success"), ran("codeql", "success")];
-  const world = github({ pulls: [pull], files, runs, contents });
-  await run({ github: world, context: context(), core });
-  assert.equal(world.set[0].state, "success");
-  assert.match(world.set[0].description, /changes the workflows/);
+const workflowsChanged = (path, contents, runs, more = []) => ({
+  files: [{ filename: path, status: contents ? "modified" : "removed" }, ...more],
+  contents: { [path]: contents },
+  runs: runs.map(own),
+});
 
-  const broken = github({ pulls: [pull], files, runs, contents: { [path]: "name: Comments\non: push\n" } });
-  await run({ github: broken, context: context(), core });
-  assert.equal(broken.set[0].state, "pending");
+test("a pull request that changes a workflow that checks it says so", async () => {
+  const path = ".github/workflows/comments.yml";
+  const on = "name: Comments\non:\n  pull_request:\n    paths: [other]\njobs:\n";
+  const runs = [triage, ran("ci", "success"), ran("workflows", "success"), ran("codeql", "success"), ran("comments", "success")];
+  const [status] = await judge(workflowsChanged(path, on, runs));
+  assert.deepEqual([status.state, status.description], ["success", OWN_CHECKS]);
+});
+
+test("a workflow that the pull request stops from running needs a maintainer", async () => {
+  const path = ".github/workflows/ci.yml";
+  const code = [{ filename: CODE[0], status: "modified" }];
+  const others = [triage, ...required(CODE), ran("workflows", "success"), ran("comments", "success")].filter((r) => !r.path.endsWith("/ci.yml"));
+  for (const contents of ["name: CI\non:\n  pull_request:\n    paths: [other]\njobs:\n", "name: CI\non:\n  workflow_dispatch:\n", null]) {
+    const [status] = await judge(workflowsChanged(path, contents, others, code));
+    assert.deepEqual([status.state, status.description], ["pending", "A maintainer must accept this commit: it stops CI from running"]);
+  }
+  const [failed] = await judge(workflowsChanged(path, null, [...others, ran("x", "failure")], code));
+  assert.equal(failed.state, "failure");
+});
+
+test("a trigger it cannot read needs a maintainer only when the workflow did not run", async () => {
+  const path = ".github/workflows/new.yml";
+  const runs = [triage, ran("ci", "success"), ran("workflows", "success"), ran("codeql", "success"), ran("comments", "success")];
+  const on = "name: New\non: [push, pull_request]\n";
+  const [without] = await judge(workflowsChanged(path, on, runs));
+  assert.deepEqual([without.state, without.description], ["pending", "A maintainer must accept this commit: cannot tell what has to run (new.yml)"]);
+  const [ranToo] = await judge(workflowsChanged(path, on, [...runs, ran("new", "success")]));
+  assert.deepEqual([ranToo.state, ranToo.description], ["success", OWN_CHECKS]);
+});
+
+test("a maintainer accepts one commit, and that hides no run", async () => {
+  const sha = "a".repeat(40);
+  const pulls = [{ ...pull, changed_files: 2, head: { ...HEAD, sha } }];
+  const files = [{ filename: "docs/FAQ.md", status: "modified" }];
+  const world = (runs) => ({ pulls, files, runs: runs.map(own), statuses: [] });
+
+  const accepted = world([triage]);
+  const [record, status] = await judge(accepted, undefined, { accept: sha });
+  assert.deepEqual([record.context, record.sha, record.state], ["Checks accepted", sha, "success"]);
+  assert.deepEqual([status.context, status.state], ["Checks passed", "success"]);
+  assert.match(status.description, /A maintainer accepted this commit: GitHub does not list/);
+  assert.deepEqual(await judge(accepted, { id: 1, run_attempt: 1, head_sha: sha, ...own(triage) }), []);
+
+  const [, red] = await judge(world([triage, ran("ci", "failure")]), undefined, { accept: sha });
+  assert.equal(red.state, "failure");
+  const [, unfinished] = await judge(world([triage, ran("ci", null)]), undefined, { accept: sha });
+  assert.equal(unfinished.state, "pending");
+});
+
+test("only an open pull request's newest commit can be accepted, and only by this workflow", async () => {
+  const failures = [];
+  const fake = github({ files: app, runs: green });
+  await run({ github: fake, context: context(undefined, { accept: "abcd" }), core: { ...core, setFailed: (text) => failures.push(text) } });
+  assert.deepEqual([failures.length, fake.set.length], [1, 0]);
+
+  const statuses = [{ context: "Checks accepted", state: "success", creator: { login: "ann" } }];
+  const [status] = await judge({ pulls: [{ ...pull, changed_files: 2 }], files: [{ filename: "a.md", status: "added" }], runs: [triage], statuses });
+  assert.equal(status.state, "pending");
+});
+
+test("a run for another pull request with the same commit does not count", async () => {
+  const failed = own(ran("registry", "failure"));
+  const elsewhere = { head_branch: "copy", created_at: LATE };
+  const [status] = await judge({ files: app, runs: [{ ...ran("registry", "success"), head_repository: HEAD.repo, ...elsewhere }, failed] });
+  assert.equal(status.state, "failure");
+  const [none] = await judge({ files: app, runs: [own(triage), { ...ran("registry", "success"), head_repository: { id: 6 }, head_branch: HEAD.ref }] });
+  assert.equal(none.description, "Has not started: Registry");
+});
+
+test("with another base for the same branch, a newer run does not replace a failed one", async () => {
+  const runs = [own(ran("registry", "success", { created_at: LATE })), own(ran("registry", "failure"))];
+  const sibling = (login, baseRefName) => ({ baseRefName, headRepositoryOwner: { login } });
+  const state = async (siblings) => (await judge({ files: app, runs, siblings }))[0].state;
+  assert.equal(await state([sibling("ann", "main")]), "success");
+  assert.equal(await state([sibling("bob", "other")]), "success");
+  assert.equal(await state([sibling("ann", "main"), sibling("ann", "other")]), "failure");
+});
+
+test("runs from before the base changed do not count", async () => {
+  const [old] = await judge({ files: app, runs: green, baseChangedAt: LATE });
+  assert.equal(old.description, "Has not started: Registry");
+  const again = own(ran("registry", "success", { created_at: "2026-01-01T00:02:00Z" }));
+  assert.equal((await judge({ files: app, runs: [...green, again], baseChangedAt: LATE }))[0].state, "success");
 });

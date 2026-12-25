@@ -1,4 +1,4 @@
-const { appCheck, MAINTAINER, READY } = require("./turn.cjs");
+const { appCheck, MAINTAINER, READY, OWN_CHECKS } = require("./turn.cjs");
 
 const TITLE = "Maintainer summary";
 const BOT = "github-actions[bot]";
@@ -45,7 +45,10 @@ function decision(pr, next, waitsForApproval) {
   if (known.length > 0) reasons.push(`New app check: ${known.join(", ")}`);
   if (next.why !== READY) reasons.push(plain(next.why));
   if (reasons.length === 0 && pr.malware !== "SUCCESS") reasons.push("`Malware check` is not green");
-  if (reasons.length === 0 && pr.passed !== "SUCCESS" && !waitsForApproval) reasons.push("`Checks passed` is not green");
+  if (reasons.length === 0 && pr.passed !== "SUCCESS" && !waitsForApproval) {
+    reasons.push(`\`Checks passed\` is not green${pr.passedWhy ? `: ${plain(pr.passedWhy)}` : ""}`);
+  }
+  if (pr.passedWhy === OWN_CHECKS) reasons.push("it changes the workflows that check it");
   if (reasons.length === 0) return null;
   const report = app.url && pr.malware !== "SUCCESS" ? ` ([report](${redirect(app.url)}))` : "";
   return `${reasons.join("; ")}${report}`;
