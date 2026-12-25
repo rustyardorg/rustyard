@@ -1,11 +1,8 @@
 name = "http"
 repository = "https://github.com/thecoshman/http"
-description = "A small HTTP server for sharing a folder from the command line."
+description = "A small HTTP server for sharing a folder from the command line. Its command is httplz."
 category = "server"
-binaries = ["http"]
-
-[packages]
-cargo = "https"
+binaries = ["httplz"]
 
 [install.windows]
 type = "binary"

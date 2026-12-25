@@ -5,3 +5,11 @@ category = "productivity"
 
 [packages]
 cargo = "kanban-cli"
+
+[install.macos]
+type = "cargo"
+package = "kanban-cli"
+
+[install.linux]
+type = "cargo"
+package = "kanban-cli"
