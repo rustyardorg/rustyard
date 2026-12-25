@@ -20,4 +20,3 @@ arches = ["x86_64"]
 type = "zip"
 asset_pattern = "renver-*-windows-x86_64.zip"
 arches = ["x86_64"]
-emulation = false
