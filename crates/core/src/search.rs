@@ -5,6 +5,7 @@ use crate::registry::{App, Incumbent, Index, normal_form, normalize, normalizes_
 use frizbee::{Config, Matcher};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,7 +74,11 @@ pub struct Reading<'a> {
 }
 
 pub fn read<'a>(index: &'a Index, query: &str) -> Reading<'a> {
-    run(index, query, None).1
+    let q = normalize(query);
+    if q.is_empty() {
+        return Reading::default();
+    }
+    found(index, query, &q, None, false).1
 }
 
 fn run<'a>(index: &'a Index, query: &str, os: Option<Os>) -> (Vec<Hit<'a>>, Reading<'a>) {
@@ -81,7 +86,7 @@ fn run<'a>(index: &'a Index, query: &str, os: Option<Os>) -> (Vec<Hit<'a>>, Read
     let (mut hits, reading) = if q.is_empty() {
         (everything(index), Reading::default())
     } else {
-        found(index, query, &q, os)
+        found(index, query, &q, os, true)
     };
     for hit in &mut hits {
         if os.is_some_and(|o| hit.app.supports(o)) {
@@ -110,7 +115,7 @@ fn everything(index: &Index) -> Vec<Hit<'_>> {
         .collect()
 }
 
-fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit<'a>>, Reading<'a>) {
+fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>, rank: bool) -> (Vec<Hit<'a>>, Reading<'a>) {
     let incumbents = Incumbents::new(index);
     let vocabulary = match incumbents.get_normalized(q) {
         Some(_) => Vocabulary::new(&[]),
@@ -123,16 +128,14 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
             .get(query)
             .map(|f| Term::new(f, &words_of(query).collect::<Vec<_>>())),
     };
-    let words: Vec<AppWords> = if several {
-        index
-            .apps
-            .iter()
-            .map(|app| AppWords::new(&incumbents, app, os))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let wanted = several.then(|| Wanted::parse(query, &incumbents, &vocabulary, &words));
+    let words_for = |app| AppWords::new(&incumbents, app, os);
+    let all_words = OnceCell::new();
+    let wanted = several.then(|| {
+        Wanted::parse(query, &incumbents, &vocabulary, |inc, word| {
+            let words = all_words.get_or_init(|| index.apps.iter().map(words_for).collect::<Vec<_>>());
+            names_a_program(inc, word, words)
+        })
+    });
     let one_word: Vec<String> = query
         .split_whitespace()
         .map(normalize)
@@ -149,6 +152,9 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
             ..Reading::default()
         },
     };
+    if !rank {
+        return (Vec::new(), reading);
+    }
     let hits: Vec<Hit> = index
         .apps
         .iter()
@@ -157,7 +163,10 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
             let (whole, whole_replaces) = whole_query(&incumbents, app, q);
             let (score, replaces) = match &wanted {
                 Some(_) if whole > 0 => (whole + WHOLE_ON_TOP, whole_replaces),
-                Some(wanted) => wanted.score(&words[at]),
+                Some(wanted) => match all_words.get() {
+                    Some(words) => wanted.score(&words[at]),
+                    None => wanted.score(&words_for(app)),
+                },
                 None if whole > START_OF_ALIAS => (whole, whole_replaces),
                 None => {
                     let base = by_one_word(app, &one_word);
@@ -572,7 +581,12 @@ struct Wanted<'a> {
 impl<'a> Wanted<'a> {
     const LONGEST_NAME: usize = 4;
 
-    fn parse(query: &str, incumbents: &Incumbents<'a>, vocabulary: &Vocabulary<'a>, apps: &[AppWords]) -> Self {
+    fn parse(
+        query: &str,
+        incumbents: &Incumbents<'a>,
+        vocabulary: &Vocabulary<'a>,
+        is_program: impl Fn(&Incumbent, &str) -> bool,
+    ) -> Self {
         let words: Vec<String> = words_of(query).collect();
         let asks_to_replace =
             |at: usize| REPLACING.contains(&words[at].as_str()) && (at == 0 || words[at - 1] != "and");
@@ -589,7 +603,7 @@ impl<'a> Wanted<'a> {
         let program_at = |i: usize| {
             (1..=Self::LONGEST_NAME.min(words.len() - i)).rev().find_map(|n| {
                 let inc = incumbents.get_normalized(&words[i..i + n].concat())?;
-                (n > 1 || replacing || names_a_program(inc, &words[i], apps)).then_some((inc, n))
+                (n > 1 || replacing || is_program(inc, &words[i])).then_some((inc, n))
             })
         };
         while i < words.len() {
@@ -1242,7 +1256,9 @@ mod tests {
         let incumbents = Incumbents::new(idx);
         let vocabulary = Vocabulary::new(&idx.features);
         let apps: Vec<AppWords> = idx.apps.iter().map(|a| AppWords::new(&incumbents, a, None)).collect();
-        let w = Wanted::parse(q, &incumbents, &vocabulary, &apps);
+        let w = Wanted::parse(q, &incumbents, &vocabulary, |inc, word| {
+            names_a_program(inc, word, &apps)
+        });
         (w.programs.iter().map(|p| p.id.clone()).collect(), w.needs)
     }
 
@@ -1664,6 +1680,23 @@ aliases = ["ai"]
                 ..Query::default()
             },
         )
+    }
+
+    #[test]
+    fn reading_without_ranking_interprets_queries_like_search() {
+        let index = index();
+        for query in [
+            "",
+            "---",
+            "sixel",
+            "unknown",
+            "editor with vi mode, not ai",
+            "grep with tabs",
+            "replace grep with tabs",
+            "visual studio code",
+        ] {
+            assert_eq!(read(&index, query), run(&index, query, None).1, "{query}");
+        }
     }
 
     #[test]
