@@ -2259,7 +2259,7 @@ mod tests {
     }
 
     fn default_line() -> f32 {
-        columns(page_width(chrome::settings().size.width)).1 - 44.0
+        columns(page_width(chrome::settings(None).size.width)).1 - 44.0
     }
 
     fn software_renderer() -> iced::Renderer {
@@ -2503,7 +2503,7 @@ mod tests {
     }
 
     fn card_widths() -> [f32; 3] {
-        let window = chrome::settings();
+        let window = chrome::settings(None);
         [window.min_size.unwrap().width, window.size.width, 1920.0].map(|w| columns(page_width(w)).1)
     }
 
@@ -2572,7 +2572,7 @@ mod tests {
     fn a_card_names_the_first_program_whole_and_how_closely_it_replaces_it() {
         let renderer = software_renderer();
         let index = described();
-        let width = columns(page_width(chrome::settings().size.width)).1;
+        let width = columns(page_width(chrome::settings(None).size.width)).1;
         let mut checked = 0;
         for app in &index.apps {
             let alts = &app.manifest.alternatives_to;

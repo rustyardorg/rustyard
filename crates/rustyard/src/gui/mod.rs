@@ -10,6 +10,7 @@ mod needs;
 mod onboard;
 mod own;
 mod pixels;
+mod place;
 mod progress;
 mod settings;
 #[cfg(windows)]
@@ -24,6 +25,7 @@ use iced::widget::{
     span, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length, Task, Theme, mouse, theme::Mode};
+use place::WindowPlace;
 use progress::{Run, Step};
 use rustyard_core::config::{Config, ThemeChoice};
 use rustyard_core::console::Output;
@@ -104,7 +106,9 @@ pub fn run() -> Result<(), String> {
         .default_font(style::UI)
         .theme(Rustyard::window_theme)
         .subscription(Rustyard::subscription)
-        .window(chrome::settings())
+        .window(chrome::settings(
+            Paths::detect().ok().and_then(|p| WindowPlace::load(&p)),
+        ))
         .run()
         .map_err(|e| e.to_string())
 }
@@ -147,6 +151,12 @@ enum OwnUpdate {
     Idle,
     Running,
     Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leaving {
+    Close,
+    Restart,
 }
 
 #[derive(Debug, Clone)]
@@ -263,6 +273,7 @@ enum Message {
     HomebrewOffer(Option<self_update::Release>),
     ToggleOwnLog,
     Restart,
+    Leave(Leaving, WindowPlace),
     StartMenuDone(Result<Own, String>),
     AddPath,
     PathAdded(Result<String, String>),
@@ -324,6 +335,7 @@ struct Rustyard {
     pending: Vec<install::Update>,
     shown: usize,
     width: f32,
+    place: Option<WindowPlace>,
     run: Option<Run>,
     runs: u64,
     now: std::time::Instant,
@@ -891,6 +903,7 @@ impl Rustyard {
                 .as_deref()
                 .is_some_and(|e| !self_install::is_installed_copy(&paths, e))
             && managed.is_none();
+        let place = WindowPlace::load(&paths);
         let mut state = Rustyard {
             installable,
             start_menu: own,
@@ -933,7 +946,8 @@ impl Rustyard {
             icon_loads: 0,
             pending,
             shown: PAGE,
-            width: 1180.0,
+            width: place.map_or(chrome::SIZE, |p| p.normal_size).width,
+            place,
             run: None,
             runs: 0,
             now: std::time::Instant::now(),
@@ -965,6 +979,7 @@ impl Rustyard {
             Task::done(Message::Recheck),
             Task::done(Message::Scan),
             state.load_icons(),
+            place::restore(place),
         ]);
         (state, tasks)
     }
@@ -977,6 +992,7 @@ impl Rustyard {
         iced::Subscription::batch([
             iced::system::theme_changes().map(Message::SystemTheme),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size.width)),
+            iced::window::close_requests().map(|_| Message::Window(chrome::Op::Close)),
             iced::keyboard::listen().filter_map(shortcut),
             iced::event::listen_with(mouse_shortcut),
             if moving {
