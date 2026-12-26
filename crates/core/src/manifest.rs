@@ -353,7 +353,6 @@ impl Manifest {
         Manager::tools(&all)
     }
 
-    /// Empty means valid.
     pub fn native_only(&self) -> Vec<Os> {
         self.install
             .iter()
@@ -362,6 +361,7 @@ impl Manifest {
             .collect()
     }
 
+    /// Empty means valid.
     pub fn validate(&self) -> Vec<String> {
         let mut p = Vec::new();
         if self.name.trim().is_empty() {
