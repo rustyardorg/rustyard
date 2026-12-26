@@ -1,0 +1,17 @@
+name = "RustyWallpaper"
+repository = "https://github.com/pham-noah/rustywallpaper"
+description = "Live wallpaper engine for Windows: video, images, GIFs, web pages and scene wallpapers, with a studio window and a tray resident."
+category = "system"
+icon = "https://raw.githubusercontent.com/pham-noah/rustywallpaper/HEAD/assets-logo/png/mark-256.png"
+keywords = ["wallpaper", "live-wallpaper", "desktop", "wallpaper-engine", "scene", "video"]
+alternatives_to = [
+  { name = "wallpaper-engine", relation = "partial", notes = "Plays videos, images, GIFs, web pages and scene wallpapers, with per-display fit, fps cap, pause rules and fade or circle transitions. No scene editor and no Steam Workshop browser, so you add your own video or scene files; some complex scenes look different. Keep Wallpaper Engine for its editor and Workshop.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "lively-wallpaper", relation = "partial", notes = "Plays video, images, GIFs, web pages and scene wallpapers on Windows 10 and 11. Missing: Lively's built-in gallery, screensaver mode and its web page editor. Keep Lively Wallpaper if you rely on those.", compared_on = "windows", checked = "2026-12-24" },
+]
+gui = true
+binaries = ["rustywallpaper.exe", "rustywallpaper-engine.exe"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "rustywallpaper-*-x64.zip"
+arches = ["x86_64"]
