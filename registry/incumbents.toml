@@ -2413,3 +2413,11 @@ maker = "zhongyang219"
 aliases = ["traffic monitor"]
 apps = ["TrafficMonitor"]
 os = ["windows"]
+
+[[incumbent]]
+id = "signalrgb"
+name = "SignalRGB"
+maker = "WhirlwindFX"
+aliases = ["Signal RGB"]
+apps = ["SignalRGB"]
+os = ["windows"]
