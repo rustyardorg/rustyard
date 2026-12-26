@@ -282,7 +282,6 @@ mod tests {
     #[test]
     fn a_verified_build_is_labelled_on_its_page_and_card() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
-        index.sections.clear();
         let plain = pages(&index, &Faces::default(), &Requests::default());
         assert!(plain.iter().all(|(_, html)| !html.contains("Verified build")));
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
@@ -334,7 +333,6 @@ mod tests {
     #[test]
     fn an_unverified_build_and_vulnerable_dependencies_are_labelled() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
-        index.sections.clear();
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
         app.meta.verified_build = Some(false);
         app.meta.advisories = vec![rustyard_core::registry::Advisory {

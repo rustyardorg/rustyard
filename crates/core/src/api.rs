@@ -830,14 +830,14 @@ mod tests {
 
     #[test]
     fn an_app_of_another_language_says_so_and_claims_no_rust() {
-        let index = index();
-        let ghostty = record(&index, index.app("ghostty").unwrap());
-        assert_eq!((ghostty.language.as_str(), ghostty.rust_percent), ("Zig", 0));
-        assert!(ghostty.language_percent > 0 && !ghostty.partly_rust);
+        let index = crate::languages::tests::with_zig_app();
+        let zig = record(&index, index.app("zig-app").unwrap());
+        assert_eq!((zig.language.as_str(), zig.rust_percent), ("Zig", 0));
+        assert!(zig.language_percent > 0 && !zig.partly_rust);
         let rg = record(&index, index.app("ripgrep").unwrap());
         assert_eq!((rg.language.as_str(), rg.rust_percent), ("Rust", rg.language_percent));
         let ids: Vec<String> = sections(&index).into_iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["zig", "blood", "rattle"]);
+        assert_eq!(ids, ["zig"]);
     }
 
     #[test]

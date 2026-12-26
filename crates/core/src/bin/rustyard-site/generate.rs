@@ -28,7 +28,7 @@ pub(super) fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_co
     local_icons(&mut index, out)?;
     let faces = local_faces(out);
     let mut pages = pages(&index, &faces, &Requests::read());
-    let mut not_found = not_found();
+    let mut not_found = languages::link_only_when_listed(&index, not_found());
     let scripts = match web {
         Some(dir) => Some([script(dir, out, "site")?, script(dir, out, "home")?]),
         None => None,
@@ -176,7 +176,9 @@ pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(S
         ("why/".into(), why_page(index)),
         ("code-signing/".into(), signing_page()),
     ];
-    out.push((languages::PATH.into(), languages_page(index)));
+    if !index.sections.is_empty() {
+        out.push((languages::PATH.into(), languages_page(index)));
+    }
     for section in &index.sections {
         out.push((languages::path(section), language_page(index, section)));
     }
@@ -195,7 +197,9 @@ pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(S
             ));
         }
     }
-    out
+    out.into_iter()
+        .map(|(path, html)| (path, languages::link_only_when_listed(index, html)))
+        .collect()
 }
 
 #[cfg(test)]

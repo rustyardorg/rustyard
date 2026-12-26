@@ -981,7 +981,6 @@ mod tests {
     #[test]
     fn funding_links_round_trip_and_are_left_out_when_empty() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
-        index.sections.clear();
         let json = serde_json::to_string(&index).unwrap();
         assert!(!json.contains("\"funding\""), "an index without links writes no field");
 

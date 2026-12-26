@@ -215,7 +215,7 @@ impl Language {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const LANGUAGES: &str = r#"
@@ -322,5 +322,22 @@ confirmed = ["bob", "rattlesql"]
                 .to_string();
             assert!(error.contains(why), "{error}");
         }
+    }
+
+    pub(crate) fn with_zig_app() -> crate::registry::Index {
+        let bundled = crate::registry::bundled();
+        let mut index = crate::registry::Index::parse(bundled.as_bytes()).unwrap();
+        let mut app = index.app("just").unwrap().clone();
+        app.manifest.id = "zig-app".into();
+        app.manifest.name = "Zigzagger".into();
+        app.manifest.alternatives_to.clear();
+        app.meta.language = Some("Zig".into());
+        index.sections = vec![Section {
+            language: "Zig".into(),
+            about: "Fast, light apps.".into(),
+            warning: None,
+            apps: vec![app],
+        }];
+        index
     }
 }

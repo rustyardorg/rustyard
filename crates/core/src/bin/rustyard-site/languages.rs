@@ -8,6 +8,16 @@ use std::fmt::Write;
 
 pub(super) const PATH: &str = "languages/";
 
+const LINK: &str = r#"<a href="/languages/">Beyond Rust</a>"#;
+
+pub(super) fn link_only_when_listed(index: &Index, html: String) -> String {
+    if index.sections.is_empty() {
+        html.replace(LINK, "")
+    } else {
+        html
+    }
+}
+
 pub(super) fn path(section: &Section) -> String {
     format!("{PATH}{}/", section.id())
 }
@@ -194,8 +204,7 @@ mod tests {
     #[test]
     fn other_languages_stay_out_of_the_rust_catalog() {
         let index = with_sections();
-        let mut plain = index.clone();
-        plain.sections.clear();
+        let plain = Index::parse(bundled().as_bytes()).unwrap();
         let html = home(&index);
         let grid = html
             .split(r#"id="grid">"#)
@@ -209,6 +218,18 @@ mod tests {
         assert!(html.contains(r#"<section class="also" data-section="zig" hidden>"#));
         assert!(html.contains(r#"href="/languages/blood/"><strong>Blood</strong><span>1 app · Experimental</span>"#));
         assert!(!home(&plain).contains(r#"id="beyond""#));
+    }
+
+    #[test]
+    fn nothing_points_to_the_sections_until_one_has_an_app() {
+        let count = |index: &Index| {
+            crate::generate::pages(index, &Faces::default(), &Requests::default())
+                .iter()
+                .filter(|(_, html)| html.contains("Beyond Rust"))
+                .count()
+        };
+        assert_eq!(count(&Index::parse(bundled().as_bytes()).unwrap()), 0);
+        assert!(count(&with_sections()) > 0);
     }
 
     #[test]

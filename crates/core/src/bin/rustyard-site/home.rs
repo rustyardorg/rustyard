@@ -663,7 +663,7 @@ mod tests {
         assert!(hero < stats && stats < see && see < why && why < swaps && swaps < catalog);
         let below_hero = &html[html.find(r#"<img class="band""#).unwrap()..html.find(r#"<section id="apps""#).unwrap()];
         let sections: Vec<&str> = below_hero.split("<section ").skip(1).collect();
-        assert_eq!(sections.len(), 6);
+        assert_eq!(sections.len(), 5);
         for section in sections {
             let class = section.split("class=\"").nth(1).unwrap().split('"').next().unwrap();
             assert!(

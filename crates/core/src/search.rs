@@ -1960,7 +1960,7 @@ aliases = ["ai"]
 
     #[test]
     fn other_languages_come_apart_from_rust() {
-        let index = index();
+        let index = crate::languages::tests::with_zig_app();
         let ids = |text: &str| -> Vec<(String, Vec<String>)> {
             also(
                 &index,
@@ -1973,9 +1973,14 @@ aliases = ["ai"]
             .map(|a| (a.section.id(), a.apps.iter().map(|app| app.id().to_string()).collect()))
             .collect()
         };
-        assert_eq!(ids("ghostty"), [("zig".to_string(), vec!["ghostty".to_string()])]);
-        assert!(search(&index, "ghostty", None).iter().all(|h| h.app.id() != "ghostty"));
-        assert_eq!(ids("Blood")[0].1.len(), index.section("blood").unwrap().apps.len());
+        let zig = [("zig".to_string(), vec!["zig-app".to_string()])];
+        assert_eq!(ids("zigzagger"), zig);
+        assert_eq!(ids("Zig"), zig, "the name of a language finds its apps");
+        assert!(
+            search(&index, "zigzagger", None)
+                .iter()
+                .all(|h| h.app.id() != "zig-app")
+        );
         assert!(ids("").is_empty(), "an empty search lists the Rust catalog");
         assert!(ids("ripgrep").is_empty());
     }

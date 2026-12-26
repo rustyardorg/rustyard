@@ -41,7 +41,7 @@ GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check reg
 
 ### Add a Zig, Blood or Rattle app
 
-Rustyard is a store for Rust apps. Zig, Blood and Rattle each have a section of their own under [Beyond Rust](https://rustyard.store/languages/), and their apps do not count towards the Rust catalog. Add one the same way, with one more line in the manifest:
+Rustyard is a store for Rust apps. Zig, Blood and Rattle each have a section of their own under **Beyond Rust**, and their apps do not count towards the Rust catalog. Add one the same way, with one more line in the manifest:
 
 ```toml
 language = "Zig"
