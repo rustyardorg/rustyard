@@ -277,6 +277,21 @@ commands = ["zip", "unzip"]
 os = ["linux", "macos"]
 
 [[incumbent]]
+id = "7zip"
+name = "7-Zip"
+maker = "Igor Pavlov"
+aliases = ["7z"]
+commands = ["7z", "7zFM"]
+apps = ["7-Zip File Manager"]
+
+[[incumbent]]
+id = "winrar"
+name = "WinRAR"
+commands = ["winrar"]
+apps = ["WinRAR"]
+os = ["windows"]
+
+[[incumbent]]
 id = "entr"
 name = "entr"
 commands = ["entr"]
