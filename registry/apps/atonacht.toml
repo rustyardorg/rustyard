@@ -1,0 +1,14 @@
+name = "Atonacht"
+repository = "https://github.com/pham-noah/atonacht-revival"
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/pham-noah/atonacht-revival/02e8663c567e43db4f6648d1d2810ac2c4200e69/assets/branding/app-icon-352.png"
+alternatives_to = [
+  { name = "obsidian", relation = "partial", notes = "Opens real Markdown folders, imports Obsidian vaults and keeps [[wikilinks]] working, with notes, tasks, boards and a built-in agent CLI. Missing compared with Obsidian: community plugins, a graph view and established sync; Atonacht sync is in beta and databases are in progress. Keep Obsidian if you depend on plugins, or try Atonacht on a copy of your vault first.", compared_on = "windows", checked = "2026-12-25" },
+]
+keywords = ["notes", "markdown", "whiteboard", "tasks", "local-first", "obsidian"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "atonacht-*-windows-x64-setup.exe"
+arches = ["x86_64"]
