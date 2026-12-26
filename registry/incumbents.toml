@@ -2369,3 +2369,11 @@ maker = "Anthropic"
 id = "openai-dots"
 name = "OpenAI Dots"
 maker = "OpenAI"
+
+[[incumbent]]
+id = "trafficmonitor"
+name = "TrafficMonitor"
+maker = "zhongyang219"
+aliases = ["traffic monitor"]
+apps = ["TrafficMonitor"]
+os = ["windows"]

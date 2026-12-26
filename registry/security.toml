@@ -56,3 +56,18 @@ sha256 = ["94536e26ee0edfc849ca6fa51dd43250365d3f26f17340a1d54af1749c8ffae6"]
 app = "ki-editor"
 rolling = "latest"
 workflow = ".github/workflows/latest.yml"
+
+# oxsweep, oxcage and oxmap-mcp moved from their author's account, ncholis, to
+# the author's new organisation, oxcorp-id. The repositories are the same ones,
+# and ncholis made the commit that points their links there (#585, #595, #596).
+[[accept]]
+app = "oxsweep"
+owner_id = 373163261
+
+[[accept]]
+app = "oxcage"
+owner_id = 373163261
+
+[[accept]]
+app = "oxmap-mcp"
+owner_id = 373163261

@@ -166,6 +166,10 @@ impl Rustyard {
         )
     }
 
+    fn leave(&self, how: Leaving) -> Task<Message> {
+        place::current(self.place).map(move |place| Message::Leave(how, place))
+    }
+
     pub(super) fn update_self(&mut self) -> Task<Message> {
         let (Some(release), Some(exe)) = (self.own_release().cloned(), self.exe.clone()) else {
             return Task::none();
@@ -1024,7 +1028,13 @@ impl Rustyard {
                     }
                 }
             }
-            Message::Restart => {
+            Message::Restart => return self.leave(Leaving::Restart),
+            Message::Leave(Leaving::Close, place) => {
+                place.save(&self.paths);
+                return chrome::apply(chrome::Op::Close);
+            }
+            Message::Leave(Leaving::Restart, place) => {
+                place.save(&self.paths);
                 let started = self.exe.as_ref().map(|exe| std::process::Command::new(exe).spawn());
                 match started {
                     Some(Ok(_)) => return iced::exit(),
@@ -1061,6 +1071,7 @@ impl Rustyard {
             Message::Progress(id, p) => {
                 self.progress.insert(id, p);
             }
+            Message::Window(chrome::Op::Close) => return self.leave(Leaving::Close),
             Message::Window(op) => return chrome::apply(op),
             Message::Icons(list) => self.icons.extend(list.into_iter().map(|(url, h)| (url, Some(h)))),
             Message::IconsLoaded => self.icon_loads = self.icon_loads.saturating_sub(1),

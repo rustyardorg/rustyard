@@ -299,13 +299,17 @@ pub struct Filter<'a> {
     /// Architectures the maintainer states the pattern's assets are built
     /// for, when their names do not say. Empty: any architecture.
     pub arches: &'a [Arch],
+    pub native_only: bool,
     /// Allow `.deb` / `.rpm` (only when the host has dpkg / rpm).
     pub allow_deb: bool,
     pub allow_rpm: bool,
 }
 
 pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) -> Resolution<'a> {
-    let arches = platform.runnable_arches();
+    let mut arches = platform.runnable_arches();
+    if filter.native_only && platform.arch == Arch::Aarch64 {
+        arches = &arches[..1];
+    }
     let mut scored: Vec<(i32, &Asset, Format, bool)> = Vec::new();
     let mut unstated: Vec<&Asset> = Vec::new();
 
@@ -501,6 +505,7 @@ pub fn prune(manifest: &Manifest, assets: &mut Vec<Asset>) {
             Some((o, Ok(Source::Release(format)))) => filters.push(Filter {
                 pattern: o.asset_pattern.as_deref(),
                 arches: &o.arches,
+                native_only: !o.emulation,
                 format,
                 ..Filter::default()
             }),
@@ -970,6 +975,43 @@ mod tests {
         assert_eq!(pick(Os::Linux), Some("t-aarch64-unknown-linux-gnu.tar.gz"));
         assert_eq!(pick(Os::Macos), None);
         assert_eq!(pick(Os::Windows), None);
+    }
+
+    #[test]
+    fn native_only_keeps_x86_files_off_arm_computers() {
+        let x64_only = assets(&["tool-1.0-windows-x86_64.zip"]);
+        let both = assets(&["tool-1.0-windows-x86_64.zip", "tool-1.0-windows-arm64.zip"]);
+        let on = |arch| Platform { os: Os::Windows, arch };
+        let native = Filter {
+            native_only: true,
+            ..Filter::default()
+        };
+        let named = |files: &[Asset], arch, filter| match resolve(files, on(arch), filter) {
+            Resolution::Selected { asset, emulated, .. } => Some((asset.name.clone(), emulated)),
+            _ => None,
+        };
+        let x64 = "tool-1.0-windows-x86_64.zip".to_string();
+        assert_eq!(
+            named(&x64_only, Arch::Aarch64, Filter::default()),
+            Some((x64.clone(), true))
+        );
+        assert_eq!(named(&x64_only, Arch::Aarch64, native), None);
+        assert_eq!(named(&x64_only, Arch::X86_64, native), Some((x64, false)));
+        assert_eq!(
+            named(&both, Arch::Aarch64, native),
+            Some(("tool-1.0-windows-arm64.zip".to_string(), false))
+        );
+        let x86 = "tool-1.0-windows-i686.zip";
+        assert_eq!(
+            named(&assets(&[x86]), Arch::X86_64, native),
+            named(&assets(&[x86]), Arch::X86_64, Filter::default())
+        );
+        let stated = Filter {
+            pattern: Some("*.zip"),
+            arches: &[Arch::X86_64],
+            ..native
+        };
+        assert_eq!(named(&assets(&["tool.zip"]), Arch::Aarch64, stated), None);
     }
 
     #[test]

@@ -146,7 +146,8 @@ jobs:
             if (size) {
               for (const [, stale] of sizeLabels) {
                 if (existing.has(stale) && stale !== size) {
-                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name: stale });
+                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name: stale })
+                    .catch((e) => { if (e.status !== 404) throw e; });
                 }
               }
             }

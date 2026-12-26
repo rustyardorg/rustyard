@@ -9,7 +9,7 @@ keywords = ["file search", "mft", "usn", "disk usage", "ncdu", "duplicate finder
 alternatives_to = [
   "dupeguru",
   "ncdu",
-  { name = "everything", relation = "partial", notes = "Covers instant $MFT search, multi-tab queries, Explorer context menu, portable mode, ETP/FTP and HTTP servers, file lists, batch rename, plus disk usage and duplicate finding (~345 MB at 6M objects). Missing specialized media/EXIF property columns, and uses a self-issued Windows cert so SmartScreen may warn. Keep Everything if you need deep media metadata columns.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "everything", relation = "partial", notes = "Covers instant $MFT search, multi-tab queries, Explorer context menu, portable mode, ETP/FTP and HTTP servers, file lists, batch rename, plus disk usage and duplicate finding (~345 MB at 6M objects). Missing specialized media/EXIF property columns, and uses a self-issued Windows cert so SmartScreen may warn. Keep Everything if you need deep media metadata columns.", compared_on = "windows", checked = "2026-12-25" },
 ]
 
 [install.windows]
@@ -19,10 +19,8 @@ arches = ["x86_64"]
 
 [install.macos]
 type = "dmg"
-asset_pattern = "Anything-*-macos-arm64.dmg"
-arches = ["aarch64"]
+asset_pattern = "Anything-*-macos-*.dmg"
 
 [install.linux]
 type = "tar.gz"
-asset_pattern = "anything-*-linux-x86_64.tar.gz"
-arches = ["x86_64"]
+asset_pattern = "anything-*-linux-*.tar.gz"

@@ -23,6 +23,7 @@ pub(super) fn download(app: &App, platform: Platform) -> Option<String> {
             Source::Release(format) => pick(Filter {
                 pattern: o.asset_pattern.as_deref(),
                 arches: &o.arches,
+                native_only: app.native_only(platform.os),
                 format,
                 ..Filter::default()
             }),

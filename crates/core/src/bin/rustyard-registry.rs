@@ -7,11 +7,11 @@ use objections::objections;
 use published_file::published_file;
 use release_record::{outdated, same_release};
 use resolve::check;
-use rustyard_core::policy::{now_secs, rfc3339};
+use rustyard_core::policy::now_secs;
 use std::path::Path;
 use std::process::ExitCode;
 use submitted::{Base, submitted};
-use validate::{partials, print_valid};
+use validate::{latest_today, partials, print_valid};
 
 #[path = "rustyard-registry/advisories.rs"]
 mod advisories;
@@ -99,7 +99,7 @@ fn main() -> ExitCode {
                 flags,
             )
         }
-        ["partials", base, dir, ids @ ..] => partials(Path::new(base), Path::new(dir), ids, &rfc3339(now_secs())[..10]),
+        ["partials", base, dir, ids @ ..] => partials(Path::new(base), Path::new(dir), ids, &latest_today(now_secs())),
         ["suggest", dir, index, rest @ ..] => match suggest_options(rest) {
             Some(o) => suggest_claims(Path::new(dir), Path::new(index), &o),
             None => Err(vec![

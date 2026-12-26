@@ -1,6 +1,6 @@
 use super::submitted::{manifest_id, pull_request_files};
-use super::validate::{partials, print_valid};
-use rustyard_core::policy::{now_secs, rfc3339};
+use super::validate::{latest_today, partials, print_valid};
+use rustyard_core::policy::now_secs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -17,7 +17,7 @@ pub(super) fn fits_main(pr: &str) -> Result<(), Vec<String>> {
     let merged = work.0.join("merged/registry");
     print_valid(&merged)?;
     let ids: Vec<&str> = laid.ids.iter().map(String::as_str).collect();
-    partials(&work.0.join("main/registry"), &merged, &ids, &rfc3339(now_secs())[..10])
+    partials(&work.0.join("main/registry"), &merged, &ids, &latest_today(now_secs()))
 }
 
 #[derive(Default)]

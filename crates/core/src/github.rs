@@ -450,7 +450,7 @@ pub fn readme_path(owner: &str, name: &str, reference: &str) -> Result<Option<St
 
 /// The newest stable releases that have files, newest first.
 pub fn recent_releases(owner: &str, name: &str) -> Result<Vec<Release>> {
-    let recent: Vec<Release> = api(&format!("/repos/{owner}/{name}/releases?per_page=20"))?.unwrap_or_default();
+    let recent: Vec<Release> = api(&format!("/repos/{owner}/{name}/releases?per_page=100"))?.unwrap_or_default();
     Ok(stable_with_files(recent))
 }
 
