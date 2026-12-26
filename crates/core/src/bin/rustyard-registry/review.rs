@@ -106,11 +106,19 @@ fn failed(why: String, vt: &dyn Scanner) -> Verdict {
     }
 }
 
-pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> Option<String> {
+fn same_repository(a: &Manifest, b: &Manifest) -> bool {
     let canon = |u: &str| u.trim_end_matches('/').trim_end_matches(".git").to_lowercase();
+    canon(&a.repository) == canon(&b.repository)
+}
+
+fn is_listed(submitted: &Manifest, base: Option<&Manifest>) -> bool {
+    base.is_some_and(|b| same_repository(b, submitted))
+}
+
+pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> Option<String> {
     match base {
         None => Some("New app".into()),
-        Some(b) if canon(&b.repository) != canon(&submitted.repository) => Some(format!(
+        Some(b) if !same_repository(b, submitted) => Some(format!(
             "Repository changed from {} to {}",
             plain(&b.repository),
             plain(&submitted.repository)
@@ -629,9 +637,17 @@ fn is_young(
     younger_than_established(created, now) || younger_than_established(first_release().ok().flatten().as_deref(), now)
 }
 
-fn why_scan(new_project: bool, young: bool, provenance: Outcome, commit: Option<Outcome>) -> Option<&'static str> {
+fn why_scan(
+    new_project: bool,
+    listed: bool,
+    young: bool,
+    provenance: Outcome,
+    commit: Option<Outcome>,
+) -> Option<&'static str> {
     if new_project {
         Some("it is a new project")
+    } else if !listed {
+        Some("Rustyard does not list it yet")
     } else if young {
         Some("the repository or its first release is younger than 183 days")
     } else if provenance != Outcome::Pass {
@@ -647,7 +663,7 @@ fn not_needed() -> Scanned {
     Scanned::nothing(Check::new(
         VIRUSTOTAL,
         Outcome::Unproven,
-        "Not scanned: enough people use it to notice a bad release, and GitHub Actions made its files.",
+        "Not scanned: Rustyard lists it already, and GitHub Actions made its files.",
     ))
 }
 
@@ -747,6 +763,7 @@ pub fn review_one(
         .and_then(|t| Manifest::parse(&t, stem).ok());
     let why = reason(&manifest, base.as_ref(), pr.recheck)?;
     let added = base.is_none();
+    let listed = is_listed(&manifest, base.as_ref());
     let title = format!("### `{}`\n\n", plain(&manifest.name));
     let resolved = match enrich(manifest, lists.policy) {
         Ok(Some(r)) => r,
@@ -784,6 +801,7 @@ pub fn review_one(
     });
     let scan = why_scan(
         app.new_project(),
+        listed,
         young,
         provenance.outcome,
         built.as_ref().map(|c| c.outcome),
@@ -1172,17 +1190,26 @@ pub(super) mod tests {
         }
 
         use Outcome::{Human, Pass, Unproven};
-        assert_eq!(why_scan(false, false, Pass, None), None);
-        assert_eq!(why_scan(false, false, Pass, Some(Pass)), None);
-        for (new_project, young, provenance, commit) in [
-            (true, false, Pass, None),
-            (false, true, Pass, None),
-            (false, false, Human, None),
-            (false, false, Pass, Some(Human)),
-            (false, false, Pass, Some(Unproven)),
+        assert_eq!(why_scan(false, true, false, Pass, None), None);
+        assert_eq!(why_scan(false, true, false, Pass, Some(Pass)), None);
+        for (new_project, listed, young, provenance, commit) in [
+            (true, true, false, Pass, None),
+            (false, false, false, Pass, Some(Pass)),
+            (false, true, true, Pass, None),
+            (false, true, false, Human, None),
+            (false, true, false, Pass, Some(Human)),
+            (false, true, false, Pass, Some(Unproven)),
         ] {
-            assert!(why_scan(new_project, young, provenance, commit).is_some());
+            assert!(why_scan(new_project, listed, young, provenance, commit).is_some());
         }
+    }
+
+    #[test]
+    fn an_app_counts_as_listed_only_under_its_own_repository() {
+        let submitted = manifest("https://github.com/a/tool");
+        assert!(!is_listed(&submitted, None));
+        assert!(!is_listed(&submitted, Some(&manifest("https://github.com/b/tool"))));
+        assert!(is_listed(&submitted, Some(&manifest("https://github.com/A/Tool"))));
     }
 
     #[test]

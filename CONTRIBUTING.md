@@ -50,11 +50,14 @@ GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check reg
 
 ### New projects
 
-A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**:
+A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**.
 
-- CI scans its files on VirusTotal when it is submitted, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong.
-- An established app is scanned too when GitHub Actions did not make its files, when it is not known which commit they were built from, or when the repository or its first release is less than 6 months old.
-- Later releases are not scanned on VirusTotal.
+CI scans the files of every app Rustyard does not list yet on VirusTotal, established or not, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong. Pointing a listed app at another repository counts as a new app.
+
+When a pull request changes the files or packages of an app Rustyard already lists, CI scans it if it is a New project, if GitHub Actions did not make its files, if it is not known which commit they were built from, or if the repository or its first release is less than 6 months old. Later releases are not scanned on VirusTotal.
+
+For a New project:
+
 - Each later release is compared with the one before: if its files were made less verifiably (a person uploaded them where GitHub Actions did before, or GitHub stopped attesting them), Rustyard keeps offering the previous release until a maintainer accepts it.
 - Rustyard labels it New project. Before installing, it shows people its stars, age, publisher, when the release came out if that was this week, and a link to the file on VirusTotal.
 - The label goes away once the repository is established.
@@ -79,7 +82,7 @@ A pull request that adds an app, points one at another repository, or changes wh
 | Source commit | The commit GitHub names for each release file: in its attestation, or by the GitHub Actions run that uploaded it | It is the commit the other checks read. Another commit needs a maintainer (👀). When GitHub does not say, it shows ➖. Files uploaded by hand have no row |
 | Publisher | The account that owns the repository (new projects, and repositories whose first release is less than 6 months old) | The account is at least 90 days old and has a track record: 10+ followers, or another repository of its own (not a fork) at least 90 days old |
 | Packages | The package names in `[packages]` and `[install]`, looked up at crates.io, Homebrew, winget, Scoop (Main and Extras), Flathub, Arch, Fedora and Debian | Each package's public data links to the app's repository or its homepage. A crate's owner must also own the repository or show membership of the organization that does. A formula or cask from someone's own Homebrew tap passes when the tap belongs to the repository's owner and every download is in the repository. Any other name needs a maintainer (👀), and so does one that could not be looked up |
-| VirusTotal | Each file, for [new projects](#new-projects) and the established apps named there. Other apps show ➖ and "Not scanned" | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer, and so does an app with an unresolved entry in the [flagged files](#flagged-files) |
+| VirusTotal | Each file of every new app, and of the listed apps named under [New projects](#new-projects). Other listed apps show ➖ and "Not scanned", and so does an app that installs only through package managers | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer, and so does an app with an unresolved entry in the [flagged files](#flagged-files) |
 | Dependencies | `cargo-deny` on the source at the release tag, and each crate the app builds from a copy in its repository (`[patch]`, `[replace]` or `.cargo/config.toml`), compared with the crates.io release it says it is | Every crate is from crates.io or a copy of a crates.io release, and the source review reads what each copy changes. Anything else, and serious known vulnerabilities (reachable over the network, with high impact on the data the app handles), are noted (⚠️) |
 | Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches, and every file was read. A match, a file over 2 MB or one that is not text is noted (⚠️) |
 | Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read. When it cannot tell, or a crate is missing, it shows ➖ and the app is listed as an Unverified build |
