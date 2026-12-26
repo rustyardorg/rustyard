@@ -1,4 +1,8 @@
-use super::{ButtonStyle, FILL, Paths, chrome, faint, logo, muted, pixels, progress, style};
+use super::{
+    ButtonStyle, FILL, Paths, chrome, faint,
+    i18n::{self, I18n},
+    logo, muted, pixels, progress, style,
+};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, stack, text};
 use iced::window::{
@@ -45,6 +49,7 @@ impl State {
 
 #[derive(Debug, Default)]
 pub struct Answer {
+    locale: rustyard_core::config::Locale,
     state: AtomicU8,
     error: Mutex<String>,
 }
@@ -54,6 +59,25 @@ thread_local! {
 }
 
 impl Answer {
+    pub fn for_system() -> Self {
+        Self {
+            locale: i18n::detect_system_locale(),
+            ..Self::default()
+        }
+    }
+
+    pub fn question(&self, folder: &Path) -> String {
+        I18n::new(self.locale).setup_confirm(folder.display())
+    }
+
+    pub fn not_opened(&self, error: &dyn std::fmt::Display) -> String {
+        format!("{}\n\n{error}", I18n::new(self.locale).setup_not_opened_body())
+    }
+
+    pub fn unexpected(&self) -> &'static str {
+        I18n::new(self.locale).setup_unexpected()
+    }
+
     pub fn get(&self) -> State {
         State::ALL[usize::from(self.state.load(Ordering::SeqCst))]
     }
@@ -106,14 +130,13 @@ impl Answer {
     }
 
     pub fn what_went_wrong(&self, error: &str) -> String {
+        let t = I18n::new(self.locale);
         if self.get() == State::Installed {
-            return format!(
-                "Rustyard is installed, but its setup stopped unexpectedly. You can open Rustyard from the Start menu.\n\n{error}"
-            );
+            return t.setup_installed_unexpected(error);
         }
         let install = self.error.lock().unwrap_or_else(|p| p.into_inner());
         let why = if install.is_empty() { error } else { &install };
-        format!("Rustyard could not be installed.\n\n{why}")
+        t.setup_could_not_install(why)
     }
 }
 
@@ -155,9 +178,11 @@ pub fn open_command(exe: &Path, own_backend: bool) -> Command {
 }
 
 pub fn run(paths: Paths, answer: Arc<Answer>, own_backend: bool) -> Result<(), String> {
+    let locale = answer.locale;
+    let t = I18n::new(locale);
     let boot = move || {
         (
-            Setup::new(paths.clone(), answer.clone(), own_backend),
+            Setup::new_with_locale(paths.clone(), answer.clone(), own_backend, locale),
             iced::system::theme().map(Message::SystemTheme),
         )
     };
@@ -166,8 +191,8 @@ pub fn run(paths: Paths, answer: Arc<Answer>, own_backend: bool) -> Result<(), S
         .fold(iced::application(boot, Setup::update, Setup::view), |app, font| {
             app.font(font)
         })
-        .title(|_: &Setup| "Rustyard Setup".to_string())
-        .default_font(style::UI)
+        .title(move |_: &Setup| t.setup_window_title().to_string())
+        .default_font(t.ui_font())
         .theme(Setup::theme)
         .subscription(Setup::subscription)
         .window(settings())
@@ -268,12 +293,14 @@ fn key(event: keyboard::Event) -> Option<Message> {
     })
 }
 
-fn on_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Task<Result<T, String>> {
+fn on_thread<T: Send + 'static>(
+    unexpected: &'static str,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Task<Result<T, String>> {
     Task::future(async move {
         let (tx, rx) = iced::futures::channel::oneshot::channel();
         std::thread::spawn(move || tx.send(work()));
-        rx.await
-            .unwrap_or_else(|_| Err("The setup stopped unexpectedly.".into()))
+        rx.await.unwrap_or_else(|_| Err(unexpected.into()))
     })
 }
 
@@ -281,6 +308,7 @@ struct Setup {
     paths: Paths,
     answer: Arc<Answer>,
     own_backend: bool,
+    t: I18n,
     stage: Stage,
     focus: Focus,
     ring: bool,
@@ -289,11 +317,22 @@ struct Setup {
 }
 
 impl Setup {
+    #[cfg(test)]
     fn new(paths: Paths, answer: Arc<Answer>, own_backend: bool) -> Setup {
+        Self::new_with_locale(paths, answer, own_backend, rustyard_core::config::Locale::En)
+    }
+
+    fn new_with_locale(
+        paths: Paths,
+        answer: Arc<Answer>,
+        own_backend: bool,
+        locale: rustyard_core::config::Locale,
+    ) -> Setup {
         Setup {
             paths,
             answer,
             own_backend,
+            t: I18n::new(locale),
             stage: Stage::Ask,
             focus: Focus::Primary,
             ring: false,
@@ -316,7 +355,7 @@ impl Setup {
                 self.now = Instant::now();
                 self.enter(Stage::Installing { since: self.now });
                 let (paths, answer) = (self.paths.clone(), self.answer.clone());
-                return on_thread(move || {
+                return on_thread(self.t.setup_unexpected(), move || {
                     answer.install(|| {
                         crate::cli::install_self(&paths)
                             .map(|d| d.exe)
@@ -337,7 +376,7 @@ impl Setup {
                 {
                     *opening = true;
                     let (exe, own_backend) = (exe.clone(), self.own_backend);
-                    return on_thread(move || {
+                    return on_thread(self.t.setup_unexpected(), move || {
                         open_command(&exe, own_backend)
                             .spawn()
                             .map(drop)
@@ -401,40 +440,45 @@ impl Setup {
     }
 
     fn view(&self) -> Element<'_, Message> {
+        let t = self.t;
         let folder = || {
             let path = self.paths.own_home.display().to_string();
             let path = text(path).font(style::MONO).wrapping(text::Wrapping::Glyph);
-            column![faint("Folder").size(12).font(style::MEDIUM), detail(path)].spacing(6)
+            column![faint(t, t.setup_folder()).size(12).font(t.medium_font()), detail(path)].spacing(6)
         };
-        let why = |e: &'_ String| detail(text(e.clone()).wrapping(text::Wrapping::WordOrGlyph));
+        let why = |e: &'_ String| detail(t.text(e.clone()).wrapping(text::Wrapping::WordOrGlyph));
         let (title, middle, primary) = match &self.stage {
             Stage::Ask => (
-                "Install Rustyard",
-                column![words(muted(ASK).size(14)), folder()],
-                Some(("Cancel", "Install", Message::Install)),
+                t.setup_title_ask(),
+                column![words(muted(t, t.setup_ask_body()).size(14)), folder()],
+                Some((t.common_cancel(), t.common_install(), Message::Install)),
             ),
             Stage::Installing { since } => {
                 let phase = (self.now.saturating_duration_since(*since).as_secs_f32() / 1.4).fract();
                 let bar = container(progress::sweep(phase)).padding(Padding::ZERO.top(10));
-                ("Installing Rustyard", column![words(bar), folder()], None)
+                (t.setup_title_installing(), column![words(bar), folder()], None)
             }
             Stage::Done { error, .. } => {
-                let said = if error.is_some() { NOT_OPENED } else { DONE };
+                let said = if error.is_some() {
+                    t.setup_not_opened_body()
+                } else {
+                    t.setup_done_body()
+                };
                 (
-                    "Rustyard is installed",
-                    column![words(muted(said).size(14)), error.as_ref().map(why)],
-                    Some(("Close", "Open Rustyard", Message::Open)),
+                    t.setup_title_done(),
+                    column![words(muted(t, said).size(14)), error.as_ref().map(why)],
+                    Some((t.common_close(), t.setup_open_rustyard(), Message::Open)),
                 )
             }
             Stage::Failed(e) => (
-                "Rustyard could not be installed",
+                t.setup_title_failed(),
                 column![Space::new().height(4), why(e)],
-                Some(("Close", "Try again", Message::Install)),
+                Some((t.common_close(), t.setup_try_again(), Message::Install)),
             ),
         };
         let heading = text(title)
             .size(22)
-            .font(style::SEMIBOLD)
+            .font(t.semibold_font())
             .line_height(1.2)
             .style(|t: &Theme| text::Style {
                 color: Some(style::heading(t)),
@@ -477,7 +521,7 @@ impl Setup {
         let ring = self.ring && self.focus == which;
         let label = text(label)
             .size(14)
-            .font(style::MEDIUM)
+            .font(self.t.medium_font())
             .height(FILL)
             .align_y(Alignment::Center);
         container(button(label).height(36).padding([0, 18]).style(look).on_press(message))
@@ -494,9 +538,12 @@ impl Setup {
     }
 }
 
+#[cfg(test)]
 const ASK: &str =
     "The app store for programs written in Rust. It installs for your user only and needs no administrator rights.";
+#[cfg(test)]
 const DONE: &str = "You can open it from the Start menu at any time.";
+#[cfg(test)]
 const NOT_OPENED: &str = "Rustyard is installed, but could not be opened. Open it from the Start menu.";
 
 const SECONDARY: &str = "setup-secondary";
@@ -817,6 +864,23 @@ mod tests {
     }
 
     #[test]
+    fn russian_native_dialogs_keep_paths_and_error_details() {
+        let answer = Answer {
+            locale: rustyard_core::config::Locale::Ru,
+            ..Answer::default()
+        };
+        let path = Path::new(r"C:\Пользователи\Лёша (тест)\{приложения}");
+        let question = answer.question(path);
+        assert!(question.contains(&path.display().to_string()));
+        assert!(question.contains("Права администратора не нужны"));
+        assert_eq!(
+            answer.what_went_wrong("error (5)"),
+            "Не удалось установить Rustyard.\n\nerror (5)"
+        );
+        assert!(answer.not_opened(&"error (5)").ends_with("\n\nerror (5)"));
+    }
+
+    #[test]
     fn what_went_wrong_is_true_in_each_state() {
         let said = failed("the disk is full").answer.what_went_wrong("a panic");
         assert_eq!(said, "Rustyard could not be installed.\n\nthe disk is full");
@@ -920,12 +984,16 @@ mod tests {
     }
 
     fn renderer() -> iced::Renderer {
+        renderer_for(rustyard_core::config::Locale::En)
+    }
+
+    fn renderer_for(locale: rustyard_core::config::Locale) -> iced::Renderer {
         let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
         for font in style::FONTS {
             fonts.load_font(font.into());
         }
         drop(fonts);
-        let renderer = <iced::Renderer as Headless>::new(style::UI, 16.0.into(), Some("tiny-skia"));
+        let renderer = <iced::Renderer as Headless>::new(I18n::new(locale).ui_font(), 16.0.into(), Some("tiny-skia"));
         iced::futures::executor::block_on(renderer).expect("a software renderer")
     }
 
@@ -934,7 +1002,7 @@ mod tests {
     }
 
     fn seen(s: &Setup) -> Seen {
-        let renderer = renderer();
+        let renderer = renderer_for(s.t.locale());
         let mut view = s.view();
         let mut tree = Tree::new(&view);
         let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits());
@@ -1094,5 +1162,59 @@ mod tests {
         let w = settings();
         assert_eq!(w.size, SIZE);
         assert!(!w.resizable && !w.decorations && !w.exit_on_close_request);
+    }
+
+    #[test]
+    fn localized_setup_stages_stay_inside_the_window() {
+        let window = Rectangle::with_size(SIZE);
+        for locale in rustyard_core::config::Locale::ALL {
+            let root =
+                std::env::temp_dir().join(format!("rustyard-gui-setup-{}-{}", locale.code(), std::process::id()));
+            let paths = Paths {
+                isolated: true,
+                ..Paths::under(root)
+            };
+            let ask = Setup::new_with_locale(paths.clone(), Arc::default(), true, locale);
+            let mut installing = Setup::new_with_locale(paths.clone(), Arc::default(), true, locale);
+            let _ = installing.update(Message::Install);
+            let mut done = Setup::new_with_locale(paths.clone(), Arc::default(), true, locale);
+            let _ = done.update(Message::Install);
+            end_install(&mut done, Ok(exe()));
+            let mut failed = Setup::new_with_locale(paths, Arc::default(), true, locale);
+            let _ = failed.update(Message::Install);
+            end_install(&mut failed, Err("disk full".into()));
+
+            let mut tops = Vec::new();
+            for (stage, buttons, s) in [
+                ("ask", true, ask),
+                ("installing", false, installing),
+                ("done", true, done),
+                ("failed", true, failed),
+            ] {
+                let seen = seen(&s);
+                for id in [SECONDARY, PRIMARY] {
+                    let at = seen.find(id);
+                    assert_eq!(at.is_some(), buttons, "{locale:?} {stage}: {id}");
+                    if let Some(at) = at {
+                        assert!(at.is_within(&window), "{locale:?} {stage}: {id} at {at:?}");
+                    }
+                }
+                for (_, at) in &seen.boxes {
+                    assert!(at.is_within(&window), "{locale:?} {stage}: box at {at:?}");
+                }
+                for (words, at) in &seen.texts {
+                    assert!(
+                        at.x >= 0.0 && at.x + at.width <= SIZE.width,
+                        "{locale:?} {stage}: {words} at {at:?}"
+                    );
+                }
+                let (_, heading) = seen.texts.iter().find(|(t, _)| t.contains("Rustyard")).unwrap();
+                tops.push((heading.y, heading.height));
+            }
+            assert!(
+                tops.windows(2).all(|w| w[0] == w[1]),
+                "{locale:?}: heading moved or wrapped: {tops:?}"
+            );
+        }
     }
 }

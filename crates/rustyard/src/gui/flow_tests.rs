@@ -467,3 +467,84 @@ fn managing_a_copy_stops_when_its_manager_gives_no_answer() {
             .adopts()
     );
 }
+
+#[test]
+fn switching_language_updates_resolved_locale_and_labels() {
+    let dir = std::env::temp_dir().join(format!("rustyard-gui-flow-lang-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = Paths {
+        isolated: true,
+        ..Paths::under(dir.clone())
+    };
+    let mut app = Rustyard::boot_with_locale(paths, Locale::ZhCn).0;
+    app.busy.insert("eza".into(), "Installing…");
+
+    assert_eq!(app.locale(), Locale::ZhCn);
+    assert_eq!(app.oxidize_label(), app.t().oxidize_label(app.host.platform.os));
+    assert_eq!(app.t().sync_status(app.sync_status), "已缓存");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("安装中…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::Ja));
+    assert_eq!(app.locale(), Locale::Ja);
+    assert_eq!(app.t().sync_status(app.sync_status), "キャッシュ済み");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("インストール中…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::En));
+    assert_eq!(app.locale(), Locale::En);
+    assert_eq!(app.t().sync_status(app.sync_status), "cached");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("Installing…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::System));
+    assert_eq!(app.locale(), Locale::ZhCn);
+    assert_eq!(app.t().sync_status(app.sync_status), "已缓存");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn russian_switching_keeps_search_and_navigation_and_survives_restart() {
+    let (_home, mut app) = opened("russian");
+    assert_eq!(app.config.language, LanguageChoice::System);
+    let _ = app.update(Message::SetTheme(ThemeChoice::Dark));
+    let _ = app.update(Message::Query("ripgrep".into()));
+    let _ = app.update(Message::Open("ripgrep".into()));
+    let page = app.page;
+    let detail = app.detail.clone();
+    assert!(detail.is_some());
+    for (choice, title) in [
+        (LanguageChoice::Ru, "Настройки"),
+        (LanguageChoice::En, "Settings"),
+        (LanguageChoice::Ru, "Настройки"),
+    ] {
+        let _ = app.update(Message::SetLanguage(choice));
+        assert_eq!(app.t().settings_title(), title);
+        assert_eq!(app.page, page);
+        assert_eq!(app.detail, detail);
+        assert_eq!(app.query, "ripgrep");
+        assert_eq!(Config::load(&app.paths).language, choice);
+    }
+    let mut restarted = Rustyard::boot_with_locale(app.paths.clone(), Locale::Ja).0;
+    assert_eq!(restarted.locale(), Locale::Ru);
+    assert_eq!(restarted.t().language_choice(LanguageChoice::System), "Как в системе");
+    let _ = restarted.update(Message::SetLanguage(LanguageChoice::System));
+    assert_eq!(restarted.locale(), Locale::Ja);
+    let saved = Config::load(&restarted.paths);
+    assert_eq!(saved.language, LanguageChoice::System);
+    assert_eq!(saved.theme, ThemeChoice::Dark);
+}
+
+#[test]
+fn russian_batch_confirmation_keeps_all_twenty_one_plans() {
+    let (_home, mut app) = opened("russian-batch");
+    let _ = app.update(Message::SetLanguage(LanguageChoice::Ru));
+    let selected = ids(&app, 21);
+    let plans = selected.iter().map(|id| Ok(plan(id, Format::Msi))).collect();
+    let _ = app.update(Message::PlansReady(Vec::new(), plans, Intent::Copy, None));
+    let Some(Dialog::Install { plans, .. }) = &app.dialog else {
+        panic!("expected confirmation")
+    };
+    assert_eq!(plans.len(), 21);
+    assert!(plans.iter().map(|p| &p.id).eq(&selected));
+    let _ = app.view();
+    let _ = app.update(Message::Cancel);
+    assert!(app.dialog.is_none() && app.busy.is_empty());
+}

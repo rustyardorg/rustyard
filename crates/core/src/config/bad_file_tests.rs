@@ -72,6 +72,7 @@ fn a_good_or_missing_config_has_no_note() {
 fn assert_default_settings(c: &Config) {
     let d = Config::default();
     assert_eq!(c.theme, d.theme);
+    assert_eq!(c.language, d.language);
     assert_eq!(c.registry_url, d.registry_url);
     assert_eq!(c.use_package_managers, d.use_package_managers);
     assert_eq!(c.install_with, d.install_with);

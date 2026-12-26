@@ -32,5 +32,8 @@ wgpu = { version = "27", optional = true, default-features = false, features = [
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 wgpu = { version = "27", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
 
+[build-dependencies]
+toml = "1"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

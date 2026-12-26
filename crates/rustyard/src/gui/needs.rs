@@ -2,7 +2,6 @@ use super::*;
 use iced::widget::{Column, Row, checkbox, column};
 use rustyard_core::api::{self, Coverage};
 use rustyard_core::features::{Feature, state_of};
-use rustyard_core::wording;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Unknown {
@@ -25,10 +24,29 @@ fn cut_names(note: &str, names: &str, room: usize) -> String {
     }
 }
 
+#[cfg(test)]
 fn unknown_button(unknown: Unknown) -> (&'static str, bool) {
+    unknown_button_in(I18n::en(), unknown)
+}
+
+fn unknown_button_in(t: I18n, unknown: Unknown) -> (&'static str, bool) {
     match unknown.left_out {
-        0 => (wording::hide_unknown(unknown.listed), false),
-        n => (wording::show_unknown(n), true),
+        0 => (
+            if unknown.listed == 1 {
+                t.needs_hide_one()
+            } else {
+                t.needs_hide_many()
+            },
+            false,
+        ),
+        n => (
+            if n == 1 {
+                t.needs_show_one()
+            } else {
+                t.needs_show_many()
+            },
+            true,
+        ),
     }
 }
 
@@ -141,7 +159,7 @@ impl Rustyard {
     }
 
     pub(super) fn coverage_note(&self, app: &App) -> Option<String> {
-        let note = wording::coverage_note(&self.index, &self.coverage(app)?, false);
+        let note = self.t().coverage_note(&self.index, &self.coverage(app)?);
         (!note.is_empty()).then_some(note)
     }
 
@@ -149,6 +167,7 @@ impl Rustyard {
         let Some(c) = self.coverage(app) else {
             return Vec::new();
         };
+        let t = self.t();
         let only = |ids: &[String], put: fn(&mut Coverage) -> &mut Vec<String>| {
             let mut part = Coverage::default();
             *put(&mut part) = ids.to_vec();
@@ -166,10 +185,7 @@ impl Rustyard {
                 .into_iter()
                 .flatten()
                 .map(|id| self.index.feature_name(id));
-            (
-                wording::coverage_note(&self.index, &part, false),
-                wording::and_list(ids),
-            )
+            (t.coverage_note(&self.index, &part), t.and_list(ids))
         })
         .filter(|(note, _)| !note.is_empty())
         .map(|(note, names)| (cut_names(&note, &names, room), note))
@@ -177,19 +193,21 @@ impl Rustyard {
     }
 
     pub(super) fn unknown_line(&self, known: usize, unknown: Unknown) -> Option<String> {
+        let t = self.t();
         match unknown.left_out {
-            0 => wording::unknown_line(&self.index, &self.need, unknown.listed, known, true),
-            n => wording::unknown_line(&self.index, &self.need, n, known, false),
+            0 => t.unknown_line(&self.index, &self.need, unknown.listed, known, true),
+            n => t.unknown_line(&self.index, &self.need, n, known, false),
         }
     }
 
     pub(super) fn unknown_note(&self, known: usize, unknown: Unknown) -> Option<Element<'_, Message>> {
+        let t = self.t();
         let line = self.unknown_line(known, unknown)?;
-        let (label, show) = unknown_button(unknown);
+        let (label, show) = unknown_button_in(t, unknown);
         Some(
             row![
-                muted(line).size(13.5).width(FILL),
-                button(text(label).size(13))
+                muted(t, line).size(13.5).width(FILL),
+                button(t.text(label).size(13))
                     .padding([6, 14])
                     .style(style::secondary)
                     .on_press(Message::IncludeUnknown(show)),
@@ -201,30 +219,34 @@ impl Rustyard {
     }
 
     pub(super) fn nothing_listed(&self) -> String {
+        let t = self.t();
         if !self.query.trim().is_empty() {
             return match self.words_find() {
-                true => wording::nothing_known(&self.index, &self.need, true),
-                false => apps::nothing_found(&self.query),
+                true => t.nothing_known(&self.index, &self.need, true),
+                false => apps::nothing_found_in(t, &self.query),
             };
         }
         let narrowed = self.category.is_some() || self.desktop_only;
-        let none = wording::nothing_known(&self.index, &self.need, narrowed);
+        let none = t.nothing_known(&self.index, &self.need, narrowed);
         let q = self.list_query("", self.category.as_deref(), false);
         match self.desktop_only && !search::find(&self.index, &q).hits.is_empty() {
-            true => format!("{none} Turn off “Desktop apps only” to see the rest."),
+            true => format!("{none} {}", t.needs_turn_off_desktop()),
             false => none,
         }
     }
 
     pub(super) fn feature_filters(&self) -> Option<Element<'_, Message>> {
+        let t = self.t();
         let features = self.menu_features();
         if features.is_empty() {
             return None;
         }
-        let mut label = row![text("Features").size(13)].spacing(8).align_y(Alignment::Center);
+        let mut label = row![t.text(t.needs_features()).size(13)]
+            .spacing(8)
+            .align_y(Alignment::Center);
         if !self.need.is_empty() {
             label = label.push(
-                container(text(self.need.len().to_string()).size(11).font(style::SEMIBOLD))
+                container(text(self.need.len().to_string()).size(11).font(t.semibold_font()))
                     .padding([1, 6])
                     .style(style::count),
             );
@@ -242,7 +264,7 @@ impl Rustyard {
         for f in self.need.iter().filter_map(|id| self.index.feature(id)) {
             bar = bar.push(
                 button(
-                    row![text(f.name.as_str()).size(13), text("×").size(14)]
+                    row![t.text(f.name.as_str()).size(13), t.text("×").size(14)]
                         .spacing(6)
                         .height(FILL)
                         .align_y(Alignment::Center),
@@ -255,11 +277,16 @@ impl Rustyard {
         }
         if self.need.len() > 1 {
             bar = bar.push(
-                button(text("Clear all").size(13).height(FILL).align_y(Alignment::Center))
-                    .height(30)
-                    .padding([0, 6])
-                    .style(style::link)
-                    .on_press(Message::ClearNeeds),
+                button(
+                    t.text(t.needs_clear_all())
+                        .size(13)
+                        .height(FILL)
+                        .align_y(Alignment::Center),
+                )
+                .height(30)
+                .padding([0, 6])
+                .style(style::link)
+                .on_press(Message::ClearNeeds),
             );
         }
         let mut menu = column![bar.wrap().vertical_spacing(8)].spacing(8);
@@ -270,6 +297,7 @@ impl Rustyard {
     }
 
     fn feature_menu<'a>(&'a self, features: &[(&'a Feature, Option<usize>)]) -> Element<'a, Message> {
+        let t = self.t();
         let typed = self.feature_find.trim().to_lowercase();
         let mut list = Column::new().spacing(2);
         let mut any = false;
@@ -277,7 +305,8 @@ impl Rustyard {
             any = true;
             list = list.push(self.feature_row(f, apps));
         }
-        let find = text_input("Find a feature", &self.feature_find)
+        let find = text_input(t.needs_find_feature(), &self.feature_find)
+            .font(t.ui_font())
             .on_input(Message::FindFeature)
             .padding([7, 12])
             .size(13.5)
@@ -292,31 +321,36 @@ impl Rustyard {
         ]
         .spacing(8);
         if !any {
-            body = body.push(faint("No feature by that name here.").size(12.5));
+            body = body.push(faint(t, t.needs_no_feature()).size(12.5));
         }
         if self.need.len() >= search::MOST_FEATURES {
-            body = body.push(faint(wording::too_many_features()).size(12.5));
+            body = body.push(faint(t, t.too_many_features()).size(12.5));
         }
         container(body).padding(10).width(340).style(style::panel).into()
     }
 
     fn feature_row<'a>(&self, f: &'a Feature, apps: Option<usize>) -> Element<'a, Message> {
+        let t = self.t();
         let id = f.id.clone();
         let check = checkbox(self.need.contains(&f.id))
             .label(f.name.as_str())
+            .font(t.ui_font())
             .text_size(13.5)
             .width(FILL)
             .on_toggle_maybe(self.can_press(&f.id).then_some(move |_| Message::Need(id.clone())));
         let row = container(
-            row![check, faint(apps.map(|n| n.to_string()).unwrap_or_default()).size(12.5)]
-                .spacing(10)
-                .align_y(Alignment::Center),
+            row![
+                check,
+                faint(t, apps.map(|n| n.to_string()).unwrap_or_default()).size(12.5)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
         )
         .padding([5, 6]);
         match &f.description {
             Some(d) => tooltip(
                 row,
-                container(text(d.as_str()).size(12))
+                container(t.text(d.as_str()).size(12))
                     .padding([7, 10])
                     .max_width(320)
                     .style(style::hint),
@@ -582,7 +616,7 @@ mod tests {
         let one = Unknown { left_out: 0, listed: 1 };
         assert_eq!(
             app.unknown_line(2, one),
-            wording::unknown_line(&app.index, &app.need, 1, 2, true)
+            rustyard_core::wording::unknown_line(&app.index, &app.need, 1, 2, true)
         );
     }
 

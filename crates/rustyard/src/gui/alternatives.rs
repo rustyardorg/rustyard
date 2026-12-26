@@ -3,6 +3,7 @@ use iced::widget::column;
 
 impl Rustyard {
     pub(super) fn port_view(&self) -> Element<'_, Message> {
+        let t = self.t();
         let code = |lines: &[&str]| -> Element<'_, Message> {
             container(Column::with_children(lines.iter().map(|l| {
                 text(l.to_string()).size(12.5).font(style::MONO).line_height(1.8).into()
@@ -13,7 +14,7 @@ impl Rustyard {
             .into()
         };
         let step = |n: &str, title_: &'static str, body: &'static str, extra: Option<Element<'static, Message>>| {
-            let mut words = column![text(title_).size(15).font(style::SEMIBOLD), muted(body).size(13.5)]
+            let mut words = column![text(title_).size(15).font(t.semibold_font()), muted(t, body).size(13.5)]
                 .spacing(3)
                 .width(FILL);
             if let Some(e) = extra {
@@ -37,61 +38,66 @@ impl Rustyard {
             ]
         };
         let link = |label: &'static str, url: &'static str| {
-            button(text(format!("{label} \u{2192}")).size(14).font(style::SEMIBOLD))
+            button(text(format!("{label} \u{2192}")).size(14).font(t.semibold_font()))
                 .padding(0)
                 .style(style::link)
                 .on_press(Message::Url(url.into()))
         };
         column![
-            heading(
-                "Oxidize your app",
-                "Rewrite a tool you made in Rust, then put it in front of everyone looking for a faster one."
-            ),
+            heading(t, t.port_title(), t.port_subtitle()),
             column![
-                caps("1 · Port it to Rust"),
-                muted("Rust Anything is a third-party, open-source (MIT) tool. It records how your current program behaves, replays the same inputs against the Rust port and shows where the two differ, so you can rewrite piece by piece. It runs locally with no account. Rustyard does not vouch for it; read what it does before running it.")
-                    .size(13.5),
-                code(&["cargo install rust-anything", "rust-anything doctor", "rust-anything analyze ."]),
-                muted("`analyze` ranks what to port first. Your coding agent writes the Rust; `diff` and `gate` check it against the recording. A pass covers only the inputs that were tested.").size(13.5),
-                link("Rust Anything on GitHub", RUST_ANYTHING),
+                caps(t, t.port_sec1()),
+                muted(t, t.port_sec1_body()).size(13.5),
+                code(&[
+                    "cargo install rust-anything",
+                    "rust-anything doctor",
+                    "rust-anything analyze ."
+                ]),
+                muted(t, t.port_sec1_note()).size(13.5),
+                link(t.port_sec1_link(), RUST_ANYTHING),
             ]
             .spacing(12),
             column![
-                caps("2 · List it on Rustyard"),
+                caps(t, t.port_sec2()),
                 Space::new().height(10),
                 hairline(),
-                step("1", "Publish releases", "A public GitHub repository, mostly Rust, with prebuilt downloads (zip or tar.gz per platform) on each release. Add a SHA-256 checksum file so installs show as verified.", None),
-                step("2", "Write a manifest", "A few lines of TOML in registry/apps/<id>.toml. No scripts: Rustyard only downloads and unpacks.", Some(code(&[
-                    "name = \"mytool\"",
-                    "repository = \"https://github.com/you/mytool\"",
-                    "category = \"terminal\"",
-                    "alternatives_to = [\"grep\"]",
-                ]))),
-                step("3", "Check it locally", "The registry tool resolves your latest release on all six platforms and tells you what is missing.", Some(code(&["rustyard-registry validate registry"]))),
-                step("4", "Open a pull request", "Once merged, the registry build picks it up and every Rustyard sees it on the next sync.", None),
+                step("1", t.port_step1_title(), t.port_step1_body(), None),
+                step(
+                    "2",
+                    t.port_step2_title(),
+                    t.port_step2_body(),
+                    Some(code(&[
+                        "name = \"mytool\"",
+                        "repository = \"https://github.com/you/mytool\"",
+                        "category = \"terminal\"",
+                        "alternatives_to = [\"grep\"]",
+                    ]))
+                ),
+                step(
+                    "3",
+                    t.port_step3_title(),
+                    t.port_step3_body(),
+                    Some(code(&["rustyard-registry validate registry"]))
+                ),
+                step("4", t.port_step4_title(), t.port_step4_body(), None),
             ],
-            link("Contribution guide", CONTRIBUTING),
+            link(t.port_guide_link(), CONTRIBUTING),
         ]
         .spacing(22)
         .into()
     }
 
     pub(super) fn oxidize_view(&self) -> Element<'_, Message> {
+        let t = self.t();
         let scanned = self.found.is_some();
-        let mut top = row![
-            container(heading(
-                self.oxidize_label(),
-                "Programs on this computer that have a Rust version, and what each would swap in."
-            ))
-            .width(FILL),
-        ]
-        .spacing(16)
-        .align_y(Alignment::End);
+        let mut top = row![container(heading(t, self.oxidize_label(), t.oxidize_subtitle())).width(FILL)]
+            .spacing(16)
+            .align_y(Alignment::End);
         top = top.push(
             button(
-                text("Walk me through it")
+                text(t.oxidize_walk_me())
                     .size(13.5)
-                    .font(style::MEDIUM)
+                    .font(t.medium_font())
                     .align_y(Alignment::Center),
             )
             .height(34)
@@ -102,9 +108,9 @@ impl Rustyard {
         if scanned {
             top = top.push(
                 button(
-                    text("Scan again")
+                    text(t.oxidize_scan_again())
                         .size(13.5)
-                        .font(style::MEDIUM)
+                        .font(t.medium_font())
                         .align_y(Alignment::Center),
                 )
                 .height(34)
@@ -113,26 +119,17 @@ impl Rustyard {
                 .on_press(Message::Scan),
             );
         }
-        let note = container(
-            faint(
-                "The scan checks programs on your PATH and in your app menu, and runs only on this computer. \
-                 Replacing changes what the old name opens; the old program stays installed.",
-            )
-            .size(12.5),
-        )
-        .max_width(620);
+        let note = container(faint(t, t.oxidize_scan_note()).size(12.5)).max_width(620);
         let col = column![column![top, note].spacing(12)].spacing(22);
         let Some(found) = &self.found else {
             return col
                 .push(panel(
                     row![
-                        muted("Find the programs you use that have a Rust alternative.")
-                            .size(14)
-                            .width(FILL),
+                        muted(t, t.oxidize_empty_prompt()).size(14).width(FILL),
                         button(
-                            text("Scan this computer")
+                            text(t.oxidize_scan_button())
                                 .size(13.5)
-                                .font(style::MEDIUM)
+                                .font(t.medium_font())
                                 .align_y(Alignment::Center)
                         )
                         .height(36)
@@ -146,11 +143,7 @@ impl Rustyard {
                 .into();
         };
         if found.is_empty() {
-            return col
-                .push(panel(
-                    muted("None of the programs the registry knows about are on this computer.").size(14),
-                ))
-                .into();
+            return col.push(panel(muted(t, t.oxidize_none_found()).size(14))).into();
         }
         let os = self.host.platform.os;
         let mut groups = column![].spacing(10);
@@ -171,23 +164,23 @@ impl Rustyard {
                     Space::new().width(18).into()
                 };
                 let mut name = row![
-                    text(app.manifest.name.clone()).size(15).font(style::SEMIBOLD),
-                    fit(*rel),
+                    text(app.manifest.name.clone()).size(15).font(t.semibold_font()),
+                    fit(t, *rel),
                     self.stars(app.meta.stars),
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center);
                 if installed || self.unmanaged(id).is_some() {
-                    name = name.push(badge("Installed", Tone::Patina));
+                    name = name.push(badge(t, t.common_installed(), Tone::Patina));
                 }
                 let mut info = column![name.wrap().vertical_spacing(4)].spacing(2).width(FILL);
                 if let Some(n) = notes {
-                    info = info.push(muted(n.clone()).size(13));
+                    info = info.push(muted(t, n.clone()).size(13));
                 }
                 let trailing: Element<'_, Message> = if !available {
-                    faint(format!("Not for {}", os.label())).size(12.5).into()
+                    faint(t, t.common_not_for_os(os.label())).size(12.5).into()
                 } else {
-                    button(text("Details").size(13).font(style::SEMIBOLD))
+                    button(text(t.common_details()).size(13).font(t.semibold_font()))
                         .padding(0)
                         .style(style::link)
                         .on_press(Message::Open(id.clone()))
@@ -212,14 +205,14 @@ impl Rustyard {
             let partial: Vec<&App> = f.partial.iter().filter_map(|id| self.index.app(id)).collect();
             if !partial.is_empty() {
                 let mut also = row![
-                    pill("Partly Rust", Tone::Rust),
-                    muted("Also partly written in Rust:").size(12.5)
+                    pill(t, t.common_partly_rust(), Tone::Rust),
+                    muted(t, t.oxidize_also_partly()).size(12.5)
                 ]
                 .spacing(4)
                 .align_y(Alignment::Center);
                 for app in partial {
                     also = also.push(
-                        button(text(app.manifest.name.clone()).size(12.5))
+                        button(t.text(app.manifest.name.clone()).size(12.5))
                             .padding([2, 6])
                             .style(style::quiet)
                             .on_press(Message::Open(app.id().to_string())),
@@ -228,8 +221,8 @@ impl Rustyard {
                 alts = alts.push(container(also.wrap()).padding([4, 8]));
             }
             let program = column![
-                text(f.incumbent.clone()).size(15).font(style::SEMIBOLD),
-                faint(f.path.clone())
+                text(f.incumbent.clone()).size(15).font(t.semibold_font()),
+                faint(t, f.path.clone())
                     .size(12)
                     .font(style::MONO)
                     .wrapping(text::Wrapping::Glyph),
@@ -266,21 +259,20 @@ impl Rustyard {
         if n == 0 {
             return None;
         }
+        let t = self.t();
         let choice = |intent| Some(Message::Install(ids.clone(), intent));
         let summary = if n == 1 {
-            text("1 alternative picked").size(14).font(style::SEMIBOLD)
+            text(t.oxidize_picked_one()).size(14).font(t.semibold_font())
         } else {
-            text(format!("{n} alternatives picked")).size(14).font(style::SEMIBOLD)
+            text(t.oxidize_picked_many(n)).size(14).font(t.semibold_font())
         };
         let content = row![
             summary,
-            faint("Replace makes the old name open the Rust one. Install copy keeps both side by side.")
-                .size(12.5)
-                .width(FILL),
+            faint(t, t.oxidize_bar_note()).size(12.5).width(FILL),
             button(
-                text("Install copy")
+                text(t.oxidize_install_copy())
                     .size(13.5)
-                    .font(style::MEDIUM)
+                    .font(t.medium_font())
                     .align_y(Alignment::Center)
             )
             .height(36)
@@ -288,9 +280,9 @@ impl Rustyard {
             .style(style::secondary)
             .on_press_maybe(choice(Intent::Copy)),
             button(
-                text("Replace")
+                text(t.common_replace())
                     .size(13.5)
-                    .font(style::MEDIUM)
+                    .font(t.medium_font())
                     .align_y(Alignment::Center)
             )
             .height(36)

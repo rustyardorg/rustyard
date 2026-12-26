@@ -72,19 +72,24 @@ impl Step {
         }
     }
 
+    #[cfg(test)]
     fn words(&self) -> String {
+        self.words_in(I18n::en())
+    }
+
+    fn words_in(&self, t: I18n) -> String {
         match self {
-            Step::Waiting => "Waiting".into(),
-            Step::Download(Some(f)) if *f >= 1.0 => "Downloaded".into(),
-            Step::Download(Some(f)) => format!("Downloading {:.0}%", f * 100.0),
-            Step::Download(None) => "Downloading…".into(),
-            Step::Verify => "Verifying…".into(),
-            Step::Install => "Installing…".into(),
-            Step::Run(Doing { fraction: Some(f), .. }) => format!("Running {:.0}%", f * 100.0),
-            Step::Run(_) => "Running…".into(),
-            Step::Rename => "Taking over names…".into(),
-            Step::Done(_) => "Done ✓".into(),
-            Step::Failed(_) => "Failed".into(),
+            Step::Waiting => t.step_waiting().into(),
+            Step::Download(Some(f)) if *f >= 1.0 => t.progress_downloaded().into(),
+            Step::Download(Some(f)) => t.step_downloading_pct(format!("{:.0}", f * 100.0)),
+            Step::Download(None) => t.step_downloading().into(),
+            Step::Verify => t.progress_verifying().into(),
+            Step::Install => t.progress_installing().into(),
+            Step::Run(Doing { fraction: Some(f), .. }) => t.step_running_pct(format!("{:.0}", f * 100.0)),
+            Step::Run(_) => t.step_running().into(),
+            Step::Rename => t.step_renaming().into(),
+            Step::Done(_) => t.step_done().into(),
+            Step::Failed(_) => t.progress_failed().into(),
         }
     }
 }
@@ -149,30 +154,39 @@ impl Run {
         part / self.rows.len().max(1) as f32
     }
 
+    #[cfg(test)]
     fn title(&self) -> String {
+        self.title_in(I18n::en())
+    }
+
+    fn title_in(&self, t: I18n) -> String {
         let n = self.rows.len();
         let one = (n == 1).then(|| self.rows[0].name.as_str());
         let failed = self.rows.iter().filter(|r| matches!(r.step, Step::Failed(_))).count();
         if self.summary.is_some() {
-            let done = if self.update { "updated" } else { "installed" };
+            let done = if self.update {
+                t.run_state_updated()
+            } else {
+                t.run_state_installed()
+            };
             return match (one, failed) {
-                (Some(name), 0) => format!("{name} is {done}"),
-                (Some(name), _) => format!("{name} was not {done}"),
-                (None, 0) => format!("{n} apps {done}"),
-                (None, f) => format!("{} of {n} {done}", n - f),
+                (Some(name), 0) => t.run_title_done_one(name, done),
+                (Some(name), _) => t.run_title_failed_one(name, done),
+                (None, 0) => t.run_title_done_many(n, done),
+                (None, f) => t.run_title_done_partial(n - f, n, done),
             };
         }
         let verb = if self.update {
-            "Updating"
+            t.run_verb_updating()
         } else if self.replacing {
-            "Replacing"
+            t.run_verb_replacing()
         } else {
-            "Installing"
+            t.run_verb_installing()
         };
         match (one, self.replacing) {
-            (Some(name), _) => format!("{verb} {name}"),
-            (None, true) => format!("{verb} {n} tools"),
-            (None, false) => format!("{verb} {n} apps"),
+            (Some(name), _) => t.run_title_active_one(verb, name),
+            (None, true) => t.run_title_active_tools(verb, n),
+            (None, false) => t.run_title_active_apps(verb, n),
         }
     }
 }
@@ -209,16 +223,17 @@ pub(super) fn bar<'a>(share: f32, girth: f32) -> Element<'a, Message> {
 
 impl Rustyard {
     pub(super) fn run_view<'a>(&'a self, run: &'a Run) -> Element<'a, Message> {
+        let t = self.t();
         let phase = (self.now.saturating_duration_since(run.started).as_secs_f32() / 1.4).fract();
         let n = run.rows.len();
         let over = run.over();
         let finished = run.summary.is_some();
-        let mut head = column![text(run.title()).size(20).font(style::SEMIBOLD)].spacing(12);
+        let mut head = column![text(run.title_in(t)).size(20).font(t.semibold_font())].spacing(12);
         if !finished {
             head = head.push(
                 row![
                     container(bar(run.share(), 6.0)).width(FILL),
-                    muted(format!("{} of {n}", (over + 1).min(n))).size(12),
+                    muted(t, t.run_counter((over + 1).min(n), n)).size(12),
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center),
@@ -231,7 +246,7 @@ impl Rustyard {
                 Step::Failed(_) => Some(Tone::Danger),
                 _ => None,
             };
-            let words = text(r.step.words()).size(12).style(move |t: &Theme| text::Style {
+            let words = t.text(r.step.words_in(t)).size(12).style(move |t: &Theme| text::Style {
                 color: Some(match tone {
                     Some(tone) => style::tone(t, tone),
                     None if r.step == Step::Waiting => style::pending(t),
@@ -240,8 +255,8 @@ impl Rustyard {
             });
             let mut info = column![
                 row![
-                    text(r.name.clone()).size(14).font(style::SEMIBOLD).width(FILL),
-                    words.font(if tone.is_some() { style::SEMIBOLD } else { style::UI })
+                    text(r.name.clone()).size(14).font(t.semibold_font()).width(FILL),
+                    words.font(if tone.is_some() { t.semibold_font() } else { t.ui_font() })
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center)
@@ -251,13 +266,13 @@ impl Rustyard {
             if let Step::Run(doing) = &r.step
                 && !doing.what.is_empty()
             {
-                info = info.push(muted(clip(&doing.what, 64)).size(12).wrapping(text::Wrapping::None));
+                info = info.push(muted(t, clip(&doing.what, 64)).size(12).wrapping(text::Wrapping::None));
             }
             match &r.step {
                 Step::Download(Some(f)) | Step::Run(Doing { fraction: Some(f), .. }) => info = info.push(bar(*f, 4.0)),
                 s if s.unknown() => info = info.push(sweep(phase)),
-                Step::Done(Some(why)) => info = info.push(muted(why.clone()).size(12)),
-                Step::Failed(why) => info = info.push(muted(why.clone()).size(12)),
+                Step::Done(Some(why)) => info = info.push(muted(t, why.clone()).size(12)),
+                Step::Failed(why) => info = info.push(muted(t, why.clone()).size(12)),
                 _ => {}
             }
             list = list.push(
@@ -279,21 +294,21 @@ impl Rustyard {
         let mut col = column![head, list].spacing(14);
         if let Some((hint, notes)) = &run.summary {
             if !hint.is_empty() {
-                col = col.push(muted(hint.trim().to_string()).size(13));
+                col = col.push(muted(t, hint.trim().to_string()).size(13));
             }
             for note in notes {
-                col = col.push(text(note.clone()).size(12).style(|t: &Theme| text::Style {
+                col = col.push(t.text(note.clone()).size(12).style(|t: &Theme| text::Style {
                     color: Some(t.palette().warning),
                 }));
             }
         }
         let action = if finished {
-            button(text("Done").size(13))
+            button(t.text(t.common_done()).size(13))
                 .padding([6, 18])
                 .style(style::primary)
                 .on_press(Message::CloseRun)
         } else {
-            button(text("Hide").size(13))
+            button(t.text(t.common_hide()).size(13))
                 .padding([6, 14])
                 .style(style::secondary)
                 .on_press(Message::HideRun)

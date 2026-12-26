@@ -79,3 +79,25 @@ fn a_reinstall_is_not_an_update() {
     let (line, _) = summary(&[brew("eza", "0.23.5")], &[], 1, false, &[brew("eza", "0.23.5")]);
     assert_eq!(line, "eza is installed.");
 }
+
+#[test]
+fn localized_summaries_format_for_chinese_and_japanese() {
+    let zh = summary_in(
+        I18n::new(Locale::ZhCn),
+        &[brew("eza", "0.23.6")],
+        &[],
+        1,
+        true,
+        &[brew("eza", "0.23.5")],
+    );
+    assert_eq!(zh.0, "eza 已更新。");
+    let ja = summary_in(
+        I18n::new(Locale::Ja),
+        &[brew("eza", "0.23.5")],
+        &[],
+        1,
+        false,
+        &[brew("eza", "0.23.5")],
+    );
+    assert_eq!(ja.0, "eza をインストールしました。");
+}

@@ -133,3 +133,35 @@ fn a_saved_theme_shows_no_error() {
     assert_eq!(Config::load(&paths).theme, ThemeChoice::Dark);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_language_that_could_not_be_saved_is_shown() {
+    let dir = dir("language-unsaved");
+    let paths = isolated(&dir);
+    std::fs::create_dir_all(&paths.config_file).unwrap();
+    let file = paths.config_file.display().to_string();
+    let mut app = Rustyard::boot_in(paths).0;
+    app.notice = None;
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::ZhCn));
+
+    let (msg, error) = app.notice.clone().expect("a setting that was not saved must be shown");
+    assert!(error, "must be shown as an error: {msg}");
+    assert!(msg.contains("无法保存设置"), "notice: {msg}");
+    assert!(msg.contains(&file), "notice must name {file}: {msg}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_saved_language_shows_no_error() {
+    let dir = dir("language-saved");
+    let paths = isolated(&dir);
+    let mut app = Rustyard::boot_in(paths.clone()).0;
+    for choice in [LanguageChoice::ZhCn, LanguageChoice::Ja] {
+        app.notice = None;
+        let _ = app.update(Message::SetLanguage(choice));
+        assert_eq!(app.notice, None);
+        assert_eq!(Config::load(&paths).language, choice);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}

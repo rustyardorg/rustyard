@@ -9,11 +9,11 @@ use std::cell::RefCell;
 use std::hash::Hash;
 use std::thread::LocalKey;
 
-fn wide<'a>(label: impl text::IntoFragment<'a>, style: ButtonStyle) -> iced::widget::Button<'a, Message> {
+fn wide<'a>(t: I18n, label: impl text::IntoFragment<'a>, style: ButtonStyle) -> iced::widget::Button<'a, Message> {
     button(
         text(label)
             .size(14.5)
-            .font(style::SEMIBOLD)
+            .font(t.semibold_font())
             .height(FILL)
             .align_y(Alignment::Center),
     )
@@ -44,9 +44,11 @@ pub(super) fn clip(s: &str, n: usize) -> String {
 
 const REMEMBERED_TEXTS: usize = 4096;
 
+type FittedKey = (Locale, String, [u32; 4]);
+
 thread_local! {
-    static HEADING_WIDTHS: RefCell<HashMap<String, f32>> = RefCell::default();
-    static FITTED_LINES: RefCell<HashMap<(String, [u32; 4]), String>> = RefCell::default();
+    static HEADING_WIDTHS: RefCell<HashMap<(Locale, String), f32>> = RefCell::default();
+    static FITTED_LINES: RefCell<HashMap<FittedKey, String>> = RefCell::default();
 }
 
 fn remember<K: Eq + Hash, V>(texts: &'static LocalKey<RefCell<HashMap<K, V>>>, key: K, value: V) {
@@ -58,23 +60,29 @@ fn remember<K: Eq + Hash, V>(texts: &'static LocalKey<RefCell<HashMap<K, V>>>, k
     });
 }
 
+#[cfg(test)]
 fn heading_width(s: &str) -> f32 {
-    if let Some(width) = HEADING_WIDTHS.with_borrow(|texts| texts.get(s).copied()) {
+    heading_width_in(I18n::en(), s)
+}
+
+fn heading_width_in(t: I18n, s: &str) -> f32 {
+    let key = (t.locale(), s.to_string());
+    if let Some(width) = HEADING_WIDTHS.with_borrow(|texts| texts.get(&key).copied()) {
         return width;
     }
-    let width = measure_heading(s);
-    remember(&HEADING_WIDTHS, s.to_string(), width);
+    let width = measure_heading_in(t, s);
+    remember(&HEADING_WIDTHS, key, width);
     width
 }
 
-fn measure_heading(s: &str) -> f32 {
+fn measure_heading_in(t: I18n, s: &str) -> f32 {
     use iced::advanced::text::{Alignment, Paragraph, Renderer, Text};
     <iced::Renderer as Renderer>::Paragraph::with_text(Text {
         content: s,
         bounds: iced::Size::INFINITE,
         size: HEADING_SIZE.into(),
         line_height: HEADING_LINE.into(),
-        font: style::SEMIBOLD,
+        font: t.semibold_font(),
         align_x: Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),
@@ -83,12 +91,17 @@ fn measure_heading(s: &str) -> f32 {
     .min_width()
 }
 
+#[cfg(test)]
 fn fit_line(s: &str, room: f32) -> String {
-    let whole = heading_width(s);
+    fit_line_in(I18n::en(), s, room)
+}
+
+fn fit_line_in(t: I18n, s: &str, room: f32) -> String {
+    let whole = heading_width_in(t, s);
     if whole <= room {
         return s.to_string();
     }
-    let fits = |n: usize| heading_width(&clip(s, n)) <= room;
+    let fits = |n: usize| heading_width_in(t, &clip(s, n)) <= room;
     let most = s.chars().count().saturating_sub(1);
     let mut n = ((most as f32 * room / whole) as usize).clamp(1, most.max(1));
     while n > 1 && !fits(n) {
@@ -100,18 +113,27 @@ fn fit_line(s: &str, room: f32) -> String {
     clip(s, n)
 }
 
+#[cfg(test)]
 fn fit_lines(s: &str, size: f32, line_height: text::LineHeight, room: iced::Size) -> String {
+    fit_lines_in(I18n::en(), s, size, line_height, room)
+}
+
+fn fit_lines_in(t: I18n, s: &str, size: f32, line_height: text::LineHeight, room: iced::Size) -> String {
     let high = line_height.to_absolute(size.into()).0;
-    let key = (s.to_string(), [size, high, room.width, room.height].map(f32::to_bits));
+    let key = (
+        t.locale(),
+        s.to_string(),
+        [size, high, room.width, room.height].map(f32::to_bits),
+    );
     if let Some(fitted) = FITTED_LINES.with_borrow(|texts| texts.get(&key).cloned()) {
         return fitted;
     }
-    let fitted = cut_to_lines(s, size, line_height, room);
+    let fitted = cut_to_lines_in(t, s, size, line_height, room);
     remember(&FITTED_LINES, key, fitted.clone());
     fitted
 }
 
-fn cut_to_lines(s: &str, size: f32, line_height: text::LineHeight, room: iced::Size) -> String {
+fn cut_to_lines_in(t: I18n, s: &str, size: f32, line_height: text::LineHeight, room: iced::Size) -> String {
     use iced::advanced::text::{Alignment, Paragraph, Renderer, Text};
     let shape = |s: &str| {
         <iced::Renderer as Renderer>::Paragraph::with_text(Text {
@@ -119,7 +141,7 @@ fn cut_to_lines(s: &str, size: f32, line_height: text::LineHeight, room: iced::S
             bounds: iced::Size::new(room.width, f32::INFINITY),
             size: size.into(),
             line_height,
-            font: style::UI,
+            font: t.ui_font(),
             align_x: Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::default(),
@@ -165,9 +187,14 @@ fn tallest<'a>(texts: impl Iterator<Item = &'a str>, size: f32, line_height: f32
         .fold(0.0, f32::max)
 }
 
-pub(super) fn description<'a>(s: &'a str, size: f32, line_height: text::LineHeight) -> Element<'a, Message> {
+pub(super) fn description_in<'a>(
+    t: I18n,
+    s: &'a str,
+    size: f32,
+    line_height: text::LineHeight,
+) -> Element<'a, Message> {
     responsive(move |room| {
-        muted(fit_lines(s, size, line_height, room))
+        muted(t, fit_lines_in(t, s, size, line_height, room))
             .size(size)
             .line_height(line_height)
             .wrapping(text::Wrapping::WordOrGlyph)
@@ -176,8 +203,13 @@ pub(super) fn description<'a>(s: &'a str, size: f32, line_height: text::LineHeig
     .into()
 }
 
+#[cfg(test)]
 fn for_line(old: &str, room: f32) -> String {
-    fit_line(&format!("for {old}."), room * HEADING_SIZE / FOR_SIZE)
+    for_line_in(I18n::en(), old, room)
+}
+
+fn for_line_in(t: I18n, old: &str, room: f32) -> String {
+    fit_line_in(t, &t.apps_for_old_dot(old), room * HEADING_SIZE / FOR_SIZE)
 }
 
 fn columns(page: f32) -> (usize, f32) {
@@ -210,8 +242,8 @@ pub(super) fn grid<'a>(cards: Vec<Element<'a, Message>>, cols: usize) -> Element
 const CALLOUT_SIZE: f32 = 14.5;
 const CALLOUT_LINE: f32 = 1.45;
 
-fn fit_box<'a>(rel: Relation) -> Element<'a, Message> {
-    container(fit(rel))
+fn fit_box<'a>(t: I18n, rel: Relation) -> Element<'a, Message> {
+    container(fit(t, rel))
         .height(26)
         .padding([0.0, 6.5])
         .center_y(26)
@@ -219,10 +251,10 @@ fn fit_box<'a>(rel: Relation) -> Element<'a, Message> {
         .into()
 }
 
-fn card_heading<'a>(s: String, faint: bool) -> text::Text<'a> {
+fn card_heading<'a>(t: I18n, s: String, faint: bool) -> text::Text<'a> {
     text(s)
         .size(HEADING_SIZE)
-        .font(style::SEMIBOLD)
+        .font(t.semibold_font())
         .line_height(HEADING_LINE)
         .wrapping(text::Wrapping::None)
         .style(move |t: &Theme| text::Style {
@@ -230,52 +262,61 @@ fn card_heading<'a>(s: String, faint: bool) -> text::Text<'a> {
         })
 }
 
+#[cfg(test)]
 fn for_rows<'a>(old: &str, rel: Relation, line: f32) -> Element<'a, Message> {
-    column![card_heading(for_line(old, line), true).size(FOR_SIZE), fit_box(rel)]
-        .spacing(8)
-        .into()
+    for_rows_in(I18n::en(), old, rel, line)
+}
+
+fn for_rows_in<'a>(t: I18n, old: &str, rel: Relation, line: f32) -> Element<'a, Message> {
+    column![
+        card_heading(t, for_line_in(t, old, line), true).size(FOR_SIZE),
+        fit_box(t, rel)
+    ]
+    .spacing(8)
+    .into()
 }
 
 fn card_body<'a>(
+    t: I18n,
     app: &'a App,
-    old: &str,
-    rel: Relation,
+    replaces: (&str, Relation),
     width: f32,
     logo: Element<'a, Message>,
     meta: Row<'a, Message>,
     notes: Vec<(String, String)>,
 ) -> Element<'a, Message> {
+    let (old, rel) = replaces;
     let line = width - 44.0;
     let big = (line / 12.2) as usize;
 
     let mut marks = column![].spacing(6).align_x(Alignment::End);
     if app.unofficial().is_some() {
-        marks = marks.push(unofficial(app));
+        marks = marks.push(unofficial(t, app));
     }
     if app.partial_rust() {
-        marks = marks.push(partly_rust(app));
+        marks = marks.push(partly_rust(t, app));
     }
     if app.new_project() {
-        marks = marks.push(pill("New project", Tone::Warn));
+        marks = marks.push(pill(t, t.common_new_project(), Tone::Warn));
     }
-    for mark in trust_marks(app, Place::Card) {
+    for mark in trust_marks(t, app, Place::Card) {
         marks = marks.push(mark);
     }
     for (shown, whole) in notes {
-        let tag = pill(shown.clone(), Tone::Neutral);
+        let tag = pill(t, shown.clone(), Tone::Neutral);
         marks = marks.push(match shown == whole {
             true => tag,
-            false => hint(tag, whole, tooltip::Position::Bottom),
+            false => hint(t, tag, whole, tooltip::Position::Bottom),
         });
     }
-    let mut what = column![card_heading(clip(&app.manifest.name, big), false)];
+    let mut what = column![card_heading(t, clip(&app.manifest.name, big), false)];
     if !old.is_empty() {
-        what = what.push(for_rows(old, rel, line));
+        what = what.push(for_rows_in(t, old, rel, line));
     }
     let body = column![
         row![logo, Space::new().width(FILL), marks].align_y(Alignment::Start),
         what,
-        description(app.description(), 14.5, text::LineHeight::default()),
+        description_in(t, app.description(), 14.5, text::LineHeight::default()),
         soft_line(),
         meta.height(30),
     ]
@@ -293,11 +334,16 @@ fn card_body<'a>(
 
 const SHOP_NAME_SIZE: f32 = 16.0;
 
+#[cfg(test)]
 fn shop_name(name: &str) -> Element<'_, Message> {
+    shop_name_in(I18n::en(), name)
+}
+
+fn shop_name_in(t: I18n, name: &str) -> Element<'_, Message> {
     container(responsive(move |room| {
-        text(fit_line(name, room.width * HEADING_SIZE / SHOP_NAME_SIZE))
+        text(fit_line_in(t, name, room.width * HEADING_SIZE / SHOP_NAME_SIZE))
             .size(SHOP_NAME_SIZE)
-            .font(style::SEMIBOLD)
+            .font(t.semibold_font())
             .wrapping(text::Wrapping::None)
             .into()
     }))
@@ -305,17 +351,22 @@ fn shop_name(name: &str) -> Element<'_, Message> {
     .into()
 }
 
-fn shop_about(app: &App) -> Element<'_, Message> {
-    container(description(app.description(), 13.0, text::LineHeight::Relative(1.35)))
-        .height(36)
-        .into()
+fn shop_about(t: I18n, app: &App) -> Element<'_, Message> {
+    container(description_in(
+        t,
+        app.description(),
+        13.0,
+        text::LineHeight::Relative(1.35),
+    ))
+    .height(36)
+    .into()
 }
 
 const NOTICE_SIZE: f32 = 14.0;
 const NOTICE_LINE: f32 = 1.45;
 
-fn notice_text<'a>(s: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(s).size(NOTICE_SIZE).line_height(NOTICE_LINE)
+fn notice_text<'a>(t: I18n, s: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    t.text(s).size(NOTICE_SIZE).line_height(NOTICE_LINE)
 }
 
 fn notice<'a>(content: impl Into<Element<'a, Message>>, tone: Tone) -> Element<'a, Message> {
@@ -347,8 +398,13 @@ pub(super) fn seed(id: &str) -> u32 {
         .fold(2_166_136_261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
 }
 
-fn filter_button<'a>(label: impl text::IntoFragment<'a>, active: bool, message: Message) -> Element<'a, Message> {
-    button(text(label).size(13).height(FILL).align_y(Alignment::Center))
+fn filter_button<'a>(
+    t: I18n,
+    label: impl text::IntoFragment<'a>,
+    active: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    button(t.text(label).size(13).height(FILL).align_y(Alignment::Center))
         .height(32)
         .padding([0, 12])
         .style(style::filter(active))
@@ -356,54 +412,63 @@ fn filter_button<'a>(label: impl text::IntoFragment<'a>, active: bool, message: 
         .into()
 }
 
+#[cfg(test)]
 pub(super) fn nothing_found(query: &str) -> String {
-    format!(
-        "Nothing found for “{}”. Try what the software does, like “search” or “terminal”, or a program you use now.",
-        query.trim()
-    )
+    nothing_found_in(I18n::en(), query)
 }
 
-fn empty_search<'a>(query: &str) -> Element<'a, Message> {
-    muted(nothing_found(query)).size(14).into()
+pub(super) fn nothing_found_in(t: I18n, query: &str) -> String {
+    t.apps_nothing_found(query.trim())
+}
+
+fn empty_search<'a>(t: I18n, query: &str) -> Element<'a, Message> {
+    muted(t, nothing_found_in(t, query)).size(14).into()
 }
 
 impl Rustyard {
     pub(super) fn action<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
+        let t = self.t();
+        let width = if matches!(t.locale(), Locale::Ja | Locale::Ru) {
+            104
+        } else {
+            84
+        };
         let id = app.id().to_string();
         if self.busy.contains_key(app.id()) {
-            return self.busy_button(app.id(), 84.0, 30.0);
+            return self.busy_button(app.id(), width as f32, 30.0);
         }
         if app.manifest.kind != Kind::Application {
-            return badge(app.manifest.kind.label(), Tone::Neutral);
+            return badge(t, t.kind(app.manifest.kind), Tone::Neutral);
         }
         if self.receipt(&id).is_some() {
             if self.updates().iter().any(|u| u.id == id) {
-                return small("Update", style::primary)
-                    .width(84)
+                return small(t, t.common_update(), style::primary)
+                    .width(width)
                     .on_press(Message::Install(vec![id], Intent::Update))
                     .into();
             }
-            return small("Open", style::secondary)
-                .width(84)
+            return small(t, t.common_open(), style::secondary)
+                .width(width)
                 .on_press(Message::Launch(id))
                 .into();
         }
         if !self.available_here(app) {
-            return faint(format!("Not for {}", self.host.platform.os.label()))
+            return faint(t, t.common_not_for_os(self.host.platform.os.label()))
                 .size(12)
                 .into();
         }
-        small(self.install_word(&id), style::secondary)
-            .width(84)
+        small(t, self.install_word(&id), style::secondary)
+            .width(width)
             .on_press(Message::Install(vec![id], Intent::Copy))
             .into()
     }
 
     fn install_word(&self, id: &str) -> &'static str {
+        let t = self.t();
         if self.unmanaged(id).is_some() {
-            "Manage"
+            t.common_manage()
         } else {
-            "Install"
+            t.common_install()
         }
     }
 
@@ -423,22 +488,24 @@ impl Rustyard {
             (names.join(", "), app.manifest.overall_relation())
         });
         let theme = self.theme();
+        let t = self.t();
         let mut meta = row![
             rich_text![
                 span::<(), _>("★ ").color(style::ORANGE),
                 span(short_number(app.meta.stars)).color(style::muted(&theme))
             ]
             .size(13.5)
+            .font(t.ui_font())
         ]
         .spacing(16)
         .align_y(Alignment::Center);
         if app.meta.rust_percent > 0 {
-            meta = meta.push(muted(format!("{}% {}", app.meta.rust_percent, app.language())).size(13.5));
+            meta = meta.push(muted(t, t.apps_rust_pct(app.meta.rust_percent, app.language())).size(13.5));
         }
         meta = meta.push(Space::new().width(FILL)).push(self.action(app));
         let logo = self.framed(app.id(), &app.manifest.name, 46.0);
         let notes = self.coverage_parts(app, ((width - 44.0) / 9.0) as usize);
-        let body = card_body(app, &old, rel, width, logo, meta, notes);
+        let body = card_body(t, app, (&old, rel), width, logo, meta, notes);
         button(container(stack![body, card_art(app)]).clip(true))
             .width(FILL)
             .height(CARD_HEIGHT)
@@ -450,11 +517,13 @@ impl Rustyard {
 
     pub(super) fn stars<'a>(&self, n: u64) -> Element<'a, Message> {
         let theme = self.theme();
+        let t = self.t();
         rich_text![
             span::<(), _>("★ ").color(style::ORANGE),
             span(short_number(n)).color(style::muted(&theme))
         ]
         .size(12.5)
+        .font(t.ui_font())
         .into()
     }
 
@@ -505,6 +574,7 @@ impl Rustyard {
     }
 
     pub(super) fn swaps(&self) -> Element<'_, Message> {
+        let t = self.t();
         let mut r = row![].spacing(12);
         for id in FEATURED {
             let Some(inc) = self.index.incumbent(id) else { continue };
@@ -520,11 +590,12 @@ impl Rustyard {
             let body = column![
                 rich_text![span::<(), _>(inc.name.clone()).strikethrough(true)]
                     .size(13)
+                    .font(t.ui_font())
                     .style(|t: &Theme| text::Style {
                         color: Some(style::faint(t)),
                     }),
-                text(app.manifest.name.clone()).size(20).font(style::SEMIBOLD),
-                fit(rel),
+                text(app.manifest.name.clone()).size(20).font(t.semibold_font()),
+                fit(t, rel),
             ]
             .spacing(6);
             let card = column![
@@ -556,7 +627,8 @@ impl Rustyard {
     }
 
     pub(super) fn result_row<'a>(&'a self, app: &'a App, replaces: Option<(String, Relation)>) -> Element<'a, Message> {
-        let mut name = row![text(app.manifest.name.clone()).size(15).font(style::SEMIBOLD)]
+        let t = self.t();
+        let mut name = row![text(app.manifest.name.clone()).size(15).font(t.semibold_font())]
             .spacing(8)
             .align_y(Alignment::Center);
         if let Some((old, rel)) = replaces.or_else(|| {
@@ -569,31 +641,37 @@ impl Rustyard {
             (!names.is_empty()).then(|| (names.join(", "), app.manifest.overall_relation()))
         }) {
             name = name
-                .push(faint(format!("for {}", clip(&old, 40))).size(14))
-                .push(fit(rel));
+                .push(faint(t, t.apps_for_old(clip(&old, 40))).size(14))
+                .push(fit(t, rel));
         }
         if app.unofficial().is_some() {
-            name = name.push(unofficial(app));
+            name = name.push(unofficial(t, app));
         }
         if app.partial_rust() {
-            name = name.push(partly_rust(app));
+            name = name.push(partly_rust(t, app));
         }
         let mut about = column![name].spacing(3);
         if let Some(note) = self.coverage_note(app) {
-            about = about.push(muted(note).size(13));
+            about = about.push(muted(t, note).size(13));
         }
         let line = row![
             self.framed(app.id(), &app.manifest.name, 36.0),
             about
                 .push(
-                    muted(clip(app.description(), ((self.page_width() - 300.0) / 7.2) as usize))
+                    muted(t, clip(app.description(), ((self.page_width() - 300.0) / 7.2) as usize))
                         .size(13.5)
                         .wrapping(text::Wrapping::None)
                 )
                 .width(FILL)
                 .clip(true),
             container(self.stars(app.meta.stars)).width(64).align_x(Alignment::End),
-            container(self.action(app)).width(96).align_x(Alignment::End),
+            container(self.action(app))
+                .width(if matches!(t.locale(), Locale::Ja | Locale::Ru) {
+                    104
+                } else {
+                    96
+                })
+                .align_x(Alignment::End),
         ]
         .spacing(14)
         .align_y(Alignment::Center);
@@ -606,17 +684,15 @@ impl Rustyard {
     }
 
     pub(super) fn featured_apps(&self) -> Vec<(&App, &'static str)> {
-        [
-            ("zed", "Code at the speed of thought."),
-            ("typst", "LaTeX, without the pain."),
-            ("uv", "Python packages, up to 100× faster."),
-        ]
-        .into_iter()
-        .filter_map(|(id, line)| Some((self.index.app(id)?, line)))
-        .collect()
+        let t = self.t();
+        ["zed", "typst", "uv"]
+            .into_iter()
+            .filter_map(|id| Some((self.index.app(id)?, t.featured_line(id)?)))
+            .collect()
     }
 
     fn main_action<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
+        let t = self.t();
         let id = app.id().to_string();
         if self.busy.contains_key(app.id()) {
             return self.busy_button(app.id(), 150.0, 42.0);
@@ -625,7 +701,7 @@ impl Rustyard {
             button(
                 text(label)
                     .size(15)
-                    .font(style::SEMIBOLD)
+                    .font(t.semibold_font())
                     .height(FILL)
                     .align_y(Alignment::Center),
             )
@@ -638,15 +714,15 @@ impl Rustyard {
         if self.receipt(&id).is_some() {
             if self.updates().iter().any(|u| u.id == id) {
                 return big(
-                    "Update".into(),
+                    t.common_update().into(),
                     style::primary,
                     Message::Install(vec![id], Intent::Update),
                 );
             }
-            return big("Open".into(), style::secondary, Message::Launch(id));
+            return big(t.common_open().into(), style::secondary, Message::Launch(id));
         }
         if !app.supports(self.host.platform.os) || app.manifest.kind != Kind::Application {
-            return faint(format!("Not for {}", self.host.platform.os.label()))
+            return faint(t, t.common_not_for_os(self.host.platform.os.label()))
                 .size(13)
                 .into();
         }
@@ -658,29 +734,29 @@ impl Rustyard {
     }
 
     pub(super) fn busy_button<'a>(&self, id: &str, width: f32, height: f32) -> Element<'a, Message> {
+        let t = self.t();
         let (share, label) = match self.progress.get(id) {
             Some(Progress::Download { done, total }) if *total > 0 => {
                 let f = *done as f32 / *total as f32;
-                (0.8 * f, format!("{:.0}%", f * 100.0))
+                (0.8 * f, t.common_percent(format!("{:.0}", f * 100.0)))
             }
-            Some(Progress::Download { .. }) => (0.2, "Downloading".into()),
-            Some(Progress::Verify) => (0.85, "Checking".into()),
-            Some(Progress::Extract | Progress::Install) => (0.92, "Installing".into()),
-            Some(Progress::Output(Output { fraction: Some(f), .. })) => (*f, format!("{:.0}%", f * 100.0)),
-            _ => (
-                0.06,
-                self.busy
-                    .get(id)
-                    .map_or("Working", |s| s.trim_end_matches('…'))
-                    .to_string(),
-            ),
+            Some(Progress::Download { .. }) => (0.2, t.busy_downloading().into()),
+            Some(Progress::Verify) => (0.85, t.busy_checking().into()),
+            Some(Progress::Extract | Progress::Install) => (0.92, t.busy_installing_plain().into()),
+            Some(Progress::Output(Output { fraction: Some(f), .. })) => {
+                (*f, t.common_percent(format!("{:.0}", f * 100.0)))
+            }
+            _ => {
+                let raw = self.busy.get(id).copied().unwrap_or("Working");
+                (0.06, t.busy_action(raw).trim_end_matches('…').to_string())
+            }
         };
         stack![
             iced::widget::progress_bar(0.0..=1.0, share)
                 .length(width)
                 .girth(height)
                 .style(style::fill_button),
-            container(text(label).size(12.5).font(style::MEDIUM))
+            container(text(label).size(12.5).font(t.medium_font()))
                 .width(width)
                 .height(height)
                 .center_x(width)
@@ -699,35 +775,39 @@ impl Rustyard {
         const LOGO: f32 = 132.0;
         const SPACE: f32 = 32.0;
         const SIDE: f32 = 40.0;
+        let t = self.t();
         let room = self.page_width() - LOGO - SPACE - 2.0 * SIDE;
         let about: Vec<String> = list.iter().map(|(a, _)| clip(a.description(), 150)).collect();
-        let line_height = tallest(list.iter().map(|(_, l)| *l), 36.0, 1.1, style::SEMIBOLD, room);
-        let about_height = tallest(about.iter().map(String::as_str), 15.0, 1.45, style::UI, room);
+        let line_height = tallest(list.iter().map(|(_, l)| *l), 36.0, 1.1, t.semibold_font(), room);
+        let about_height = tallest(about.iter().map(String::as_str), 15.0, 1.45, t.ui_font(), room);
         let eyebrow = match &app.manifest.category {
-            Some(c) => format!("FEATURED  ·  {}", c.to_uppercase()),
-            None => "FEATURED".into(),
+            Some(c) => t.apps_featured_cat(t.category(c).to_uppercase()),
+            None => t.apps_featured().into(),
         };
         let words = column![
-            text(eyebrow).size(12).font(style::SEMIBOLD).color(style::ORANGE),
+            text(eyebrow).size(12).font(t.semibold_font()).color(style::ORANGE),
             text(line)
                 .size(36)
-                .font(style::SEMIBOLD)
+                .font(t.semibold_font())
                 .line_height(1.1)
                 .height(line_height)
                 .style(|t: &Theme| text::Style {
                     color: Some(style::heading(t)),
                 }),
             row![
-                text(app.manifest.name.clone()).size(16).font(style::SEMIBOLD),
+                text(app.manifest.name.clone()).size(16).font(t.semibold_font()),
                 self.stars(app.meta.stars)
             ]
             .spacing(10)
             .align_y(Alignment::Center),
-            muted(about[at].clone()).size(15).line_height(1.45).height(about_height),
+            muted(t, about[at].clone())
+                .size(15)
+                .line_height(1.45)
+                .height(about_height),
             Space::new().height(4),
             row![
                 self.main_action(app),
-                button(text("See details").size(14).font(style::SEMIBOLD))
+                button(text(t.apps_see_details()).size(14).font(t.semibold_font()))
                     .padding([0, 8])
                     .style(style::link)
                     .on_press(Message::Open(app.id().to_string())),
@@ -779,30 +859,23 @@ impl Rustyard {
         if rows.is_empty() {
             return None;
         }
+        let t = self.t();
         let total = rows.len();
         let mut order: Vec<&(String, &App, Relation, bool)> = rows.iter().collect();
         order.sort_by_key(|(_, app, ..)| self.receipt(app.id()).is_some());
         let swap_all = self.replace_all(&rows);
         let head = row![
             column![
-                group_title("Faster versions of what you use"),
-                faint(format!(
-                    "Found on this {}",
-                    match self.host.platform.os {
-                        Os::Macos => "Mac",
-                        Os::Windows => "PC",
-                        _ => "computer",
-                    }
-                ))
-                .size(13.5),
+                group_title(t, t.apps_faster_versions()),
+                faint(t, t.apps_found_on_machine(t.machine(self.host.platform.os))).size(13.5),
             ]
             .spacing(2)
             .width(FILL),
             (swap_all.len() > 1).then(|| {
-                small(format!("Swap in all {}", swap_all.len()), style::secondary)
+                small(t, t.apps_swap_in_all(swap_all.len()), style::secondary)
                     .on_press(Message::Install(swap_all.clone(), Intent::Replace))
             }),
-            button(text(format!("See all {total} \u{2192}")).size(14).font(style::SEMIBOLD))
+            button(text(t.common_see_all_count(total)).size(14).font(t.semibold_font()))
                 .padding([0, 4])
                 .style(style::link)
                 .on_press(Message::Nav(Page::Oxidize)),
@@ -810,25 +883,30 @@ impl Rustyard {
         .spacing(14)
         .align_y(Alignment::End);
         let cols = if self.page_width() > 860.0 { 4 } else { 2 };
+        let control_width = if matches!(t.locale(), Locale::Ja | Locale::Ru) {
+            104
+        } else {
+            96
+        };
         let cards: Vec<Element<'_, Message>> = order
             .into_iter()
             .take(cols)
             .map(|(old, app, rel, caveat)| {
                 let id = app.id().to_string();
                 let control: Element<'_, Message> = if self.busy.contains_key(&id) {
-                    self.busy_button(&id, 96.0, 30.0)
+                    self.busy_button(&id, control_width as f32, 30.0)
                 } else if self.receipt(&id).is_some_and(|r| !r.replaces.is_empty()) {
-                    badge("Swapped in", Tone::Patina)
+                    badge(t, t.apps_swapped_in(), Tone::Patina)
                 } else if self.receipt(&id).is_some() {
-                    badge("Installed", Tone::Patina)
+                    badge(t, t.common_installed(), Tone::Patina)
                 } else if *rel == Relation::Direct && !caveat && self.replaceable(app) {
-                    small("Swap in", style::primary)
-                        .width(96)
+                    small(t, t.apps_swap_in(), style::primary)
+                        .width(control_width)
                         .on_press(Message::Install(vec![id.clone()], Intent::Replace))
                         .into()
                 } else {
-                    small(self.install_word(&id), style::secondary)
-                        .width(96)
+                    small(t, self.install_word(&id), style::secondary)
+                        .width(control_width)
                         .on_press(Message::Install(vec![id.clone()], Intent::Copy))
                         .into()
                 };
@@ -841,11 +919,11 @@ impl Rustyard {
                         }),
                     row![
                         self.framed(app.id(), &app.manifest.name, 36.0),
-                        text(clip(&app.manifest.name, 18)).size(17).font(style::SEMIBOLD),
+                        text(clip(&app.manifest.name, 18)).size(17).font(t.semibold_font()),
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center),
-                    fit(*rel),
+                    fit(t, *rel),
                     row![Space::new().width(FILL), control],
                 ]
                 .spacing(10);
@@ -872,19 +950,21 @@ impl Rustyard {
     }
 
     fn shop_card<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
+        let t = self.t();
         let theme = self.theme();
         let meta = rich_text![
             span::<(), _>("★ ").color(style::ORANGE),
             span(short_number(app.meta.stars)).color(style::muted(&theme)),
             span(match &app.manifest.category {
-                Some(c) => format!("  ·  {}", capitalize(c)),
+                Some(c) => format!("  ·  {}", t.category(c)),
                 None => String::new(),
             })
             .color(style::faint(&theme)),
         ]
         .size(12.5)
+        .font(t.ui_font())
         .wrapping(text::Wrapping::None);
-        let info = column![shop_name(&app.manifest.name), shop_about(app)]
+        let info = column![shop_name_in(t, &app.manifest.name), shop_about(t, app)]
             .spacing(4)
             .width(FILL);
         button(
@@ -918,6 +998,7 @@ impl Rustyard {
     }
 
     fn category_tiles(&self) -> Element<'_, Message> {
+        let t = self.t();
         let cols = if self.page_width() > 760.0 { 4 } else { 2 };
         let tiles: Vec<Element<'_, Message>> = self
             .category_counts()
@@ -929,8 +1010,8 @@ impl Rustyard {
                     pixels::dissolve(ink, seed(&c)).corner(14.0).on_paper().strength(0.8),
                     container(
                         column![
-                            text(capitalize(&c)).size(16).font(style::SEMIBOLD),
-                            faint(format!("{n} apps")).size(13),
+                            text(t.category(&c)).size(16).font(t.semibold_font()),
+                            faint(t, t.app_count(n)).size(13),
                         ]
                         .spacing(2)
                     )
@@ -952,16 +1033,17 @@ impl Rustyard {
     }
 
     fn ranked<'a>(&'a self, title: &str, apps: Vec<&'a App>, fact: impl Fn(&App) -> String) -> Element<'a, Message> {
+        let t = self.t();
         let mut rows = column![].spacing(2);
         for (i, app) in apps.into_iter().enumerate() {
             rows = rows.push(
                 button(
                     row![
-                        faint((i + 1).to_string()).size(14).font(style::MONO).width(18),
+                        faint(t, (i + 1).to_string()).size(14).font(style::MONO).width(18),
                         self.framed(app.id(), &app.manifest.name, 38.0),
                         column![
-                            text(clip(&app.manifest.name, 26)).size(14.5).font(style::SEMIBOLD),
-                            faint(fact(app)).size(12.5).wrapping(text::Wrapping::None),
+                            text(clip(&app.manifest.name, 26)).size(14.5).font(t.semibold_font()),
+                            faint(t, fact(app)).size(12.5).wrapping(text::Wrapping::None),
                         ]
                         .spacing(1)
                         .width(FILL)
@@ -977,7 +1059,7 @@ impl Rustyard {
                 .on_press(Message::Open(app.id().to_string())),
             );
         }
-        container(column![group_title(title), rows].spacing(10))
+        container(column![group_title(t, title), rows].spacing(10))
             .padding([18, 16])
             .width(FILL)
             .style(style::card)
@@ -988,6 +1070,8 @@ impl Rustyard {
         if !self.query.trim().is_empty() {
             return self.results();
         }
+        let t = self.t();
+        let locale = self.locale();
         let mut col = column![self.own_update_row()].spacing(40);
         if let Some(ask) = self.start_menu_ask() {
             col = col.push(ask);
@@ -995,7 +1079,9 @@ impl Rustyard {
         col = col.push(self.featured_view());
         col = col.push(match self.found_shelf() {
             Some(shelf) => shelf,
-            None => column![group_title("Popular swaps"), self.swaps()].spacing(14).into(),
+            None => column![group_title(t, t.apps_popular_swaps()), self.swaps()]
+                .spacing(14)
+                .into(),
         });
         let (cols, _) = self.columns();
         let cards: Vec<Element<'_, Message>> = self
@@ -1007,8 +1093,8 @@ impl Rustyard {
         col = col.push(
             column![
                 row![
-                    group_title("Most popular").width(FILL),
-                    button(text("See all \u{2192}").size(14).font(style::SEMIBOLD))
+                    group_title(t, t.apps_most_popular()).width(FILL),
+                    button(text(t.common_see_all()).size(14).font(t.semibold_font()))
                         .padding([0, 4])
                         .style(style::link)
                         .on_press(Message::Nav(Page::Browse)),
@@ -1018,7 +1104,7 @@ impl Rustyard {
             ]
             .spacing(14),
         );
-        col = col.push(column![group_title("Browse by category"), self.category_tiles()].spacing(14));
+        col = col.push(column![group_title(t, t.apps_browse_by_category()), self.category_tiles()].spacing(14));
         let desktop: Vec<&App> = self.popular().into_iter().filter(|a| a.manifest.gui).take(5).collect();
         let mut recent: Vec<&App> = self
             .popular()
@@ -1027,12 +1113,16 @@ impl Rustyard {
             .collect();
         recent.sort_by(|a, b| b.meta.released_at.cmp(&a.meta.released_at));
         recent.truncate(5);
-        let desktop = self.ranked("Desktop apps", desktop, |a| {
-            capitalize(a.manifest.category.as_deref().unwrap_or("app"))
+        let desktop = self.ranked(t.apps_desktop_apps(), desktop, |a| {
+            a.manifest
+                .category
+                .as_deref()
+                .map(|c| t.category(c))
+                .unwrap_or_else(|| t.onboard_category_app().to_string())
         });
-        let recent = self.ranked("New releases", recent, |a| {
+        let recent = self.ranked(t.apps_new_releases(), recent, |a| {
             let version = a.meta.latest_version.as_deref().map(version::display).unwrap_or("");
-            let day = a.meta.released_at.as_deref().and_then(dates::day);
+            let day = a.meta.released_at.as_deref().and_then(|s| dates::day_in(locale, s));
             [Some(version.to_string()), day]
                 .into_iter()
                 .flatten()
@@ -1048,29 +1138,26 @@ impl Rustyard {
     }
 
     fn start_menu_ask(&self) -> Option<Element<'_, Message>> {
+        let t = self.t();
         let (words, yes, press) = if self.installable && !self.config.start_menu_answered {
             (
-                "Install Rustyard on this computer, so it stays in the Start menu and Windows search finds it.",
-                "Install",
+                t.apps_start_menu_install_ask(),
+                t.common_install(),
                 Message::InstallSelf,
             )
         } else if self.start_menu == Some(Own::Missing) && !self.config.start_menu_answered {
-            (
-                "Add Rustyard to the Start menu, so you can search for it?",
-                "Add",
-                Message::StartMenu(true),
-            )
+            (t.apps_start_menu_add_ask(), t.common_add(), Message::StartMenu(true))
         } else {
             return None;
         };
         Some(panel(
             row![
-                muted(words).size(13).width(FILL),
-                button(text("Not now").size(13))
+                muted(t, words).size(13).width(FILL),
+                button(t.text(t.common_not_now()).size(13))
                     .padding([6, 14])
                     .style(style::secondary)
                     .on_press(Message::SkipStartMenu),
-                button(text(yes).size(13).font(style::SEMIBOLD))
+                button(text(yes).size(13).font(t.semibold_font()))
                     .padding([6, 14])
                     .style(style::primary)
                     .on_press(press),
@@ -1081,12 +1168,13 @@ impl Rustyard {
     }
 
     fn more_button<'a>(&self, count: usize) -> Option<Element<'a, Message>> {
+        let t = self.t();
         (count > self.shown).then(|| {
             container(
                 button(
-                    text(format!("Show {} more", (count - self.shown).min(PAGE)))
+                    text(t.apps_show_more((count - self.shown).min(PAGE)))
                         .size(14)
-                        .font(style::MEDIUM)
+                        .font(t.medium_font())
                         .height(FILL)
                         .align_y(Alignment::Center),
                 )
@@ -1111,16 +1199,18 @@ impl Rustyard {
     }
 
     fn rust_results(&self) -> Element<'_, Message> {
+        let t = self.t();
         let os = self.host.platform.os;
         let filters = self.search_filters;
         let active = filters.desktop || filters.current_os;
         let (total, count, hits, unknown) = self.found(self.shown);
         if total == 0 && !active && self.need.is_empty() {
-            return empty_search(&self.query);
+            return empty_search(t, &self.query);
         }
         let mut controls = row![
             filter_button(
-                "Desktop apps only",
+                t,
+                t.apps_desktop_only(),
                 filters.desktop,
                 Message::FilterSearch(SearchFilters {
                     desktop: !filters.desktop,
@@ -1128,7 +1218,8 @@ impl Rustyard {
                 }),
             ),
             filter_button(
-                format!("For {}", os.label()),
+                t,
+                t.common_for_os(os.label()),
                 filters.current_os,
                 Message::FilterSearch(SearchFilters {
                     current_os: !filters.current_os,
@@ -1140,20 +1231,16 @@ impl Rustyard {
         .align_y(Alignment::Center);
         if active {
             controls = controls.push(
-                button(text("Clear filters").size(13))
+                button(t.text(t.apps_clear_filters()).size(13))
                     .style(style::link)
                     .on_press(Message::FilterSearch(SearchFilters::default())),
             );
         }
         let controls = controls.wrap().vertical_spacing(6);
-        let filtered_out = || -> Element<'_, Message> {
-            muted("No results match these filters. Clear filters to see the full list.")
-                .size(14)
-                .into()
-        };
+        let filtered_out = || -> Element<'_, Message> { muted(t, t.apps_no_filter_matches()).size(14).into() };
         if count == 0 && self.need.is_empty() {
             let hint = if total == 0 {
-                empty_search(&self.query)
+                empty_search(t, &self.query)
             } else {
                 filtered_out()
             };
@@ -1165,15 +1252,18 @@ impl Rustyard {
             .collect();
         let body: Element<'_, Message> = match (rows.is_empty(), total) {
             (false, _) => list(rows, [2, 0]),
-            (true, 0) => muted(self.nothing_listed()).size(14).into(),
+            (true, 0) => muted(t, self.nothing_listed()).size(14).into(),
             (true, _) => filtered_out(),
         };
         column![
-            group_title(&match count {
-                0 => format!("No results for “{}”", self.query.trim()),
-                1 => format!("1 result for “{}”", self.query.trim()),
-                n => format!("{n} results for “{}”", self.query.trim()),
-            }),
+            group_title(
+                t,
+                &match count {
+                    0 => t.apps_results_zero(self.query.trim()),
+                    1 => t.apps_results_one(self.query.trim()),
+                    n => t.apps_results_many(n, self.query.trim()),
+                },
+            ),
             self.feature_filters(),
             controls,
             body,
@@ -1306,30 +1396,32 @@ impl Rustyard {
     }
 
     pub(super) fn browse(&self) -> Element<'_, Message> {
+        let t = self.t();
         let (apps, unknown) = self.browsed();
         let count = apps.len();
         let title = self
             .category
             .as_deref()
-            .map_or_else(|| "All apps".to_string(), capitalize);
+            .map_or_else(|| t.apps_all_apps().to_string(), |c| t.category(c));
         let segment = |label: &'static str, s: Sort| {
-            button(text(label).size(13))
+            button(t.text(label).size(13))
                 .padding([5, 14])
                 .style(style::segment(self.sort == s))
                 .on_press(Message::Sort(s))
         };
         let sorts = container(
             row![
-                segment("Popular", Sort::Popular),
-                segment("Recently updated", Sort::Recent),
-                segment("A–Z", Sort::Name)
+                segment(t.apps_sort_popular(), Sort::Popular),
+                segment(t.apps_sort_recent(), Sort::Recent),
+                segment(t.apps_sort_name(), Sort::Name)
             ]
             .spacing(2),
         )
         .padding(3)
         .style(style::segments);
         let desktop = filter_button(
-            "Desktop apps only",
+            t,
+            t.apps_desktop_only(),
             self.desktop_only,
             Message::DesktopOnly(!self.desktop_only),
         );
@@ -1337,22 +1429,18 @@ impl Rustyard {
             row![
                 text(title)
                     .size(30)
-                    .font(style::SEMIBOLD)
+                    .font(t.semibold_font())
                     .style(|t: &Theme| text::Style {
                         color: Some(style::heading(t)),
                     }),
-                faint(match count {
-                    1 => "1 app".to_string(),
-                    n => format!("{n} apps"),
-                })
-                .size(16),
+                faint(t, t.app_count(count)).size(16),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
             row![
                 match self.need.is_empty() {
                     true => Element::from(sorts),
-                    false => faint("Apps known to have them fully come first").size(13).into(),
+                    false => faint(t, t.apps_features_first()).size(13).into(),
                 },
                 desktop,
                 Space::new().width(FILL)
@@ -1371,11 +1459,9 @@ impl Rustyard {
         let body: Element<'_, Message> = if !cards.is_empty() {
             grid(cards, cols)
         } else if !self.need.is_empty() {
-            muted(self.nothing_listed()).size(14).into()
+            muted(t, self.nothing_listed()).size(14).into()
         } else {
-            muted("No desktop apps here yet. Turn off “Desktop apps only” to see the rest.")
-                .size(14)
-                .into()
+            muted(t, t.apps_no_desktop_here()).size(14).into()
         };
         column![
             head,
@@ -1388,28 +1474,28 @@ impl Rustyard {
     }
 
     pub(super) fn back_label(&self) -> String {
+        let t = self.t();
         let place = match self.page {
-            Page::Discover if !self.query.trim().is_empty() => "search results",
-            Page::Discover => "Discover",
-            Page::Browse => {
-                return format!(
-                    "Back to {}",
-                    self.category.as_deref().map_or("Categories".into(), capitalize)
-                );
-            }
-            Page::Language => {
-                let section = self.index.section(&self.section);
-                return format!("Back to {}", section.map_or("Beyond Rust", |s| s.language.as_str()));
-            }
-            Page::Apps => "My apps",
-            Page::Oxidize => self.oxidize_label(),
-            Page::Settings => "Settings",
-            Page::Port => "Oxidize your app",
+            Page::Discover if !self.query.trim().is_empty() => t.apps_back_search().to_string(),
+            Page::Discover => t.sidebar_discover().to_string(),
+            Page::Browse => self
+                .category
+                .as_deref()
+                .map_or_else(|| t.sidebar_categories().to_string(), |c| t.category(c)),
+            Page::Language => self
+                .index
+                .section(&self.section)
+                .map_or_else(|| t.beyond_title().to_string(), |s| s.language.clone()),
+            Page::Apps => t.sidebar_my_apps().to_string(),
+            Page::Oxidize => self.oxidize_label().to_string(),
+            Page::Settings => t.sidebar_settings().to_string(),
+            Page::Port => t.port_title().to_string(),
         };
-        format!("Back to {place}")
+        t.apps_back_to(place)
     }
 
     pub(super) fn back_bar(&self) -> Option<Element<'_, Message>> {
+        let t = self.t();
         let id = self.detail.as_ref()?;
         let back = tooltip(
             button(center(pixels::glyph(pixels::CHEVRON_LEFT, 1.5)))
@@ -1418,7 +1504,7 @@ impl Rustyard {
                 .padding(0)
                 .style(style::secondary)
                 .on_press(Message::Back),
-            container(text(self.back_label()).size(12))
+            container(t.text(self.back_label()).size(12))
                 .padding([7, 10])
                 .style(style::hint),
             tooltip::Position::Bottom,
@@ -1430,23 +1516,23 @@ impl Rustyard {
             if let Some(section) = self.index.section(&section_id(app.language())) {
                 path = path
                     .push(
-                        button(text(section.language.as_str()).size(14))
+                        button(t.text(section.language.as_str()).size(14))
                             .padding(0)
                             .style(style::link)
                             .on_press(Message::Language(section.id())),
                     )
-                    .push(faint("/").size(14));
+                    .push(faint(t, "/").size(14));
             } else if let Some(c) = &app.manifest.category {
                 path = path
                     .push(
-                        button(text(capitalize(c)).size(14))
+                        button(t.text(t.category(c)).size(14))
                             .padding(0)
                             .style(style::link)
                             .on_press(Message::Category(Some(c.clone()))),
                     )
-                    .push(faint("/").size(14));
+                    .push(faint(t, "/").size(14));
             }
-            trail = trail.push(path.push(muted(app.manifest.name.clone()).size(14)));
+            trail = trail.push(path.push(muted(t, app.manifest.name.clone()).size(14)));
         }
         Some(
             container(container(trail).width(FILL).max_width(PAGE_WIDTH))
@@ -1462,11 +1548,12 @@ impl Rustyard {
     }
 
     fn detail_actions<'a>(&'a self, app: &'a App) -> Vec<Element<'a, Message>> {
+        let t = self.t();
         let id = app.id();
         let receipt = self.receipt(id);
         let mut out: Vec<Element<'a, Message>> = Vec::new();
         if let Some(state) = self.busy_label(id) {
-            out.push(container(muted(state).size(13.5)).center_y(38).into());
+            out.push(container(muted(t, state).size(13.5)).center_y(38).into());
         } else {
             let offer =
                 app.manifest.kind == Kind::Application && app.supports(self.host.platform.os) && self.replaceable(app);
@@ -1474,13 +1561,10 @@ impl Rustyard {
             if offer {
                 out.push(
                     wide(
+                        t,
                         match receipt {
-                            None => format!(
-                                "{} and use for {}",
-                                self.install_word(id),
-                                self.old_names(id).join(", ")
-                            ),
-                            Some(_) => format!("Use for {}", self.old_names(id).join(", ")),
+                            None => t.apps_install_and_use_for(self.install_word(id), self.old_names(id).join(", ")),
+                            Some(_) => t.apps_use_for(self.old_names(id).join(", ")),
                         },
                         style::primary,
                     )
@@ -1489,59 +1573,64 @@ impl Rustyard {
                 );
                 out.push(match (receipt, update) {
                     (None, _) => wide(
+                        t,
                         if self.unmanaged(id).is_some() {
-                            "Manage with Rustyard"
+                            t.common_manage_with_rustyard()
                         } else {
-                            "Install alongside"
+                            t.apps_install_alongside()
                         },
                         style::secondary,
                     )
                     .on_press(Message::Install(vec![id.into()], Intent::Copy))
                     .into(),
-                    (Some(_), true) => wide("Update", style::secondary)
+                    (Some(_), true) => wide(t, t.common_update(), style::secondary)
                         .on_press(Message::Install(vec![id.into()], Intent::Update))
                         .into(),
-                    (Some(_), false) => wide("Open", style::secondary)
+                    (Some(_), false) => wide(t, t.common_open(), style::secondary)
                         .on_press(Message::Launch(id.into()))
                         .into(),
                 });
             } else if app.manifest.kind != Kind::Application {
                 out.push(
-                    container(badge(app.manifest.kind.label(), Tone::Neutral))
+                    container(badge(t, t.kind(app.manifest.kind), Tone::Neutral))
                         .center_y(38)
                         .into(),
                 );
             } else if receipt.is_some() {
                 if update {
                     out.push(
-                        wide("Update", style::primary)
+                        wide(t, t.common_update(), style::primary)
                             .on_press(Message::Install(vec![id.into()], Intent::Update))
                             .into(),
                     );
                     out.push(
-                        wide("Open", style::secondary)
+                        wide(t, t.common_open(), style::secondary)
                             .on_press(Message::Launch(id.into()))
                             .into(),
                     );
                 } else {
-                    out.push(wide("Open", style::primary).on_press(Message::Launch(id.into())).into());
+                    out.push(
+                        wide(t, t.common_open(), style::primary)
+                            .on_press(Message::Launch(id.into()))
+                            .into(),
+                    );
                 }
             } else if self.available_here(app) {
                 out.push(
-                    wide(self.install_word(id), style::primary)
+                    wide(t, self.install_word(id), style::primary)
                         .on_press(Message::Install(vec![id.into()], Intent::Copy))
                         .into(),
                 );
             } else {
                 out.push(
-                    container(faint(format!("Not for {}", self.host.platform.os.label())).size(13.5))
+                    container(faint(t, t.common_not_for_os(self.host.platform.os.label())).size(13.5))
                         .center_y(38)
                         .into(),
                 );
             }
             if receipt.is_some() {
                 out.push(
-                    wide("Uninstall", style::danger)
+                    wide(t, t.common_uninstall(), style::danger)
                         .on_press(Message::AskUninstall(id.into()))
                         .into(),
                 );
@@ -1549,7 +1638,7 @@ impl Rustyard {
         }
         if let Some(h) = &app.meta.homepage {
             out.push(
-                wide("Go to website", style::secondary)
+                wide(t, t.apps_go_to_website(), style::secondary)
                     .on_press(Message::Url(h.clone()))
                     .into(),
             );
@@ -1558,80 +1647,77 @@ impl Rustyard {
     }
 
     pub(super) fn detail_view(&self, id: &str) -> Element<'_, Message> {
+        let t = self.t();
+        let locale = self.locale();
         let Some(app) = self.index.app(id) else {
-            return muted("This application is no longer in the registry.").into();
+            return muted(t, t.apps_no_longer_in_registry()).into();
         };
         let receipt = self.receipt(id);
 
         let mut chips = row![].spacing(6).align_y(Alignment::Center);
         if app.manifest.kind != Kind::Application {
-            chips = chips.push(chip(text(app.manifest.kind.label()).size(13)));
+            chips = chips.push(chip(t.text(t.kind(app.manifest.kind)).size(13)));
         }
         if let Some(c) = &app.manifest.category {
-            chips = chips.push(chip(text(capitalize(c)).size(13)));
+            chips = chips.push(chip(t.text(t.category(c)).size(13)));
         }
         if app.meta.archived {
-            chips = chips.push(pill("Archived", Tone::Warn));
+            chips = chips.push(pill(t, t.common_archived(), Tone::Warn));
         }
         if app.unofficial().is_some() {
-            chips = chips.push(pill("Unofficial", Tone::Warn));
+            chips = chips.push(pill(t, t.common_unofficial(), Tone::Warn));
         }
         if app.partial_rust() {
-            chips = chips.push(partly_rust(app));
+            chips = chips.push(partly_rust(t, app));
         }
         if app.new_project() {
-            chips = chips.push(pill("New project", Tone::Warn));
+            chips = chips.push(pill(t, t.common_new_project(), Tone::Warn));
         }
-        for mark in trust_marks(app, Place::Page) {
+        for mark in trust_marks(t, app, Place::Page) {
             chips = chips.push(mark);
         }
         let test_here = app.tested_on(self.host.platform);
         match test_here.map(|r| r.outcome) {
             Some(Outcome::Starts) => {
-                chips = chips.push(pill(
-                    format!("Installs and starts on {}", self.host.platform),
-                    Tone::Patina,
-                ))
+                chips = chips.push(pill(t, t.apps_installs_and_starts(self.host.platform), Tone::Patina))
             }
             Some(Outcome::Fails) => {
-                chips = chips.push(pill(
-                    format!("Failed our install check on {}", self.host.platform),
-                    Tone::Warn,
-                ))
+                chips = chips.push(pill(t, t.apps_failed_install_check(self.host.platform), Tone::Warn))
             }
             None => {}
         }
         let mut about = column![
             text(app.manifest.name.clone())
                 .size(40)
-                .font(style::SEMIBOLD)
+                .font(t.semibold_font())
                 .line_height(1.1)
                 .style(|t: &Theme| text::Style {
                     color: Some(style::heading(t)),
                 }),
-            muted(app.description()).size(16),
+            muted(t, app.description()).size(16),
             chips.wrap().vertical_spacing(6),
         ]
         .spacing(8)
         .width(FILL);
         let mut notices: Vec<Element<'_, Message>> = Vec::new();
         if let Some(note) = app.unofficial_note() {
-            notices.push(notice(notice_text(note), Tone::Warn));
+            notices.push(notice(notice_text(t, note), Tone::Warn));
         }
         if let Some(note) = self.index.language_note(app) {
-            notices.push(notice(notice_text(note), Tone::Warn));
+            notices.push(notice(notice_text(t, note), Tone::Warn));
         }
         if let Some(note) = app.partial_rust_note() {
-            notices.push(notice(notice_text(note), Tone::Rust));
+            notices.push(notice(notice_text(t, note), Tone::Rust));
         }
         if let Some(detail) = app.new_project_detail() {
             notices.push(notice(
                 rich_text![
-                    span::<(), _>("New project.").font(style::SEMIBOLD),
+                    span::<(), _>(format!("{}.", t.common_new_project())).font(t.semibold_font()),
                     span(" "),
                     span(detail)
                 ]
                 .size(NOTICE_SIZE)
+                .font(t.ui_font())
                 .line_height(NOTICE_LINE),
                 Tone::Warn,
             ));
@@ -1639,8 +1725,8 @@ impl Rustyard {
         for fix in app.fixes() {
             notices.push(notice(
                 row![
-                    notice_text(fix.note).width(FILL),
-                    button(text("Open issue").size(13))
+                    notice_text(t, fix.note).width(FILL),
+                    button(t.text(t.apps_open_issue()).size(13))
                         .padding([6, 14])
                         .style(style::secondary)
                         .on_press(Message::Url(fix.issue)),
@@ -1651,7 +1737,7 @@ impl Rustyard {
             ));
         }
         if let Some(r) = test_here.filter(|r| r.outcome == Outcome::Fails) {
-            notices.push(notice(notice_text(dates::in_text(&r.note())), Tone::Warn));
+            notices.push(notice(notice_text(t, dates::in_text_in(locale, &r.note())), Tone::Warn));
         }
         about = about.push(receipt.filter(|r| !r.replaces.is_empty()).map(|r| self.replaced(r)));
         let header = row![self.framed(app.id(), &app.manifest.name, 112.0), about]
@@ -1668,12 +1754,19 @@ impl Rustyard {
                 steps.wrap().vertical_spacing(8),
                 soft_line(),
                 row![
-                    button(starred(star_label("Star on GitHub", app.meta.stars), 13.5, style::MEDIUM).height(FILL))
-                        .height(34)
-                        .padding([0, 14])
-                        .style(style::secondary)
-                        .on_press(Message::Url(app.manifest.repository.clone())),
-                    faint("Like it? A star tells its developers it helped.").size(13),
+                    button(
+                        starred(
+                            star_label(t.apps_star_on_github(), app.meta.stars),
+                            13.5,
+                            t.medium_font()
+                        )
+                        .height(FILL)
+                    )
+                    .height(34)
+                    .padding([0, 14])
+                    .style(style::secondary)
+                    .on_press(Message::Url(app.manifest.repository.clone())),
+                    faint(t, t.apps_star_hint()).size(13),
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center)
@@ -1686,7 +1779,7 @@ impl Rustyard {
         let only_one = app.manifest.alternatives_to.len() == 1;
         let mut replaces = column![].spacing(0);
         if app.manifest.alternatives_to.is_empty() {
-            replaces = replaces.push(container(muted("No mapping listed.").size(14)).padding([14, 18]));
+            replaces = replaces.push(container(muted(t, t.apps_no_mapping()).size(14)).padding([14, 18]));
         }
         for (i, alt) in app.manifest.alternatives_to.iter().enumerate() {
             if i > 0 {
@@ -1696,45 +1789,44 @@ impl Rustyard {
                 row![
                     text(self.index.incumbent_name(alt.name()).to_string())
                         .size(16)
-                        .font(style::SEMIBOLD)
+                        .font(t.semibold_font())
                         .width(FILL),
-                    fit(alt.relation())
+                    fit(t, alt.relation())
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center)
             ]
             .spacing(4);
             if let Some(n) = alt.notes() {
-                c = c.push(muted(n.to_string()).size(14));
+                c = c.push(muted(t, n.to_string()).size(14));
             } else if only_one {
-                c = c.push(muted(self.fit_in_words(alt)).size(14));
+                c = c.push(muted(t, self.fit_in_words(alt)).size(14));
             }
             replaces = replaces.push(container(c).padding([14, 18]).width(FILL));
         }
         let replaces = column![
-            group_title("Replaces"),
+            group_title(t, t.apps_replaces()),
             container(replaces).width(FILL).style(style::card)
         ]
         .spacing(12);
 
         let tech_toggle = button(
             text(if self.show_tech {
-                "Hide technical details"
+                t.apps_hide_tech()
             } else {
-                "Show technical details"
+                t.apps_show_tech()
             })
             .size(13.5)
-            .font(style::SEMIBOLD),
+            .font(t.semibold_font()),
         )
         .style(style::link)
         .padding(0)
         .on_press(Message::ToggleTech);
         let installs = column![
-            group_title("How it installs on this computer"),
+            group_title(t, t.apps_how_it_installs()),
             self.technical(app, receipt),
             tech_toggle,
-            faint("Rustyard checks where software comes from, not what it does. Being open source or written in Rust does not make software safe.")
-                .size(13),
+            faint(t, t.apps_safety_note()).size(13),
         ]
         .spacing(12);
 
@@ -1746,11 +1838,11 @@ impl Rustyard {
         } else {
             (self.callout(app), Some(replaces))
         };
-        let main = column![replaces, features(&self.index, app), installs]
+        let main = column![replaces, features(t, &self.index, app), installs]
             .spacing(28)
             .width(FILL);
         let stack_columns = self.page_width() < 760.0;
-        let side = column![self.app_details(app, receipt), donate(app), self.found_here(app)]
+        let side = column![self.app_details(app, receipt), donate(t, app), self.found_here(app)]
             .spacing(16)
             .width(if stack_columns { FILL } else { Length::Fixed(300.0) });
         let body: Element<'_, Message> = if stack_columns {
@@ -1772,12 +1864,10 @@ impl Rustyard {
     }
 
     fn fit_in_words(&self, alt: &Alternative) -> String {
+        let t = self.t();
         match alt.relation() {
-            Relation::Direct => "Same job, same way of working: what you know carries over.".into(),
-            Relation::Partial => format!(
-                "Covers much of what {} does, but works differently.",
-                self.index.incumbent_name(alt.name())
-            ),
+            Relation::Direct => t.apps_fit_direct().into(),
+            Relation::Partial => t.apps_fit_partial(self.index.incumbent_name(alt.name())),
         }
     }
 
@@ -1785,12 +1875,13 @@ impl Rustyard {
         let [alt, _, ..] = app.manifest.alternatives_to.as_slice() else {
             return None;
         };
+        let t = self.t();
         let direct = alt.relation() == Relation::Direct;
         let name = self.index.incumbent_name(alt.name()).to_string();
         let lead = if direct {
-            format!("Drop-in for {name}.")
+            t.apps_callout_direct(name)
         } else {
-            format!("Similar to {name}.")
+            t.apps_callout_partial(name)
         };
         let rest = alt.notes().map_or_else(|| self.fit_in_words(alt), str::to_string);
         Some(
@@ -1805,12 +1896,13 @@ impl Rustyard {
                     .center_y(CALLOUT_SIZE * CALLOUT_LINE),
                     rich_text![
                         span::<(), _>(lead)
-                            .font(style::SEMIBOLD)
+                            .font(t.semibold_font())
                             .color(style::relation(&self.theme(), direct)),
                         span(" "),
                         span(rest)
                     ]
                     .size(CALLOUT_SIZE)
+                    .font(t.ui_font())
                     .line_height(CALLOUT_LINE)
                     .width(FILL),
                 ]
@@ -1825,6 +1917,7 @@ impl Rustyard {
     }
 
     fn more_in_category<'a>(&'a self, app: &'a App) -> Option<Element<'a, Message>> {
+        let t = self.t();
         let category = app.manifest.category.as_deref()?;
         let others: Vec<&App> = self
             .popular()
@@ -1840,8 +1933,8 @@ impl Rustyard {
         Some(
             column![
                 row![
-                    group_title(&format!("More in {}", capitalize(category))).width(FILL),
-                    button(text("See all \u{2192}").size(14).font(style::SEMIBOLD))
+                    group_title(t, &t.apps_more_in_category(t.category(category))).width(FILL),
+                    button(text(t.common_see_all()).size(14).font(t.semibold_font()))
                         .padding([0, 4])
                         .style(style::link)
                         .on_press(Message::Category(Some(category.to_string()))),
@@ -1870,19 +1963,25 @@ impl Rustyard {
     }
 
     fn stats<'a>(&self, app: &'a App) -> Element<'a, Message> {
+        let t = self.t();
+        let locale = self.locale();
         let words = |value: String| -> Element<'a, Message> {
             text(value)
                 .size(20)
-                .font(style::SEMIBOLD)
+                .font(t.semibold_font())
                 .wrapping(text::Wrapping::None)
                 .into()
         };
         let cell = |label: &str, value: Element<'a, Message>, sub: String| -> Element<'a, Message> {
-            column![caps(label), value, faint(sub).size(12.5).wrapping(text::Wrapping::None),]
-                .spacing(3)
-                .width(FILL)
-                .clip(true)
-                .into()
+            column![
+                caps(t, label),
+                value,
+                faint(t, sub).size(12.5).wrapping(text::Wrapping::None),
+            ]
+            .spacing(3)
+            .width(FILL)
+            .clip(true)
+            .into()
         };
         let line = || container(Space::new()).width(1).height(48).style(style::rule);
         let systems: Vec<&str> = Os::ALL
@@ -1895,30 +1994,30 @@ impl Rustyard {
             .meta
             .released_at
             .as_deref()
-            .and_then(dates::day)
-            .map(|d| format!("Released {d}"))
+            .and_then(|s| dates::day_in(locale, s))
+            .map(|d| t.apps_stat_released(d))
             .unwrap_or_default();
         let strip = row![
             cell(
-                "Stars",
-                starred(short_number(app.meta.stars), 20.0, style::SEMIBOLD).into(),
-                "on GitHub".into()
+                t.apps_stat_stars(),
+                starred(short_number(app.meta.stars), 20.0, t.semibold_font()).into(),
+                t.apps_stat_on_github().into()
             ),
             line(),
-            cell("Version", words(version.to_string()), released),
+            cell(t.apps_stat_version(), words(version.to_string()), released),
             line(),
             cell(
                 app.language(),
-                words(format!("{}%", app.meta.rust_percent)),
-                "of the code".into()
+                words(t.common_percent(app.meta.rust_percent)),
+                t.apps_stat_of_code().into()
             ),
             line(),
             cell(
-                "Works on",
+                t.apps_stat_works_on(),
                 words(if app.supports(self.host.platform.os) {
-                    "This computer".into()
+                    t.apps_stat_this_computer().into()
                 } else {
-                    format!("Not {}", self.host.platform.os.label())
+                    t.apps_stat_not_os(self.host.platform.os.label())
                 }),
                 if systems.is_empty() {
                     "–".into()
@@ -1934,9 +2033,11 @@ impl Rustyard {
     }
 
     fn app_details<'a>(&'a self, app: &'a App, receipt: Option<&'a Receipt>) -> Element<'a, Message> {
+        let t = self.t();
+        let locale = self.locale();
         let fact = |k: &'a str, v: Element<'a, Message>| -> Element<'a, Message> {
             row![
-                faint(k).size(13).width(Length::FillPortion(2)),
+                faint(t, k).size(13).width(Length::FillPortion(2)),
                 container(v).width(Length::FillPortion(3)).align_x(Alignment::End)
             ]
             .spacing(10)
@@ -1944,20 +2045,20 @@ impl Rustyard {
             .align_y(Alignment::Center)
             .into()
         };
-        let value = |s: String| -> Element<'a, Message> { text(s).size(13.5).align_x(Alignment::End).into() };
+        let value = |s: String| -> Element<'a, Message> { t.text(s).size(13.5).align_x(Alignment::End).into() };
         let repo = app.manifest.repository.trim_start_matches("https://");
         let mut rows = column![
-            text("App details").size(15).font(style::SEMIBOLD),
+            text(t.apps_details_title()).size(15).font(t.semibold_font()),
             fact(
-                "Source code",
-                button(text(repo.trim_start_matches("github.com/").to_string()).size(13.5))
+                t.apps_detail_source(),
+                button(t.text(repo.trim_start_matches("github.com/").to_string()).size(13.5))
                     .padding(0)
                     .style(style::link)
                     .on_press(Message::Url(app.manifest.repository.clone()))
                     .into()
             ),
             fact(
-                "Latest version",
+                t.apps_detail_latest(),
                 value(
                     app.meta
                         .latest_version
@@ -1968,31 +2069,34 @@ impl Rustyard {
                 )
             ),
             fact(
-                "Installed",
+                t.apps_detail_installed(),
                 value(
                     receipt
                         .map(|r| match &r.method {
-                            Method::Package { manager, .. } => format!("With {}", manager.label()),
+                            Method::Package { manager, .. } => t.apps_detail_with_manager(manager.label()),
                             _ => version::display(&r.version).to_string(),
                         })
-                        .unwrap_or_else(|| "No".into())
+                        .unwrap_or_else(|| t.common_no().into())
                 )
             ),
-            fact("GitHub stars", value(thousands(app.meta.stars))),
-            fact(app.language(), value(format!("{}% of the code", app.meta.rust_percent))),
-            fact("License", value(app.meta.license.clone().unwrap_or_else(|| "–".into()))),
+            fact(t.apps_detail_stars(), value(thousands(app.meta.stars))),
+            fact(app.language(), value(t.apps_detail_rust_pct(app.meta.rust_percent))),
             fact(
-                "Last activity",
+                t.apps_detail_license(),
+                value(app.meta.license.clone().unwrap_or_else(|| "–".into()))
+            ),
+            fact(
+                t.apps_detail_activity(),
                 value(
                     app.meta
                         .pushed_at
                         .as_deref()
-                        .and_then(dates::day)
+                        .and_then(|s| dates::day_in(locale, s))
                         .unwrap_or_else(|| "–".into())
                 )
             ),
             fact(
-                "Works on",
+                t.apps_detail_works_on(),
                 value(
                     Os::ALL
                         .into_iter()
@@ -2010,25 +2114,26 @@ impl Rustyard {
             let names = |v: Vec<Manager>| v.iter().map(|m| m.label()).collect::<Vec<_>>().join(", ");
             let mut which = column![].spacing(4).align_x(Alignment::End);
             if !here.is_empty() {
-                which = which.push(text(names(here)).size(13.5).align_x(Alignment::End));
-                which = which.push(badge("On this computer", Tone::Patina));
+                which = which.push(t.text(names(here)).size(13.5).align_x(Alignment::End));
+                which = which.push(badge(t, t.apps_detail_on_computer(), Tone::Patina));
             }
             if !other.is_empty() {
-                which = which.push(muted(names(other)).size(13.5).align_x(Alignment::End));
+                which = which.push(muted(t, names(other)).size(13.5).align_x(Alignment::End));
             }
-            rows = rows.push(fact("Package managers", which.into()));
+            rows = rows.push(fact(t.apps_detail_pkg_managers(), which.into()));
         }
         container(rows).padding([16, 18]).width(FILL).style(style::card).into()
     }
 
     fn found_here<'a>(&self, app: &'a App) -> Element<'a, Message> {
+        let t = self.t();
         panel(
             column![
-                text(format!("Found {} here?", app.manifest.name))
+                text(t.apps_found_here(&app.manifest.name))
                     .size(15)
-                    .font(style::SEMIBOLD),
-                muted("A star on GitHub helps more people find Rustyard.").size(13.5),
-                button(starred("Star Rustyard", 13.5, style::UI).height(FILL))
+                    .font(t.semibold_font()),
+                muted(t, t.apps_found_here_body()).size(13.5),
+                button(starred(t.common_star_rustyard(), 13.5, t.ui_font()).height(FILL))
                     .height(34)
                     .padding([0, 14])
                     .style(style::secondary)
@@ -2039,39 +2144,49 @@ impl Rustyard {
     }
 
     pub(super) fn technical<'a>(&'a self, app: &'a App, receipt: Option<&'a Receipt>) -> Element<'a, Message> {
-        let mono = |s: String| text(s).size(12.5).font(style::MONO).line_height(1.75);
-        let mut c = column![mono(format!("platform:     {}", self.host.platform))];
+        let t = self.t();
+        let locale = self.locale();
+        let line = |label: &str, val: &str| {
+            text(format!("{label}: {val}"))
+                .size(12.5)
+                .font(style::MONO)
+                .line_height(1.75)
+        };
+        let mut c = column![line(t.apps_tech_platform(), &self.host.platform.to_string())];
         match self.plans.get(app.id()) {
-            None => c = c.push(muted("Working out how to install on this computer…").size(12.5)),
-            Some(Err(e)) => c = c.push(mono(format!("install:      {e}"))),
+            None => c = c.push(muted(t, t.apps_working_out_plan()).size(12.5)),
+            Some(Err(e)) => c = c.push(line(t.apps_tech_install(), e)),
             Some(Ok(p)) => {
-                c = c.push(mono(format!("method:       {}", p.method_label())));
+                c = c.push(line(t.apps_tech_method(), &t.plan_method_label(p)));
                 match &p.action {
                     Action::Download {
                         url, file_name, size, ..
                     } => {
-                        c = c.push(mono(format!("asset:        {file_name} ({} bytes)", thousands(*size))));
-                        c = c.push(mono(format!("source:       {url}")));
+                        c = c.push(line(
+                            t.apps_tech_asset(),
+                            &format!("{file_name} ({})", t.common_bytes(thousands(*size))),
+                        ));
+                        c = c.push(line(t.apps_tech_source(), url));
                     }
                     Action::Package { .. } => {
-                        c = c.push(mono(format!("command:      {}", p.command().unwrap_or_default())));
+                        c = c.push(line(t.apps_tech_command(), &p.command().unwrap_or_default()));
                     }
                 }
-                c = c.push(mono(format!("verification: {}", p.verification.label())));
+                c = c.push(line(t.apps_tech_verification(), t.verification(p.verification)));
                 for n in &p.notes {
-                    c = c.push(mono(format!("note:         {}", dates::in_text(n))));
+                    c = c.push(line(t.apps_tech_note(), &dates::in_text_in(locale, n)));
                 }
             }
         }
         if self.show_tech {
             if let Some(cr) = &app.meta.crate_name {
-                c = c.push(mono(format!("crate:        {cr}")));
+                c = c.push(line(t.apps_tech_crate(), cr));
             }
             if let Some(r) = receipt {
-                c = c.push(mono(format!("installed as: {}", r.method.label())));
-                c = c.push(mono(format!("verified:     {}", r.verification.label())));
+                c = c.push(line(t.apps_tech_installed_as(), &t.method_label(&r.method)));
+                c = c.push(line(t.apps_tech_verified(), t.verification(r.verification)));
                 for f in r.files.iter().chain(&r.executables) {
-                    c = c.push(mono(format!("owns:         {}", f.display())));
+                    c = c.push(line(t.apps_tech_owns(), &f.display().to_string()));
                 }
             }
         }
@@ -2079,40 +2194,44 @@ impl Rustyard {
     }
 }
 
-fn features<'a>(index: &'a Index, app: &'a App) -> Option<Element<'a, Message>> {
+fn features<'a>(t: I18n, index: &'a Index, app: &'a App) -> Option<Element<'a, Message>> {
     if app.meta.features.is_empty() {
         return None;
     }
-    let rows = app.meta.features.iter().map(|c| feature_row(index, c)).collect();
-    Some(column![group_title("Features"), list(rows, [12, 8])].spacing(12).into())
+    let rows = app.meta.features.iter().map(|c| feature_row(t, index, c)).collect();
+    Some(
+        column![group_title(t, t.apps_features()), list(rows, [12, 8])]
+            .spacing(12)
+            .into(),
+    )
 }
 
-fn feature_row<'a>(index: &'a Index, claim: &'a Claim) -> Element<'a, Message> {
+fn feature_row<'a>(t: I18n, index: &'a Index, claim: &'a Claim) -> Element<'a, Message> {
     let mut c = column![
         row![
             text(index.feature_name(&claim.feature).to_string())
                 .size(16)
-                .font(style::SEMIBOLD)
+                .font(t.semibold_font())
                 .width(FILL),
-            badge(claim.state.label(), state_tone(claim.state)),
+            badge(t, t.feature_state(claim.state), state_tone(claim.state)),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
     ]
     .spacing(4);
-    if let Some(systems) = claim.systems() {
-        c = c.push(faint(systems).size(13));
+    if let Some(systems) = t.claim_systems(claim) {
+        c = c.push(faint(t, systems).size(13));
     }
     if let Some(q) = &claim.quote {
-        c = c.push(muted(format!("\u{201c}{q}\u{201d}")).size(14).line_height(1.45));
+        c = c.push(muted(t, format!("\u{201c}{q}\u{201d}")).size(14).line_height(1.45));
     }
     if let Some(n) = &claim.note {
-        c = c.push(muted(n.clone()).size(13.5));
+        c = c.push(muted(t, n.clone()).size(13.5));
     }
     c.push(
         row![
-            faint(dates::in_text(&claim.provenance())).size(12.5),
-            button(text(page_name(&claim.evidence)).size(12.5))
+            faint(t, t.claim_provenance(claim)).size(12.5),
+            button(t.text(page_name(&claim.evidence)).size(12.5))
                 .padding(0)
                 .style(style::link)
                 .on_press(Message::Url(claim.evidence.clone())),
@@ -2138,14 +2257,14 @@ fn page_name(url: &str) -> String {
     clip(bare.strip_suffix('/').unwrap_or(bare), 56)
 }
 
-fn donate(app: &App) -> Option<Element<'_, Message>> {
+fn donate<'a>(t: I18n, app: &'a App) -> Option<Element<'a, Message>> {
     let mut links = app.funding();
     let first = links.next()?;
     let mut row = row![
         button(
-            text(format!("Donate on {}", first.label))
+            text(t.apps_donate_on(&first.label))
                 .size(13.5)
-                .font(style::MEDIUM)
+                .font(t.medium_font())
                 .height(FILL)
                 .align_y(Alignment::Center)
         )
@@ -2158,10 +2277,10 @@ fn donate(app: &App) -> Option<Element<'_, Message>> {
     .align_y(Alignment::Center);
     let mut rest = links.peekable();
     if rest.peek().is_some() {
-        row = row.push(faint("Also on").size(13));
+        row = row.push(faint(t, t.apps_also_on()).size(13));
         for l in rest {
             row = row.push(
-                button(text(l.label.clone()).size(13.5))
+                button(t.text(l.label.clone()).size(13.5))
                     .padding(0)
                     .style(style::link)
                     .on_press(Message::Url(l.url.clone())),
@@ -2170,10 +2289,10 @@ fn donate(app: &App) -> Option<Element<'_, Message>> {
     }
     Some(panel(
         column![
-            text(format!("Support {}", app.manifest.name))
+            text(t.apps_support(&app.manifest.name))
                 .size(15)
-                .font(style::SEMIBOLD),
-            muted("Donations go to the project, not to Rustyard.").size(13.5),
+                .font(t.semibold_font()),
+            muted(t, t.apps_donations_note()).size(13.5),
             row.wrap(),
         ]
         .spacing(10),
@@ -2557,9 +2676,9 @@ mod tests {
         let logo = Space::new().width(46).height(46).into();
         let meta = row![Space::new().width(FILL)];
         card_body(
+            I18n::en(),
             app,
-            &old.join(", "),
-            app.manifest.overall_relation(),
+            (&old.join(", "), app.manifest.overall_relation()),
             width,
             logo,
             meta,
@@ -2662,7 +2781,7 @@ mod tests {
         for width in card_widths() {
             let room = Size::new(width - 32.0 - 56.0 - 14.0, 36.0);
             for app in &index.apps {
-                let (about, texts) = lay_out(shop_about(app), Size::new(room.width, 1000.0), &renderer);
+                let (about, texts) = lay_out(shop_about(I18n::en(), app), Size::new(room.width, 1000.0), &renderer);
                 assert_eq!(about.size().height, room.height);
                 let (shown, drawn) = &texts[0];
                 let high = lines(shown, size, line_height, room.width).0 * 13.0 * 1.35;
@@ -2943,11 +3062,18 @@ mod tests {
         });
         let mut app = index.apps[0].clone();
         app.meta.features.clear();
-        assert!(features(&index, &app).is_none(), "nothing known shows nothing");
+        assert!(
+            features(I18n::en(), &index, &app).is_none(),
+            "nothing known shows nothing"
+        );
 
         app.meta.features = vec![claim("tabs", State::Yes), claim("splits", State::Planned)];
         app.meta.features[1].os = vec![Os::Linux];
-        let (_, texts) = lay_out(features(&index, &app).unwrap(), Size::new(640.0, 2000.0), &renderer);
+        let (_, texts) = lay_out(
+            features(I18n::en(), &index, &app).unwrap(),
+            Size::new(640.0, 2000.0),
+            &renderer,
+        );
         let texts: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
         let row = [
             "\u{201c}Open as many tabs as you like.\u{201d}",

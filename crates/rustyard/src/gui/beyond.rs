@@ -14,8 +14,10 @@ fn swatch<'a>(section: &Section, cell: f32) -> Element<'a, Message> {
         .into()
 }
 
-fn experimental<'a>(section: &Section) -> Option<Element<'a, Message>> {
-    section.experimental().then(|| pill("Experimental", Tone::Warn))
+fn experimental<'a>(t: I18n, section: &Section) -> Option<Element<'a, Message>> {
+    section
+        .experimental()
+        .then(|| pill(t, t.beyond_experimental(), Tone::Warn))
 }
 
 impl Rustyard {
@@ -23,7 +25,8 @@ impl Rustyard {
         if self.index.sections.is_empty() {
             return None;
         }
-        let title = container(caps("Beyond Rust")).padding(iced::Padding {
+        let t = self.t();
+        let title = container(caps(t, t.beyond_title())).padding(iced::Padding {
             top: 16.0,
             right: 10.0,
             bottom: 6.0,
@@ -40,9 +43,9 @@ impl Rustyard {
                         swatch(section, 2.0),
                         text(section.language.as_str())
                             .size(14)
-                            .font(if active { style::MEDIUM } else { style::UI })
+                            .font(if active { t.medium_font() } else { t.ui_font() })
                             .width(FILL),
-                        faint(section.apps.len().to_string()).size(12.5),
+                        faint(t, section.apps.len().to_string()).size(12.5),
                     ]
                     .spacing(11)
                     .height(FILL)
@@ -59,31 +62,36 @@ impl Rustyard {
     }
 
     pub(super) fn language_view(&self) -> Element<'_, Message> {
+        let t = self.t();
         let Some(section) = self.index.section(&self.section) else {
-            return muted("This section is no longer in the registry.").into();
+            return muted(t, t.beyond_missing_section()).into();
         };
-        let count = match section.apps.len() {
-            1 => "1 app".to_string(),
-            n => format!("{n} apps"),
-        };
+        let count = t.app_count(section.apps.len());
         let title = row![
             swatch(section, 3.0),
-            text(format!("Apps written in {}", section.language))
+            text(t.beyond_heading(&section.language))
                 .size(30)
-                .font(style::SEMIBOLD)
+                .font(t.semibold_font())
                 .style(|t: &Theme| text::Style {
                     color: Some(style::heading(t)),
                 }),
-            faint(count).size(16),
+            faint(t, count).size(16),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        let about = muted(format!("{} Kept apart from the Rust catalog.", section.about)).size(15);
+        let about = muted(t, t.beyond_about(&section.about)).size(15);
         let warning = section.warning.as_deref().map(|w| {
-            container(rich_text![span::<(), _>("Experimental. ").font(style::SEMIBOLD), span::<(), _>(w)].size(14))
-                .padding([12, 18])
-                .width(FILL)
-                .style(style::notice_box(Tone::Warn))
+            container(
+                rich_text![
+                    span::<(), _>(t.beyond_experimental_lead()).font(t.semibold_font()),
+                    span::<(), _>(w)
+                ]
+                .size(14)
+                .font(t.ui_font()),
+            )
+            .padding([12, 18])
+            .width(FILL)
+            .style(style::notice_box(Tone::Warn))
         });
         let mut apps: Vec<&App> = section.apps.iter().collect();
         apps.sort_by_key(|a| (a.partial_rust(), std::cmp::Reverse(a.meta.stars)));
@@ -93,6 +101,7 @@ impl Rustyard {
     }
 
     pub(super) fn also_found(&self) -> Vec<Element<'_, Message>> {
+        let t = self.t();
         let searched = self.searched.borrow();
         let Some(searched) = searched.as_ref() else {
             return Vec::new();
@@ -113,9 +122,9 @@ impl Rustyard {
                 }
                 let title = row![
                     swatch(section, 2.0),
-                    group_title(&format!("Also in {}", section.language)),
-                    experimental(section),
-                    faint("From a separate section").size(13),
+                    group_title(t, &t.beyond_also_in(&section.language)),
+                    experimental(t, section),
+                    faint(t, t.beyond_separate_section()).size(13),
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center);
@@ -189,5 +198,41 @@ mod tests {
             assert_eq!(Ink::for_language(language), Some(ink));
         }
         assert_eq!(Ink::for_language("Rust"), None);
+    }
+
+    #[test]
+    fn beyond_strings_localize_across_all_locales() {
+        let (en, zh, ja, ru) = (
+            I18n::new(Locale::En),
+            I18n::new(Locale::ZhCn),
+            I18n::new(Locale::Ja),
+            I18n::new(Locale::Ru),
+        );
+        assert_eq!(en.beyond_title(), "Beyond Rust");
+        assert_eq!(zh.beyond_title(), "Rust 之外");
+        assert_eq!(ja.beyond_title(), "Rust 以外");
+        assert_eq!(ru.beyond_title(), "Кроме Rust");
+
+        assert_eq!(en.beyond_heading("Zig"), "Apps written in Zig");
+        assert_eq!(zh.beyond_heading("Zig"), "Zig 编写的应用");
+        assert_eq!(ja.beyond_heading("Zig"), "Zig 製アプリ");
+        assert_eq!(ru.beyond_heading("Zig"), "Приложения на Zig");
+
+        assert_eq!(en.beyond_also_in("Zig"), "Also in Zig");
+        assert_eq!(zh.beyond_also_in("Zig"), "另见 Zig");
+        assert_eq!(ja.beyond_also_in("Zig"), "Zig の該当アプリ");
+        assert_eq!(ru.beyond_also_in("Zig"), "Также на Zig");
+
+        assert_eq!(en.common_partly_rust_pct("Zig", 40), "Partly Zig · 40%");
+        assert_eq!(zh.common_partly_rust_pct("Zig", 40), "部分 Zig · 40%");
+        assert_eq!(ja.common_partly_rust_pct("Zig", 40), "一部 Zig · 40%");
+        assert_eq!(ru.common_partly_rust_pct("Zig", 40), "На Zig · 40\u{a0}%");
+
+        assert_eq!(en.apps_rust_pct(40, "Zig"), "40% Zig");
+        assert_eq!(zh.apps_rust_pct(40, "Zig"), "40% Zig");
+        assert_eq!(ja.apps_rust_pct(40, "Zig"), "Zig 40%");
+        assert_eq!(ru.apps_rust_pct(40, "Zig"), "40\u{a0}% Zig");
+
+        assert_eq!(ru.app_count(22), "22 приложения");
     }
 }
