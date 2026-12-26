@@ -1,0 +1,19 @@
+name = "RustDeskForge"
+repository = "https://github.com/ShiroKSH/RustDeskForge"
+description = "Arrange live widgets on a Windows 11 desktop and share the wallpaper, colors and layout in one editable PNG. Russian interface. Requires WebView2."
+category = "system"
+gui = true
+icon = "https://raw.githubusercontent.com/ShiroKSH/RustDeskForge/HEAD/assets/mark.png"
+binaries = ["RustDeskForge"]
+keywords = ["desktop customization", "app launcher", "dock", "clock", "calendar", "weather", "system monitor", "media controls"]
+alternatives_to = [
+  { name = "rainmeter", relation = "partial",
+    notes = "Includes a clock, calendar, CPU and RAM meters, media controls, weather and an app launcher. Keep Rainmeter for custom skins, plugins and .rmskin packages.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "RustDeskForge.exe"
+arches = ["x86_64"]
