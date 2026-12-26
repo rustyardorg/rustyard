@@ -50,7 +50,6 @@ impl Rustyard {
             let step = |i: usize, s: Step| drop(tx.unbounded_send(Message::Step(run, i, s)));
             let mut results = Vec::new();
             let mut notes: Vec<String> = Vec::new();
-            let blocked = jobs.iter().any(|(.., t)| t.is_some()).then(replace::blocked).flatten();
             let report = |i: usize| {
                 let mut last = None;
                 let mut card = throttled(&jobs[i].0.id, |m| drop(tx.unbounded_send(m)));
@@ -64,7 +63,9 @@ impl Rustyard {
             let plans: Vec<&Plan> = jobs.iter().map(|(p, ..)| p).collect();
             install::fetch_ahead(&plans, &paths, report, |i, download| {
                 let (plan, app, takeover) = &jobs[i];
-                let r = download.and_then(|d| install::complete(plan, app, &host, &paths, d, false, &mut report(i)));
+                let r = download.and_then(|d| {
+                    install::complete(plan, app, &host, &paths, d, install::Console::Watched, &mut report(i))
+                });
                 let (mut r, note) = match r {
                     Ok(done) => (Ok(done.receipt), done.note),
                     Err(e) => (Err(e), None),
@@ -72,7 +73,12 @@ impl Rustyard {
                 let mut said = vec![note];
                 if let (Ok(receipt), Some((names, mode))) = (&mut r, takeover) {
                     step(i, Step::Rename);
-                    said.push(take_over(&paths, app, names, *mode, blocked.as_deref(), receipt));
+                    said.push(take_over(
+                        &paths,
+                        app.id(),
+                        replace::apply(&paths, app, names, *mode),
+                        receipt,
+                    ));
                 }
                 for n in said.into_iter().flatten() {
                     if !notes.iter().any(|said| said.ends_with(n.as_str())) {
@@ -578,10 +584,8 @@ impl Rustyard {
                 _ => {}
             },
             Message::Step(run, i, step) => {
-                if let Some(r) = self.run.as_mut().filter(|r| r.id == run)
-                    && let Some(row) = r.rows.get_mut(i)
-                {
-                    row.step = step;
+                if let Some(r) = self.run.as_mut().filter(|r| r.id == run) {
+                    r.advance(i, step);
                 }
             }
             Message::Tick(at) => {
@@ -698,7 +702,11 @@ impl Rustyard {
                     }
                     let paths = self.paths.clone();
                     return work(
-                        move || replace::apply(&paths, &app, &names, mode).map_err(|e| e.to_string()),
+                        move || {
+                            replace::apply(&paths, &app, &names, mode)
+                                .map(|done| done.said)
+                                .map_err(|e| e.to_string())
+                        },
                         move |r| Message::Renamed(id.clone(), r),
                     );
                 }
@@ -1048,6 +1056,7 @@ impl Rustyard {
                 })
             }
             Message::SystemTheme(mode) => self.system_dark = Some(mode == Mode::Dark),
+            Message::Nothing => {}
             Message::Dismiss => self.notice = None,
             Message::Progress(id, p) => {
                 self.progress.insert(id, p);
@@ -1146,25 +1155,22 @@ fn already_newest(r: &Receipt) -> String {
     }
 }
 
-fn rename_note(paths: &Paths, app: &App, names: &[String], mode: NameMode, blocked: Option<&str>) -> Option<String> {
-    match replace::apply(paths, app, names, mode) {
+fn rename_note(applied: rustyard_core::Result<replace::Applied>) -> Option<String> {
+    match applied {
         Err(e) => Some(e.to_string()),
-        Ok(m) if blocked == Some(m.as_str()) => Some(short_blocked()),
-        Ok(_) => None,
+        Ok(done) => done.blocked.then(short_blocked),
     }
 }
 
 fn take_over(
     paths: &Paths,
-    app: &App,
-    names: &[String],
-    mode: NameMode,
-    blocked: Option<&str>,
+    id: &str,
+    applied: rustyard_core::Result<replace::Applied>,
     receipt: &mut Receipt,
 ) -> Option<String> {
-    let note = rename_note(paths, app, names, mode, blocked);
+    let note = rename_note(applied);
     if note.is_none()
-        && let Some(saved) = receipts::load(paths, app.id())
+        && let Some(saved) = receipts::load(paths, id)
     {
         *receipt = saved;
     }

@@ -1,0 +1,13 @@
+name = "LocalCast"
+repository = "https://github.com/oguzkaganeren/linux-local-cast"
+description = "Zero-internet local network screen and audio mirroring from Linux (Wayland/PipeWire) to Android TV, tablets, and phones."
+icon = "https://raw.githubusercontent.com/oguzkaganeren/linux-local-cast/HEAD/play-store-assets/app-icon-512x512.png"
+category = "productivity"
+gui = true
+binaries = ["localcast"]
+keywords = ["screen-mirroring", "screencast", "android-tv", "wayland", "pipewire", "lan", "gstreamer", "linux"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "localcast-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]

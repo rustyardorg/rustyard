@@ -1,0 +1,11 @@
+name = "Leviosa Software"
+repository = "https://github.com/i1Zeus/leviosa-software"
+category = "system"
+gui = true
+icon = "https://raw.githubusercontent.com/i1Zeus/leviosa-software/HEAD/docs/icon.png"
+keywords = ["mute", "mic", "push to talk", "mute hotkey", "mic test"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Leviosa-Software-Setup.exe"
+arches = ["x86_64"]

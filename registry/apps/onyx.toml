@@ -1,0 +1,12 @@
+name = "Onyx"
+repository = "https://github.com/HANDOFLORDD/onyx"
+icon = "https://raw.githubusercontent.com/HANDOFLORDD/onyx/main/assets/onyx-logo.png"
+category = "productivity"
+gui = true
+alternatives_to = ["droppy"]
+keywords = ["notchnook", "boring-notch", "eartrumpet", "dropover", "wasapi", "oled", "system-monitor", "clipboard", "smtc", "media-overlay", "focus-timer", "desktop-widget"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Onyx-v*-win64-portable.zip"
+arches = ["x86_64"]

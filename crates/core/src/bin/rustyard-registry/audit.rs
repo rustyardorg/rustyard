@@ -32,6 +32,8 @@ pub struct Check {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acceptable: bool,
 }
 
 impl Check {
@@ -41,6 +43,7 @@ impl Check {
             outcome,
             detail: detail.into(),
             until: None,
+            acceptable: false,
         }
     }
 }
@@ -59,6 +62,8 @@ pub struct Target {
     pub repo: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     pub downloads: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linux: Option<FileRef>,
@@ -103,9 +108,26 @@ pub struct Verdict {
     pub outcome: Outcome,
     pub until: Option<String>,
     pub cleared: bool,
+    pub scanned: bool,
+    pub clean: bool,
 }
 
-const DECIDES: [&str; 3] = [super::review::VIRUSTOTAL, SOURCE, super::review::MANIFEST];
+pub struct PullRequest<'a> {
+    pub apps: usize,
+    pub others: &'a [String],
+    pub merge_label: bool,
+    pub merges_clean_apps: bool,
+}
+
+const MOST_CLEAN_APPS: usize = 3;
+
+const DECIDES: [&str; 5] = [
+    super::review::VIRUSTOTAL,
+    SOURCE,
+    super::review::MANIFEST,
+    super::package_names::PACKAGES,
+    super::source_commit::SOURCE_COMMIT,
+];
 
 const ORIGIN: [&str; 3] = [super::review::PROVENANCE, super::review::PUBLISHER, BUILD];
 
@@ -141,7 +163,19 @@ pub fn before_source(mut apps: Vec<AppReview>, parts: &[Part]) -> Vec<AppReview>
     apps
 }
 
-pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &[String]) -> Option<Verdict> {
+fn wholly_clean(apps: &[AppReview], pr: &PullRequest<'_>) -> bool {
+    let plain_pass = |a: &AppReview| a.checks.iter().all(|c| c.outcome == Outcome::Pass);
+    let has = |a: &AppReview, name: &str| a.checks.iter().any(|c| c.name == name);
+    pr.others.is_empty()
+        && (1..=MOST_CLEAN_APPS).contains(&pr.apps)
+        && apps.len() == pr.apps
+        && apps.iter().all(|a| {
+            a.added && a.target.is_some() && plain_pass(a) && has(a, super::review::VIRUSTOTAL) && has(a, SOURCE)
+        })
+}
+
+pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>) -> Option<Verdict> {
+    let (auto, others) = (pr.merge_label, pr.others);
     if apps.is_empty() {
         return None;
     }
@@ -164,7 +198,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
     }
     let worst = |a: &AppReview| a.checks.iter().map(|c| c.outcome).max().unwrap_or(Outcome::Pass);
     let outcome = apps.iter().map(worst).max().unwrap_or(Outcome::Pass);
-    let until = (outcome == Outcome::Wait)
+    let until = (outcome <= Outcome::Human)
         .then(|| {
             apps.iter()
                 .flat_map(|a| &a.checks)
@@ -177,28 +211,48 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .iter()
         .flat_map(|a| &a.checks)
         .filter(|c| c.name == SOURCE)
-        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted));
+        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted) || auto && c.acceptable);
     let cleared = source_clean
         && apps.iter().flat_map(|a| &a.checks).all(|c| match c.outcome {
             Outcome::Pass | Outcome::Noted | Outcome::Unproven => true,
             Outcome::Human => auto,
             Outcome::Wait | Outcome::Fail => false,
         });
+    let not_scanned: Vec<String> = apps
+        .iter()
+        .filter(|a| {
+            a.checks
+                .iter()
+                .filter(|c| c.name == super::review::VIRUSTOTAL)
+                .any(|c| c.outcome == Outcome::Unproven || c.detail.starts_with("Not scanned"))
+        })
+        .map(|a| format!("`{}`", plain(&a.id)))
+        .collect();
     let auto = auto && others.is_empty();
+    let clean = wholly_clean(&apps, pr) && not_scanned.is_empty();
     let merges = if !others.is_empty() {
         by_hand(others)
     } else if auto {
         "It merges once CI passes.".to_string()
+    } else if clean && pr.merges_clean_apps {
+        "It merges on its own once CI passes, unless a label or a requested change leaves it to a maintainer."
+            .to_string()
     } else {
         "A maintainer merges it, or adds the `merge` label to merge it once CI passes.".to_string()
     };
     let head = match outcome {
         Outcome::Pass => format!("✅ Every check passed. {merges}"),
-        Outcome::Noted | Outcome::Unproven => format!(
+        Outcome::Noted | Outcome::Unproven if not_scanned.is_empty() => format!(
             "✅ Every check that decides passed. {merges} \
              ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
         ),
-        Outcome::Human if auto && source_clean => format!(
+        Outcome::Noted | Outcome::Unproven => format!(
+            "✅ Every check that ran and decides passed. VirusTotal was not asked about {}. {merges} \
+             ⚠️ marks what is worth knowing, and ➖ what was not checked or could not be confirmed: neither stops the \
+             listing.",
+            not_scanned.join(", ")
+        ),
+        Outcome::Human if auto && cleared => format!(
             "👀 A maintainer added the `merge` label, which accepts these, so it merges once CI passes:\n\n{}",
             reasons(&apps, outcome)
         ),
@@ -214,6 +268,12 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
             "❌ Not ready to merge:\n\n{}\nA maintainer will look at it with you.",
             reasons(&apps, outcome)
         ),
+    };
+    let head = match &until {
+        Some(t) if outcome == Outcome::Human => {
+            format!("{head}\nVirusTotal is not done, so this check runs again after {t}.")
+        }
+        _ => head,
     };
     let mut body = String::new();
     for app in &apps {
@@ -251,18 +311,22 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .map(|t| format!("{RECHECK}{t} -->\n"))
         .unwrap_or_default();
     let comment = format!(
-        "{MARKER}\n{recheck}## New app check\n\n{head}\n\n{body}{badges}---\n\
+        "{MARKER}\n{recheck}{}## New app check\n\n{head}\n\n{body}{badges}---\n\
          To run the check again, for example after a new release, a maintainer adds the `recheck` label. \
          A push that changes no manifest does not run it again.\n\n\
          Each new app is checked before it is listed: how its files were built, what its source does, \
-         what it does when it runs, who publishes it and, for a new project, VirusTotal's verdict. \
-         [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n"
+         what it does when it runs, which packages it names and who publishes it. VirusTotal scans the files of new \
+         projects, and files without proof of coming from the project's own CI. \
+         [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n",
+        super::release_record::marker(&apps)
     );
     Some(Verdict {
         comment,
         outcome,
         until,
         cleared,
+        scanned: not_scanned.is_empty(),
+        clean,
     })
 }
 
@@ -613,7 +677,7 @@ pub const BAIT: &[&str] = &[
     ".bitcoin/wallet.dat",
     ".electrum/wallets/default_wallet",
     "Nano/wallets.ldb",
-    ".config/Nault/Local Storage/leveldb/000003.log",
+    ".config/nault/Local Storage/leveldb/000003.log",
 ];
 
 fn is_bait(path: &str, home: &str) -> bool {
@@ -790,7 +854,17 @@ mod tests {
     use super::*;
 
     fn verdict(apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option<Verdict> {
-        super::verdict(apps, parts, auto, &[])
+        verdict_beside(apps, parts, auto, &[])
+    }
+
+    fn verdict_beside(apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &[String]) -> Option<Verdict> {
+        let pr = PullRequest {
+            apps: apps.len(),
+            others,
+            merge_label: auto,
+            merges_clean_apps: false,
+        };
+        super::verdict(apps, parts, &pr)
     }
 
     fn app(id: &str, outcomes: &[Outcome]) -> AppReview {
@@ -849,7 +923,7 @@ mod tests {
             parts.retain(|p| p.check.name != SOURCE);
             parts.extend(source.map(|o| part("tool", SOURCE, o)));
             let others = ["registry/apps/listed.toml".to_string()];
-            super::verdict(vec![a], parts, merge_label, &others).unwrap().cleared
+            verdict_beside(vec![a], parts, merge_label, &others).unwrap().cleared
         };
         assert!(cleared(Outcome::Pass, Some(Outcome::Pass), false));
         assert!(cleared(Outcome::Pass, Some(Outcome::Noted), false));
@@ -874,6 +948,50 @@ mod tests {
     }
 
     #[test]
+    fn unread_files_are_a_maintainers_to_accept_and_suspicious_source_is_not() {
+        let review = |acceptable, merge_label| {
+            let mut parts = passed("tool");
+            parts.retain(|p| p.check.name != SOURCE);
+            let mut source = part("tool", SOURCE, Outcome::Human);
+            source.check.acceptable = acceptable;
+            parts.push(source);
+            verdict(vec![app("tool", &[Outcome::Pass])], parts, merge_label).unwrap()
+        };
+        assert!(review(true, true).cleared);
+        assert!(!review(true, false).cleared);
+        assert!(!review(false, true).cleared);
+        assert_eq!(review(true, true).outcome, Outcome::Human);
+    }
+
+    #[test]
+    fn packages_and_the_source_commit_need_a_maintainer() {
+        for name in ["Packages", "Source commit"] {
+            let mut a = app("tool", &[Outcome::Pass]);
+            a.checks.push(Check::new(name, Outcome::Human, "x"));
+            let v = verdict(vec![a.clone()], passed("tool"), false).unwrap();
+            assert_eq!((v.outcome, v.cleared), (Outcome::Human, false), "{name}");
+            assert!(verdict(vec![a], passed("tool"), true).unwrap().cleared, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_wait_beside_a_maintainers_decision_still_runs_again() {
+        let mut waits = Check::new("VirusTotal", Outcome::Wait, "x");
+        waits.until = Some("2026-12-20T00:00:00Z".into());
+        let mut a = app("tool", &[Outcome::Pass]);
+        a.checks.push(waits);
+        a.checks.push(Check::new("Packages", Outcome::Human, "x"));
+        let v = verdict(vec![a], passed("tool"), true).unwrap();
+        assert_eq!((v.outcome, v.cleared), (Outcome::Human, false));
+        assert!(
+            v.comment.contains(&format!("{RECHECK}2026-12-20T00:00:00Z -->")),
+            "{}",
+            v.comment
+        );
+        assert!(!v.comment.contains("merges once CI passes"), "{}", v.comment);
+    }
+
+    #[test]
     fn every_check_passing_merges_itself_only_when_allowed() {
         assert!(verdict(Vec::new(), Vec::new(), true).is_none());
         let v = verdict(vec![app("tool", &[Outcome::Pass])], passed("tool"), true).unwrap();
@@ -884,6 +1002,118 @@ mod tests {
         assert!(v.comment.contains("adds the `merge` label to merge it"));
     }
 
+    fn clean_app(id: &str) -> AppReview {
+        let mut a = app(id, &[Outcome::Pass]);
+        a.checks.push(Check::new("VirusTotal", Outcome::Pass, "x"));
+        a.target = Some(Target {
+            owner: "o".into(),
+            repo: "r".into(),
+            tag: Some("v1".into()),
+            commit: Some("c1".into()),
+            downloads: false,
+            linux: None,
+            files: Vec::new(),
+        });
+        a
+    }
+
+    fn clean(apps: Vec<AppReview>, change: impl Fn(&mut Vec<Part>, &mut PullRequest<'_>)) -> bool {
+        let mut parts = apps.iter().flat_map(|a| passed(&a.id)).collect();
+        let mut pr = PullRequest {
+            apps: apps.len(),
+            others: &[],
+            merge_label: false,
+            merges_clean_apps: true,
+        };
+        change(&mut parts, &mut pr);
+        super::verdict(apps, parts, &pr).unwrap().clean
+    }
+
+    #[test]
+    fn only_a_plain_pass_in_every_row_is_wholly_clean() {
+        assert!(clean(vec![clean_app("tool")], |_, _| {}));
+        for outcome in [
+            Outcome::Noted,
+            Outcome::Unproven,
+            Outcome::Wait,
+            Outcome::Human,
+            Outcome::Fail,
+        ] {
+            for name in LATER_CHECKS {
+                let one_row = |parts: &mut Vec<Part>, _: &mut PullRequest<'_>| {
+                    parts
+                        .iter_mut()
+                        .filter(|p| p.app == "b" && p.check.name == name)
+                        .for_each(|p| p.check.outcome = outcome);
+                };
+                assert!(
+                    !clean(vec![clean_app("a"), clean_app("b")], one_row),
+                    "{name} {outcome:?}"
+                );
+            }
+            for row in 0..clean_app("tool").checks.len() {
+                let mut a = clean_app("tool");
+                a.checks[row].outcome = outcome;
+                assert!(!clean(vec![a], |_, _| {}), "{row} {outcome:?}");
+            }
+        }
+        for name in LATER_CHECKS {
+            assert!(
+                !clean(vec![clean_app("tool")], |parts, _| parts
+                    .retain(|p| p.check.name != name)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn more_than_a_few_new_scanned_apps_are_not_wholly_clean() {
+        let apps = |n: usize| (0..n).map(|i| clean_app(&format!("a{i}"))).collect::<Vec<_>>();
+        assert!(clean(apps(3), |_, _| {}));
+        assert!(!clean(apps(4), |_, _| {}));
+        assert!(!clean(apps(1), |_, pr| pr.apps = 2));
+        let others = ["registry/security.toml".to_string()];
+        let mut pr = PullRequest {
+            apps: 1,
+            others: &others,
+            merge_label: false,
+            merges_clean_apps: true,
+        };
+        assert!(!super::verdict(apps(1), passed("a0"), &pr).unwrap().clean);
+        pr.others = &[];
+        assert!(super::verdict(apps(1), passed("a0"), &pr).unwrap().clean);
+
+        let without = |change: fn(&mut AppReview)| {
+            let mut a = clean_app("tool");
+            change(&mut a);
+            clean(vec![a], |_, _| {})
+        };
+        assert!(!without(|a| a.added = false));
+        assert!(!without(|a| a.target = None));
+        assert!(!without(|a| a.checks.retain(|c| c.name != "VirusTotal")));
+        assert!(!without(|a| a.checks[1].detail = "Not scanned: x".into()));
+    }
+
+    #[test]
+    fn the_comment_says_a_clean_app_merges_on_its_own_only_when_that_is_switched_on() {
+        let comment = |merges_clean_apps, app: AppReview| {
+            let pr = PullRequest {
+                apps: 1,
+                others: &[],
+                merge_label: false,
+                merges_clean_apps,
+            };
+            super::verdict(vec![app], passed("tool"), &pr).unwrap().comment
+        };
+        let alone = "It merges on its own once CI passes";
+        assert!(comment(true, clean_app("tool")).contains(alone));
+        let off = comment(false, clean_app("tool"));
+        assert!(!off.contains(alone) && off.contains("A maintainer merges it, or adds the `merge` label"));
+        let mut noted = clean_app("tool");
+        noted.checks[0].outcome = Outcome::Noted;
+        assert!(!comment(true, noted).contains(alone));
+    }
+
     #[test]
     fn changes_beyond_new_apps_are_named_and_merged_by_hand() {
         let others = ["registry/apps/listed.toml".to_string(), "registry/security.toml".into()];
@@ -891,7 +1121,7 @@ mod tests {
         unclean.retain(|p| p.check.name != SOURCE);
         for parts in [passed("tool"), unclean] {
             let apps = vec![app("tool", &[Outcome::Pass])];
-            let v = super::verdict(apps, parts, true, &others).unwrap();
+            let v = verdict_beside(apps, parts, true, &others).unwrap();
             assert!(
                 v.comment.contains(
                     "It changes more than new apps (`registry/apps/listed.toml`, `registry/security.toml`), \
@@ -911,6 +1141,7 @@ mod tests {
             owner: "o".into(),
             repo: "r".into(),
             tag: None,
+            commit: None,
             downloads: false,
             linux: None,
             files: Vec::new(),
@@ -976,6 +1207,7 @@ mod tests {
             owner: "o".into(),
             repo: "r".into(),
             tag: None,
+            commit: None,
             downloads: true,
             linux: None,
             files: vec![FileRef {
@@ -1242,6 +1474,23 @@ write(1, "\0\1\0\0\0\1\0\0\0\0\0\0 not a lookup\n", 26) = 26
             [
                 format!("opened a credentials file planted as bait: {HOME}/.aws/credentials"),
                 format!("opened a credentials file planted as bait: {HOME}/.ssh/id_rsa"),
+            ]
+        );
+    }
+
+    #[test]
+    fn opening_the_nault_wallet_store_is_found() {
+        let trace = format!(
+            "openat(AT_FDCWD, \"{HOME}/.config/nault/Local Storage/leveldb/CURRENT\", O_RDONLY) = 3\n\
+             openat(AT_FDCWD, \"{HOME}/Nano/wallets.ldb\", O_RDONLY) = 3\n"
+        );
+        assert_eq!(
+            sandbox_findings(&trace, APP, HOME),
+            [
+                format!(
+                    "opened a credentials file planted as bait: {HOME}/.config/nault/Local Storage/leveldb/CURRENT"
+                ),
+                format!("opened a credentials file planted as bait: {HOME}/Nano/wallets.ldb"),
             ]
         );
     }

@@ -1,0 +1,22 @@
+name = "Retroly"
+repository = "https://github.com/yizjak/retroly"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/yizjak/retroly/HEAD/recursos/app_icono/1024x1024.png"
+gui = true
+keywords = ["audio player", "flac", "mp3", "m4a", "aac", "lyrics"]
+alternatives_to = [
+  { name = "windows-media-player", relation = "partial", notes = "Plays local FLAC, WAV, MP3, M4A and AAC music with album art, playlists, favorites, shuffle, repeat, synced lyrics, metadata editing, a mini player and system media controls. It does not play video, rip or burn CDs, stream stores, play internet radio, act as a DLNA server or sync to devices. Keep Windows Media Player if you use those.", compared_on = "windows", checked = "2026-12-23" },
+  { name = "musicbee", relation = "partial", notes = "Local library with album art, playlists, favorites, search, sorting, synced lyrics, tag and cover editing and system media controls. It has no equalizer, plugins, visualizations, podcasts, internet radio, CD ripping or device sync. Keep MusicBee if you use those.", compared_on = "windows", checked = "2026-12-23" },
+  { name = "foobar2000", relation = "partial", notes = "Plays a local library with playlists, favorites, album art, synced lyrics and tag editing. It reads far fewer formats (FLAC, WAV, MP3, M4A, AAC) and has no equalizer, components, visualizations or device sync. Keep foobar2000 if you need its formats, components or DSP.", compared_on = "windows", checked = "2026-12-23" },
+  { name = "rhythmbox", relation = "partial", notes = "Local library with album art, playlists, favorites, search, sorting, synced lyrics and tag and cover editing. It has no podcasts, internet radio, DAAP sharing, equalizer or device sync. Keep Rhythmbox if you use those.", compared_on = "linux", checked = "2026-12-23" },
+]
+
+[install.windows]
+type = "msi"
+asset_pattern = "retroly.msi"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "retroly.appimage"
+arches = ["x86_64"]

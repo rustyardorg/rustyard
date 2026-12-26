@@ -1,0 +1,5 @@
+name = "Reach"
+repository = "https://github.com/alexandrosnt/Reach"
+description = "An SSH client with tabs, file transfer and tools for remote servers."
+category = "development"
+gui = true

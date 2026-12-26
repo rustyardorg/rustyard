@@ -1,0 +1,4 @@
+name = "servo-fetch"
+repository = "https://github.com/konippi/servo-fetch"
+description = "Fetches a web page with a built-in browser engine and saves it as Markdown, JSON or an image."
+category = "terminal"

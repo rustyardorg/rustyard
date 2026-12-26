@@ -587,6 +587,7 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
             Source::Release(format) => Filter {
                 pattern: ov.asset_pattern.as_deref(),
                 arches: &ov.arches,
+                native_only: app.native_only(os),
                 format,
                 allow_deb: host.dpkg,
                 allow_rpm: host.rpm,

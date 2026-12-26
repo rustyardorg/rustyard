@@ -20,7 +20,7 @@ Offline checks: every manifest parses and validates, ids match file names, no du
 rustyard-registry build <registry-dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json]
 ```
 
-Everything `validate` does, plus for each application: confirm the repository exists and is mainly Rust, fetch its metadata and newest release that is not blocked, check that release-asset matching is unambiguous on every target platform, and write the compact index clients download. Applications whose manifest is the same in `previous.json` are taken from there, which saves GitHub's hourly request limit; `--full` looks them all up, `--releases` those with a release `previous.json` does not offer yet (one request for 50 of them), and `--sample N` also looks up N applications spread evenly over the registry, so a change to the lookup code meets real releases without the cost of a full build. Every application looked up is compared with `previous.json`: one whose repository was re-created or changed owner, or whose release files were replaced, stays at its previous entry. Those holds go to `alerts.md` next to `out.json`; warnings only to the log. Applications that are not established (see `policy::established`) are marked as new projects, and the file each platform installs is checked for a GitHub build attestation; files seen before keep the answer they had. Every application gets the Verified build badge when its downloaded files came from GitHub Actions in its repository (see `verified`). An application that cannot be looked up keeps its previous entry, with an alert, unless many fail at once.
+Everything `validate` does, plus for each application: confirm the repository exists and is mainly Rust, fetch its metadata and newest release that is not blocked, check that release-asset matching is unambiguous on every target platform, and write the compact index clients download. Applications whose manifest is the same in `previous.json` are taken from there, which saves GitHub's hourly request limit; `--full` looks them all up, `--releases` those with a release `previous.json` does not offer yet (one request for 50 of them), and `--sample N` also looks up N applications spread evenly over the registry, so a change to the lookup code meets real releases without the cost of a full build. Every application looked up is compared with `previous.json`: one whose repository was re-created or changed owner, or whose release files were replaced, stays at its previous entry. The exception is a rolling tag a maintainer accepted, published again by its workflow (see `rolling`). Those holds go to `alerts.md` next to `out.json`; warnings only to the log. Applications that are not established (see `policy::established`) are marked as new projects, and the file each platform installs is checked for a GitHub build attestation; files seen before keep the answer they had. Every application gets the Verified build badge when its downloaded files came from GitHub Actions in its repository (see `verified`). An application that cannot be looked up keeps its previous entry, with an alert, unless many fail at once.
 
 With `--compat compat.json`, the compatibility tests there that describe each offered release go into the index (see `compat`); without it, tests already in the index are kept while they still describe the offered release.
 
@@ -72,6 +72,30 @@ rustyard-registry incumbents-added <base.toml> <head.toml> <app.toml>...
 
 Passes when `incumbents.toml` only gains programs that a submitted app names in `alternatives_to`.
 
+### `submitted`
+
+```
+rustyard-registry submitted <pull-request> <base-branch> <base-commit> <head-commit> <manifests-dir> <other-files.txt>
+```
+
+Sorts the files a pull request changes. Writes the manifests it adds or changes to `<manifests-dir>` and the names of the files a maintainer has to read to `<other-files.txt>`, and prints how many apps it touches as workflow outputs. Fails when GitHub's list is empty, broken or shorter than the pull request, when the pull request moved on from `<head-commit>` or goes into another branch than `<base-branch>`, or when a path below `registry/apps/` is not a manifest. Run it in a clone of the repository, with `gh` signed in.
+
+### `same-release`
+
+```
+rustyard-registry same-release <registry-dir> <comment.md> <manifest.toml>...
+```
+
+Compares the release each manifest resolves to now with the tag, commit and file hashes the New app check recorded in its comment. Fails when one differs or was not recorded.
+
+### `outdated`
+
+```
+rustyard-registry outdated <registry-dir> <comment.md> <manifest.toml>...
+```
+
+Makes the same comparison for the apps the comment recorded, and prints `outdated=true` when one is known to have another release, commit or files, and `outdated=false` when none has. Fails when it cannot tell. It also prints `recheck=` with a line for the comment that names the releases a check was started for, or nothing after the `=` when the comment already names each one that changed.
+
 ### `fits-main`
 
 ```
@@ -79,6 +103,14 @@ rustyard-registry fits-main <pull-request>
 ```
 
 Lays a pull request's changes over the current main's registry and validates the result. Run it in a clone of the repository, with `gh` signed in.
+
+### `objections`
+
+```
+rustyard-registry objections <pull-request> <head-commit>
+```
+
+Fails, and says why, when a pull request must not merge without a maintainer: it is closed or a draft, has a newer commit than `<head-commit>`, does not go into `main`, has the label `hold`, `blocked` or `waiting on author`, a person ever added `waiting on author`, a person took the `merge` label off, or a review asks for changes. Needs `gh` signed in.
 
 ### `published-file`
 
@@ -133,7 +165,8 @@ Downloads a file of the `registry` release, and tries again when GitHub does not
 The New app check's look at a submitted app's source, at the release tag Rustyard would install. Each command is its own job, so that the one with the Anthropic key touches nothing of the app but text already collected:
 
 - `kept-reviews` fetches the source reviews earlier runs kept.
-- `clone` fetches each app's source and `crates` lists the crates its programs were built with.
+- `clone` fetches each app's source at its release tag, and leaves none when the tag no longer names the commit in `review.json`.
+- `crates` lists the crates its programs were built with.
 - `sandbox` runs each app's Linux programs, cut off from everything.
 - `collect` picks the files Claude reads.
 - `inspect` runs the free checks: cargo-deny, the fixed rules and the build.

@@ -1,0 +1,8 @@
+name = "monthly-close-control-plane"
+repository = "https://github.com/ryanduguid/accounting-review-pipeline"
+category = "productivity"
+binaries = ["close-control"]
+keywords = ["accounting", "reconciliation", "ledger", "audit", "workpapers", "finance", "bookkeeping", "cli", "compliance", "variance"]
+
+[packages]
+homebrew = "ryanduguid/tap/monthly-close-control-plane"

@@ -119,11 +119,13 @@ pub struct Meta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The service this is an unofficial client for.
-    // EXTERNAL: Rustyard 0.4 rejects unknown fields in a manifest but ignores them here, so this and `keywords` are here.
+    // EXTERNAL: Rustyard 0.4 rejects unknown fields in a manifest but ignores them here, so this, `keywords` and `native_only` are here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unofficial: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_only: Vec<Os>,
     /// GitHub's ids for the repository and its owner. They survive renames;
     /// the registry builder holds an application whose ids change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,6 +264,10 @@ impl App {
     pub fn supports(&self, os: Os) -> bool {
         self.meta.platforms.contains(&os)
     }
+    pub fn native_only(&self, os: Os) -> bool {
+        self.meta.native_only.contains(&os) || self.manifest.install.get(&os).is_some_and(|o| !o.emulation)
+    }
+
     pub fn keywords(&self) -> &[String] {
         if self.meta.keywords.is_empty() {
             &self.manifest.keywords
@@ -1074,6 +1080,25 @@ mod tests {
         assert!(value["apps"][0]["manifest"].get("unofficial").is_none());
         assert_eq!(value["apps"][0]["meta"]["unofficial"], "Instagram");
         assert_eq!(parsed.apps[1].unofficial(), None);
+    }
+
+    #[test]
+    fn native_only_reaches_clients_through_meta() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        let app = &mut index.apps[0];
+        app.manifest.install = Manifest::parse(
+            "name = \"x\"\nrepository = \"https://github.com/a/x\"\n[install.windows]\ntype = \"zip\"\nemulation = false\n",
+            "x",
+        )
+        .unwrap()
+        .install;
+        app.meta.native_only = app.manifest.native_only();
+        let json = serde_json::to_string(&index).unwrap();
+        assert!(!json.contains("\"emulation\""));
+        let parsed = Index::parse(json.as_bytes()).unwrap();
+        assert!(parsed.apps[0].native_only(Os::Windows));
+        assert!(!parsed.apps[0].native_only(Os::Macos));
+        assert!(!parsed.apps[1].native_only(Os::Windows));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+name = "Tailnook"
+repository = "https://github.com/Arslan-TR/tailnook"
+category = "productivity"
+alternatives_to = [
+  { name = "http-server", relation = "partial",
+    notes = "Covers opening folders of your own computer in a browser on your phone or another computer, and adds uploads and resumable downloads for one Tailscale account. Missing: it needs Tailscale on every device, does not show HTML files as web pages, and has no CORS, proxy or caching options. Keep http-server to test a website or to share files with people outside your own devices.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+keywords = ["tailscale", "taildrop", "file manager", "file transfer", "remote files", "phone", "upload"]

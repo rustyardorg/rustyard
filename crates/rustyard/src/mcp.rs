@@ -468,7 +468,14 @@ impl<R: BufRead, W: Write> Server<R, W> {
                 let _ = out.write_all(&line).and_then(|_| out.flush());
             }
         };
-        let Installed { receipt: r, note } = install::execute(&plan, app, &ctx.host, &ctx.paths, false, &mut report)?;
+        let Installed { receipt: r, note } = install::execute(
+            &plan,
+            app,
+            &ctx.host,
+            &ctx.paths,
+            install::Console::Detached,
+            &mut report,
+        )?;
 
         let mut lines = vec![format!(
             "{} {} {}.",

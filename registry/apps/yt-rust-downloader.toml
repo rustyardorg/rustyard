@@ -1,0 +1,17 @@
+name = "YT Rust Downloader"
+repository = "https://github.com/Biraj2004/yt-rust-downloader"
+category = "productivity"
+unofficial = "YouTube"
+icon = "https://raw.githubusercontent.com/Biraj2004/yt-rust-downloader/HEAD/icons/icon.png"
+binaries = ["yt-rust-downloader"]
+gui = true
+keywords = ["youtube", "music", "video", "downloader", "yt-dlp", "ffmpeg", "mp3", "egui"]
+
+alternatives_to = [
+  { name = "4k-video-downloader", relation = "partial", notes = "Covers single tracks, videos up to 4K/Best, and YouTube/YouTube Music playlists with embedded ID3/MKV/MP4 metadata, C: drive playlist tracking, and SHA-256 verified engine setup offline without license tiers. Missing: non-YouTube sites (Vimeo, TikTok, Bilibili), Smart Mode presets, and macOS/Linux builds. Keep 4K Video Downloader if you download from non-YouTube platforms.", compared_on = "windows", checked = "2026-12-23" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "yt-rust-downloader-*-windows-x64.exe"
+arches = ["x86_64"]
