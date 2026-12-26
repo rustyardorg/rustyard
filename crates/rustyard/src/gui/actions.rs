@@ -512,6 +512,15 @@ impl Rustyard {
                 self.query.clear();
                 return to_top();
             }
+            Message::Language(id) => {
+                self.section = id;
+                self.shown = PAGE;
+                self.page = Page::Language;
+                self.detail = None;
+                self.query.clear();
+                self.clear_needs();
+                return to_top();
+            }
             Message::Need(id) => self.toggle_need(id),
             Message::ClearNeeds => {
                 self.clear_needs();

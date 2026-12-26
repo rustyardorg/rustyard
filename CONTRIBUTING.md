@@ -39,6 +39,16 @@ To run CI's check yourself first:
 GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check registry <id>
 ```
 
+### Add a Zig, Blood or Rattle app
+
+Rustyard is a store for Rust apps. Zig, Blood and Rattle each have a section of their own under [Beyond Rust](https://rustyard.store/languages/), and their apps do not count towards the Rust catalog. Add one the same way, with one more line in the manifest:
+
+```toml
+language = "Zig"
+```
+
+The checks are the same as for a Rust app, with the share of code measured in that language. [`registry/languages.toml`](registry/languages.toml) lists the languages. GitHub counts Rattle code as Rust, so a maintainer also adds a Rattle app's id to `confirmed` there after looking at its source.
+
 ### What CI rejects
 
 - Unknown fields. A manifest is data only, with no way to run scripts or commands.
@@ -207,6 +217,8 @@ icon = "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/logo.png"
                              # (an `icons/` folder, `icon.png`, `<app>-icon.png`)
 binaries = ["rg"]            # programs to put on PATH (detected when left out)
 gui = true                   # a windowed app
+language = "Zig"             # when it is not Rust: a language in
+                             # registry/languages.toml
 kind = "application"         # or "library" / "framework": searchable, never installed
 unofficial = "Instagram"     # an unofficial client of this service
 keywords = ["slides", "pptx"]  # up to 12 words people search for that the name

@@ -11,6 +11,7 @@ pub mod features;
 pub mod funding;
 pub mod github;
 pub mod install;
+pub mod languages;
 pub mod manifest;
 pub mod net;
 pub mod oxidize;

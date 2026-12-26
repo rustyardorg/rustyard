@@ -114,6 +114,14 @@ impl Search {
         search::find(&self.index, q)
     }
 
+    /// Ids of the apps `q` finds in each section for another language, by section id.
+    pub fn also(&self, q: &Query) -> Vec<(String, Vec<String>)> {
+        search::also(&self.index, q)
+            .into_iter()
+            .map(|a| (a.section.id(), a.apps.iter().map(|app| app.id().to_owned()).collect()))
+            .collect()
+    }
+
     pub fn needed(&self, q: &Query) -> Vec<&Feature> {
         q.need.iter().filter_map(|id| self.index.feature(id)).collect()
     }

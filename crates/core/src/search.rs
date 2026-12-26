@@ -1,7 +1,7 @@
 use crate::features::{Feature, Named, State, Vocabulary, state_of};
 use crate::manifest::{Alternative, Kind, Relation};
 use crate::platform::Os;
-use crate::registry::{App, Incumbent, Index, normal_form, normalize, normalizes_to, normalizes_to_start};
+use crate::registry::{App, Incumbent, Index, Section, normal_form, normalize, normalizes_to, normalizes_to_start};
 use frizbee::{Config, Matcher};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -893,6 +893,41 @@ pub fn find<'a>(index: &'a Index, q: &Query) -> Found<'a> {
         read_without: reading.without.iter().map(|n| n.feature).collect(),
         unknown_left_out,
     }
+}
+
+/// The apps of one section that a search finds, best first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Also<'a> {
+    pub section: &'a Section,
+    pub apps: Vec<&'a App>,
+}
+
+/// What `q` finds in the sections for other languages than Rust, to show
+/// after what [`find`] finds. The name of a language finds all its apps.
+/// Nothing when `q` asks for nothing.
+pub fn also<'a>(index: &'a Index, q: &Query) -> Vec<Also<'a>> {
+    let text = normalize(&q.text);
+    if text.is_empty() && q.need.is_empty() {
+        return Vec::new();
+    }
+    index
+        .sections
+        .iter()
+        .filter_map(|section| {
+            let everything = Query {
+                text: String::new(),
+                ..q.clone()
+            };
+            let q = if text == section.id() { &everything } else { q };
+            let own = index.of_section(section);
+            let apps: Vec<&App> = find(&own, q)
+                .hits
+                .iter()
+                .filter_map(|hit| section.apps.iter().find(|a| a.id() == hit.app.id()))
+                .collect();
+            (!apps.is_empty()).then_some(Also { section, apps })
+        })
+        .collect()
 }
 
 /// The most features `need` or `without` may name.
@@ -1921,5 +1956,27 @@ aliases = ["ai"]
         for q in ["terminal with split panes", "gpu", "vi mode", "grep"] {
             assert_eq!(ids(&search(&plain, q, None)), ids(&search(&with, q, None)), "{q}");
         }
+    }
+
+    #[test]
+    fn other_languages_come_apart_from_rust() {
+        let index = index();
+        let ids = |text: &str| -> Vec<(String, Vec<String>)> {
+            also(
+                &index,
+                &Query {
+                    text: text.into(),
+                    ..Query::default()
+                },
+            )
+            .into_iter()
+            .map(|a| (a.section.id(), a.apps.iter().map(|app| app.id().to_string()).collect()))
+            .collect()
+        };
+        assert_eq!(ids("ghostty"), [("zig".to_string(), vec!["ghostty".to_string()])]);
+        assert!(search(&index, "ghostty", None).iter().all(|h| h.app.id() != "ghostty"));
+        assert_eq!(ids("Blood")[0].1.len(), index.section("blood").unwrap().apps.len());
+        assert!(ids("").is_empty(), "an empty search lists the Rust catalog");
+        assert!(ids("ripgrep").is_empty());
     }
 }

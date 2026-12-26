@@ -1,6 +1,7 @@
 use crate::cards::{Place, card, flags, relation_badge, tile};
 use crate::downloads::{buttons, sources};
 use crate::get_page::get_panel;
+use crate::languages;
 use crate::layout::{breadcrumbs, icon, json_ld, layout, pixel, shelf_head, star_count, trail};
 use crate::rustyard::{REPO, SITE, TO_REPO, own_stars};
 use crate::static_files::{BADGE, asset};
@@ -9,6 +10,7 @@ use crate::text::{
     with_date,
 };
 use rustyard_core::features::{Claim, State};
+use rustyard_core::languages::section_id;
 use rustyard_core::manifest::{Kind, Relation};
 use rustyard_core::platform::Os;
 use rustyard_core::registry::{App, Index};
@@ -16,6 +18,11 @@ use rustyard_core::version;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fmt::Write;
+
+fn written_in(app: &App) -> String {
+    let partly = if app.partial_rust() { "partly " } else { "" };
+    format!("{partly}written in {}", app.language())
+}
 
 fn questions(index: &Index, app: &App) -> Vec<(String, String)> {
     let m = &app.manifest;
@@ -30,20 +37,17 @@ fn questions(index: &Index, app: &App) -> Vec<(String, String)> {
     } else {
         "an"
     };
-    let written = if app.partial_rust() {
-        "partly written in Rust"
-    } else {
-        "written in Rust"
-    };
+    let written = written_in(app);
     let _ = write!(what, "{article} {open}{kind} {written}");
     if m.kind == Kind::Application && !systems.is_empty() {
         let _ = write!(what, " for {}", listed(&systems));
     }
     let _ = write!(
         what,
-        ". In short: {} {}% of its code is Rust, and it has {} stars on GitHub.",
+        ". In short: {} {}% of its code is {}, and it has {} stars on GitHub.",
         plain(app.description()),
         app.meta.rust_percent,
+        app.language(),
         stars(app.meta.stars)
     );
     qa.push((format!("What is {name}?"), what));
@@ -199,7 +203,10 @@ fn listed_on(app: &App) -> String {
     let why = if app.manifest.kind == Kind::Application {
         format!("It tells your users they can install and update {name} with Rustyard, and links to this page.")
     } else {
-        format!("It links to this page, where people find {name} next to the other Rust software listed here.")
+        format!(
+            "It links to this page, where people find {name} next to the other {} software listed here.",
+            app.language()
+        )
     };
     format!(
         "<section class=\"panel listed\"><h2>Made {name}?</h2><p>Add this badge to its README. {why}</p><p><img src=\"{}\" width=\"116\" height=\"20\" alt=\"Listed on Rustyard\"></p><pre><code>{}</code></pre></section>\n",
@@ -252,8 +259,12 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
     let name = esc(&m.name);
     let category = m.category.as_deref().map(category_name);
     let mut steps: Vec<(&str, Option<&str>)> = vec![("Apps", Some("/#apps"))];
+    let section = index.section(&section_id(app.language()));
+    let section_href = section.map(|s| format!("/{}", languages::path(s)));
     let category_href = m.category.as_deref().map(|c| format!("/?category={c}#apps"));
-    if let (Some(c), Some(h)) = (category.as_deref(), category_href.as_deref()) {
+    if let Some(href) = section_href.as_deref() {
+        steps = vec![("Beyond Rust", Some("/languages/")), (app.language(), Some(href))];
+    } else if let (Some(c), Some(h)) = (category.as_deref(), category_href.as_deref()) {
         steps.push((c, Some(h)));
     }
     steps.push((&m.name, None));
@@ -282,6 +293,9 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
         esc(app.description()),
         chips.join("")
     );
+    if let Some(note) = index.language_note(app) {
+        let _ = writeln!(body, "<p class=\"callout warn\">{}</p>", esc(&note));
+    }
     body.push_str(&callouts(app));
     body.push_str("<div class=\"get-app\">\n");
     body.push_str(&buttons(app));
@@ -309,7 +323,7 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
         fact("License", esc(l));
     }
     fact("GitHub stars", stars(app.meta.stars));
-    fact("Rust", format!("{}% of the code", app.meta.rust_percent));
+    fact(&esc(app.language()), format!("{}% of the code", app.meta.rust_percent));
     if let Some(d) = app.meta.released_at.as_deref().and_then(short_date) {
         fact("Released", d);
     }
@@ -426,7 +440,7 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
             facts["softwareVersion"] = json!(version::display(v));
         }
     } else {
-        facts["programmingLanguage"] = json!("Rust");
+        facts["programmingLanguage"] = json!(app.language());
         facts["codeRepository"] = json!(m.repository);
     }
     if let Some(l) = license(app) {
@@ -458,11 +472,7 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
         .find(|a| a.relation() == Relation::Direct)
         .or(m.alternatives_to.first())
         .map(|a| index.incumbent_name(a.name()));
-    let written = if app.partial_rust() {
-        "partly written in Rust"
-    } else {
-        "written in Rust"
-    };
+    let written = written_in(app);
     let title = match best {
         Some(old) => format!("{}: {old} alternative {written}", m.name),
         None => format!("{}: {written} · Rustyard", m.name),

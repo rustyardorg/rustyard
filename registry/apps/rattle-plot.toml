@@ -1,0 +1,7 @@
+name = "plot"
+repository = "https://github.com/babang1da/rattle-plot"
+language = "Rattle"
+description = "Draws charts to PNG or SVG from a text file."
+category = "development"
+keywords = ["chart", "graph", "matplotlib"]
+binaries = ["plot"]

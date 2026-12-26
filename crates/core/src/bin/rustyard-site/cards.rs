@@ -1,6 +1,7 @@
 use crate::home::ink;
 use crate::layout::star_count;
 use crate::text::{esc, updated_at};
+use rustyard_core::languages;
 use rustyard_core::manifest::Relation;
 use rustyard_core::platform::Os;
 use rustyard_core::registry::{App, Index};
@@ -48,8 +49,9 @@ pub(super) fn flags(app: &App, place: Place) -> String {
     if let Some(note) = app.partial_rust_note() {
         let _ = write!(
             flag,
-            r#" <span class="flag part" title="{}">Partly Rust · {}%</span>"#,
+            r#" <span class="flag part" title="{}">Partly {} · {}%</span>"#,
             esc(&note),
+            esc(app.language()),
             app.meta.rust_percent
         );
     }
@@ -116,6 +118,13 @@ pub(super) fn card_version(tag: &str) -> String {
     }
 }
 
+fn card_ink(app: &App) -> String {
+    match app.language() {
+        languages::RUST => ink(app.manifest.category.as_deref().unwrap_or_default()).to_string(),
+        other => languages::section_id(other),
+    }
+}
+
 pub(super) fn card_replacing(app: &App, old: &[String], direct: bool) -> String {
     let (struck, lead) = if direct {
         ("<s>", DROP_IN_LEAD)
@@ -123,10 +132,11 @@ pub(super) fn card_replacing(app: &App, old: &[String], direct: bool) -> String 
         (r#"<s class="partial">"#, SIMILAR_LEAD)
     };
     let updated = updated_at(app);
-    let rust = match (app.meta.rust_percent, app.partial_rust_note()) {
+    let language = esc(app.language());
+    let written = match (app.meta.rust_percent, app.partial_rust_note()) {
         (0, _) => String::new(),
-        (p, Some(note)) => format!(r#"<span title="{}">{p}% Rust</span>"#, esc(&note)),
-        (p, None) => format!("<span>{p}% Rust</span>"),
+        (p, Some(note)) => format!(r#"<span title="{}">{p}% {language}</span>"#, esc(&note)),
+        (p, None) => format!("<span>{p}% {language}</span>"),
     };
     let ver = app
         .meta
@@ -135,9 +145,9 @@ pub(super) fn card_replacing(app: &App, old: &[String], direct: bool) -> String 
         .map(|v| format!(r#"<span class="ver">{}</span>"#, esc(&card_version(v))))
         .unwrap_or_default();
     format!(
-        r#"<a class="card ink-{ink}" href="/apps/{id}/" data-id="{id}" data-stars="{n}" data-updated="{updated}" data-name="{sort}" data-os="{os}" data-category="{cat}"><span class="card-top">{tile}{notes}</span><span class="what"><strong>{name}</strong><span class="for">{lead}{struck}{old}</s>.</span><span class="about">{about}</span></span><span class="meta">{stars}{rust}{ver}</span></a>
+        r#"<a class="card ink-{ink}" href="/apps/{id}/" data-id="{id}" data-stars="{n}" data-updated="{updated}" data-name="{sort}" data-os="{os}" data-category="{cat}"><span class="card-top">{tile}{notes}</span><span class="what"><strong>{name}</strong><span class="for">{lead}{struck}{old}</s>.</span><span class="about">{about}</span></span><span class="meta">{stars}{written}{ver}</span></a>
 "#,
-        ink = ink(app.manifest.category.as_deref().unwrap_or_default()),
+        ink = card_ink(app),
         id = esc(app.id()),
         n = app.meta.stars,
         updated = esc(updated.unwrap_or_default()),
@@ -272,6 +282,7 @@ mod tests {
     #[test]
     fn a_verified_build_is_labelled_on_its_page_and_card() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.sections.clear();
         let plain = pages(&index, &Faces::default(), &Requests::default());
         assert!(plain.iter().all(|(_, html)| !html.contains("Verified build")));
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
@@ -323,6 +334,7 @@ mod tests {
     #[test]
     fn an_unverified_build_and_vulnerable_dependencies_are_labelled() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.sections.clear();
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
         app.meta.verified_build = Some(false);
         app.meta.advisories = vec![rustyard_core::registry::Advisory {

@@ -6,7 +6,6 @@ use crate::policy::Block;
 use crate::{Error, Result, bail, funding, net, receipts, self_update};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
 pub const SCHEMA: u32 = 1;
 
@@ -43,7 +42,11 @@ pub struct Index {
     pub schema: u32,
     /// RFC 3339 UTC timestamp. Used to refuse rollbacks to older indexes.
     pub generated_at: String,
+    /// Written in Rust.
     pub apps: Vec<App>,
+    // EXTERNAL: released versions of Rustyard show everything in `apps` as Rust, and ignore fields they do not know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     #[serde(default)]
     pub incumbents: Vec<Incumbent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,6 +61,27 @@ pub struct Index {
         deserialize_with = "crate::features::lenient"
     )]
     pub features: Vec<crate::features::Feature>,
+}
+
+/// The apps written in one other language than Rust.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Section {
+    pub language: String,
+    pub about: String,
+    /// What to know before installing its apps. Set, the section is marked
+    /// as experimental.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    pub apps: Vec<App>,
+}
+
+impl Section {
+    pub fn id(&self) -> String {
+        crate::languages::section_id(&self.language)
+    }
+    pub fn experimental(&self) -> bool {
+        self.warning.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -105,7 +129,7 @@ pub struct Meta {
     pub homepage: Option<String>,
     pub archived: bool,
     pub pushed_at: Option<String>,
-    /// Share of the repository's code that is Rust, 0–100.
+    /// Share of the repository's code that is in the app's language, 0–100.
     pub rust_percent: u8,
     pub crate_name: Option<String>,
     pub latest_version: Option<String>,
@@ -132,7 +156,10 @@ pub struct Meta {
     pub repo_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<u64>,
-    /// Rust is the repository's second largest language, not its largest.
+    /// The language it is written in, when that is not Rust.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The app's language is the repository's second largest, not its largest.
     /// Such apps are listed and labelled, but Oxidize never suggests them
     /// as replacements. Derived from GitHub, never set in a manifest.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -182,51 +209,6 @@ pub struct Meta {
         deserialize_with = "crate::features::lenient"
     )]
     pub features: Vec<crate::features::Claim>,
-}
-
-pub const MIN_RUST_PERCENT: u8 = 30;
-
-/// How much of a repository is Rust, judged from GitHub's bytes per language.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RustShare {
-    /// Rust is the largest language.
-    Main,
-    /// Rust is the second largest language: listed as "Partly Rust".
-    Partial,
-}
-
-/// Rust's share of the code in percent and whether it qualifies: Rust must
-/// be at least [`MIN_RUST_PERCENT`] and the largest or second largest
-/// language. Otherwise the reason it does not.
-pub fn rust_share(languages: &BTreeMap<String, u64>) -> std::result::Result<(u8, RustShare), String> {
-    let total: u64 = languages.values().sum();
-    let rust = languages.get("Rust").copied().unwrap_or(0);
-    let percent = (rust * 100).checked_div(total).unwrap_or(0) as u8;
-    let mut larger: Vec<(&str, u64)> = languages
-        .iter()
-        .filter(|(_, b)| **b > rust)
-        .map(|(l, b)| (l.as_str(), *b))
-        .collect();
-    larger.sort_by_key(|a| std::cmp::Reverse(a.1));
-    let share = match larger.len() {
-        _ if rust == 0 => None,
-        0 => Some(RustShare::Main),
-        1 => Some(RustShare::Partial),
-        _ => None,
-    };
-    match share {
-        Some(s) if percent >= MIN_RUST_PERCENT => Ok((percent, s)),
-        _ => Err(format!(
-            "not mainly Rust (Rust is {percent}% of the code; it must be at least {MIN_RUST_PERCENT}% and the largest or second largest language{})",
-            match larger.as_slice() {
-                [] => String::new(),
-                l => format!(
-                    "; larger: {}",
-                    l.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
-                ),
-            }
-        )),
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,6 +263,9 @@ impl App {
     pub fn unofficial_note(&self) -> Option<String> {
         self.unofficial()
             .map(|s| format!("Unofficial {s} client: not made or approved by {s}."))
+    }
+    pub fn language(&self) -> &str {
+        self.meta.language.as_deref().unwrap_or(crate::languages::RUST)
     }
     pub fn partial_rust(&self) -> bool {
         self.meta.partial_rust
@@ -504,7 +489,8 @@ impl App {
     pub fn partial_rust_note(&self) -> Option<String> {
         self.partial_rust().then(|| {
             format!(
-                "Partly written in Rust: Rust is {}% of the code, and another language makes up more.",
+                "Partly written in {0}: {0} is {1}% of the code, and another language makes up more.",
+                self.language(),
                 self.meta.rust_percent
             )
         })
@@ -627,7 +613,7 @@ impl Index {
                 self.schema
             );
         }
-        for app in &self.apps {
+        for app in self.every_app() {
             let problems = app.manifest.validate();
             if !problems.is_empty() {
                 bail!(
@@ -660,7 +646,52 @@ impl Index {
     }
 
     pub fn app(&self, id: &str) -> Option<&App> {
-        self.apps.iter().find(|a| a.manifest.id == id)
+        self.every_app().find(|a| a.manifest.id == id)
+    }
+
+    /// The Rust apps, then those of each section.
+    pub fn every_app(&self) -> impl Iterator<Item = &App> {
+        self.apps.iter().chain(self.sections.iter().flat_map(|s| &s.apps))
+    }
+
+    pub fn every_app_mut(&mut self) -> impl Iterator<Item = &mut App> {
+        self.apps
+            .iter_mut()
+            .chain(self.sections.iter_mut().flat_map(|s| &mut s.apps))
+    }
+
+    pub fn into_every_app(self) -> Vec<App> {
+        self.apps
+            .into_iter()
+            .chain(self.sections.into_iter().flat_map(|s| s.apps))
+            .collect()
+    }
+
+    /// For an app that is not written in Rust: its language, and what to know
+    /// about that language before installing the app.
+    pub fn language_note(&self, app: &App) -> Option<String> {
+        let section = self.section(&crate::languages::section_id(app.language()))?;
+        let warning = section.warning.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
+        Some(format!("Written in {}, not Rust.{warning}", section.language))
+    }
+
+    pub fn section(&self, id: &str) -> Option<&Section> {
+        self.sections.iter().find(|s| s.id() == id)
+    }
+
+    /// The index with the section's apps in place of the Rust ones, to search
+    /// or list it the same way.
+    pub fn of_section(&self, section: &Section) -> Index {
+        Index {
+            schema: self.schema,
+            generated_at: self.generated_at.clone(),
+            apps: section.apps.clone(),
+            sections: Vec::new(),
+            incumbents: self.incumbents.clone(),
+            rustyard: None,
+            blocked: self.blocked.clone(),
+            features: self.features.clone(),
+        }
     }
 
     pub fn incumbent(&self, name: &str) -> Option<&Incumbent> {
@@ -950,6 +981,7 @@ mod tests {
     #[test]
     fn funding_links_round_trip_and_are_left_out_when_empty() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.sections.clear();
         let json = serde_json::to_string(&index).unwrap();
         assert!(!json.contains("\"funding\""), "an index without links writes no field");
 
@@ -1161,34 +1193,6 @@ mod tests {
         assert_eq!(hits[1].0.version, "v1.3.0");
         index.blocked.clear();
         assert!(!serde_json::to_string(&index).unwrap().contains("\"blocked\""));
-    }
-
-    #[test]
-    fn rust_must_be_largest_or_second_largest() {
-        let langs = |l: &[(&str, u64)]| l.iter().map(|(n, b)| (n.to_string(), *b)).collect();
-        assert_eq!(
-            rust_share(&langs(&[("Rust", 90), ("C", 10)])),
-            Ok((90, RustShare::Main))
-        );
-        // EXTERNAL: GitHub's bytes per language for OpenIDEA on 17 December 2026.
-        let openidea = langs(&[("TypeScript", 45_686_542), ("Rust", 35_759_825), ("CSS", 1_294_385)]);
-        assert_eq!(rust_share(&openidea), Ok((43, RustShare::Partial)));
-        let third = rust_share(&langs(&[("Go", 40), ("TypeScript", 31), ("Rust", 30)])).unwrap_err();
-        assert!(third.contains("larger: Go, TypeScript"), "{third}");
-        assert!(rust_share(&langs(&[("TypeScript", 75), ("Rust", 25)])).is_err());
-        assert!(
-            rust_share(&langs(&[
-                ("Rust", 20),
-                ("C", 10),
-                ("Go", 10),
-                ("Zig", 10),
-                ("Lua", 10),
-                ("Nix", 10)
-            ]))
-            .is_err()
-        );
-        assert!(rust_share(&langs(&[("C", 10)])).is_err());
-        assert!(rust_share(&BTreeMap::new()).is_err());
     }
 
     #[test]

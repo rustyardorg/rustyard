@@ -5,6 +5,7 @@ use super::release_files::{linux_file, offered_files};
 use super::resolve::enrich;
 use super::source_commit;
 use rustyard_core::github;
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::{Manifest, Source};
 use rustyard_core::net;
 use rustyard_core::policy::{ESTABLISHED_DAYS, Policy, rfc3339};
@@ -690,6 +691,7 @@ pub struct PullRequest<'a> {
 
 #[derive(Clone, Copy)]
 pub struct Lists<'a> {
+    pub languages: &'a Languages,
     pub policy: &'a Policy,
     pub flagged: &'a [Flagged],
 }
@@ -765,7 +767,7 @@ pub fn review_one(
     let added = base.is_none();
     let listed = is_listed(&manifest, base.as_ref());
     let title = format!("### `{}`\n\n", plain(&manifest.name));
-    let resolved = match enrich(manifest, lists.policy) {
+    let resolved = match enrich(manifest, lists.languages, lists.policy) {
         Ok(Some(r)) => r,
         Ok(None) => return Some(failed("Every recent release is blocked.".into())),
         Err(e) => return Some(failed(e)),

@@ -1,6 +1,7 @@
 use crate::about::{person_ld, rustyard_ld};
 use crate::cards::card;
 use crate::get_page::{install_command, install_systems};
+use crate::languages::{beyond_rust, search_groups};
 use crate::layout::{command, features, icon, json_ld, layout, os_icon};
 use crate::people::{contributed, own_contributed};
 use crate::rustyard::{
@@ -41,39 +42,37 @@ fn categories(index: &Index) -> Vec<(&str, usize)> {
     out
 }
 
+fn search_app(a: &App) -> Value {
+    let m = &a.manifest;
+    let mut app = json!({
+        "manifest": {
+            "id": m.id,
+            "name": m.name,
+            "repository": m.repository,
+            "binaries": m.binaries,
+            "alternatives_to": m.alternatives_to,
+            "category": m.category,
+            "description": m.description,
+            "unofficial": m.unofficial,
+        },
+        "meta": {
+            "description": a.meta.description,
+            "stars": a.meta.stars,
+            "platforms": a.meta.platforms,
+            "unofficial": a.meta.unofficial,
+            "keywords": a.meta.keywords,
+            "partial_rust": a.meta.partial_rust,
+            "new_project": a.meta.new_project,
+        },
+    });
+    if !a.meta.features.is_empty() {
+        app["meta"]["features"] = a.meta.features.iter().map(search_claim).collect();
+    }
+    app
+}
+
 fn search_data(index: &Index) -> String {
-    let apps: Vec<Value> = index
-        .apps
-        .iter()
-        .map(|a| {
-            let m = &a.manifest;
-            let mut app = json!({
-                "manifest": {
-                    "id": m.id,
-                    "name": m.name,
-                    "repository": m.repository,
-                    "binaries": m.binaries,
-                    "alternatives_to": m.alternatives_to,
-                    "category": m.category,
-                    "description": m.description,
-                    "unofficial": m.unofficial,
-                },
-                "meta": {
-                    "description": a.meta.description,
-                    "stars": a.meta.stars,
-                    "platforms": a.meta.platforms,
-                    "unofficial": a.meta.unofficial,
-                    "keywords": a.meta.keywords,
-                    "partial_rust": a.meta.partial_rust,
-                    "new_project": a.meta.new_project,
-                },
-            });
-            if !a.meta.features.is_empty() {
-                app["meta"]["features"] = a.meta.features.iter().map(search_claim).collect();
-            }
-            app
-        })
-        .collect();
+    let apps = |apps: &[App]| -> Vec<Value> { apps.iter().map(search_app).collect() };
     let incumbents: Vec<Value> = index
         .incumbents
         .iter()
@@ -82,9 +81,16 @@ fn search_data(index: &Index) -> String {
     let mut data = json!({
         "schema": index.schema,
         "generated_at": index.generated_at,
-        "apps": apps,
+        "apps": apps(&index.apps),
         "incumbents": incumbents,
     });
+    if !index.sections.is_empty() {
+        data["sections"] = index
+            .sections
+            .iter()
+            .map(|s| json!({ "language": s.language, "about": "", "apps": apps(&s.apps) }))
+            .collect();
+    }
     if !index.features.is_empty() {
         data["features"] = index.features.iter().map(search_feature).collect();
     }
@@ -271,7 +277,7 @@ pub(super) fn home(index: &Index) -> String {
 {popular}</div>
 <img class="band" src="{band}" width="1596" height="252" alt="">
 </section>
-{stats}{see}{why}{swaps}{ranks}<section id="apps" class="catalog wrap" aria-labelledby="apps-title">
+{stats}{see}{why}{swaps}{ranks}{beyond}<section id="apps" class="catalog wrap" aria-labelledby="apps-title">
 <h2 id="apps-title">The catalog,<br><span>filtered your way.</span></h2>
 <p class="safe">{SAFETY}</p>
 <div class="filters">
@@ -291,6 +297,7 @@ pub(super) fn home(index: &Index) -> String {
         why = why_rustyard(),
         swaps = swaps(index),
         ranks = ranks(index),
+        beyond = beyond_rust(index),
         all = app_count(n),
         screen = icon("screen"),
         windows = os_icon(Os::Windows),
@@ -324,9 +331,10 @@ pub(super) fn home(index: &Index) -> String {
         r#"</div>
 <p class="more-row"><button id="more" class="button big quiet" type="button" hidden>Show more</button></p>
 <div id="none" class="empty" hidden><h3>Nothing found</h3><p>Try what the software does, like “search” or “terminal”, or <a {TO_REPO} href="{REPO}/issues/new">suggest an application</a>.</p></div>
-</section>
+{}</section>
 {}{SEARCH_DATA}{}</script>
 "#,
+        search_groups(index),
         star_history(),
         search_data(index)
     );
@@ -655,7 +663,7 @@ mod tests {
         assert!(hero < stats && stats < see && see < why && why < swaps && swaps < catalog);
         let below_hero = &html[html.find(r#"<img class="band""#).unwrap()..html.find(r#"<section id="apps""#).unwrap()];
         let sections: Vec<&str> = below_hero.split("<section ").skip(1).collect();
-        assert_eq!(sections.len(), 5);
+        assert_eq!(sections.len(), 6);
         for section in sections {
             let class = section.split("class=\"").nth(1).unwrap().split('"').next().unwrap();
             assert!(
