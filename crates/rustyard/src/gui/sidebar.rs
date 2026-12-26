@@ -35,8 +35,10 @@ impl Rustyard {
     }
 
     fn search_field(&self) -> Element<'_, Message> {
-        let field = text_input(&format!("Search {} apps", self.index.apps.len()), &self.query)
+        let t = self.t();
+        let field = text_input(&t.sidebar_search(self.index.apps.len()), &self.query)
             .id(iced::widget::Id::new(SEARCH))
+            .font(t.ui_font())
             .on_input(Message::Query)
             .padding(iced::Padding {
                 top: 9.0,
@@ -67,6 +69,7 @@ impl Rustyard {
     }
 
     pub(super) fn sidebar(&self) -> Element<'_, Message> {
+        let t = self.t();
         let updates = self.updates().len() + usize::from(self.own_release().is_some());
         let on_page = |page: Page| self.page == page && self.detail.is_none() && self.query.is_empty();
         let link = |icon: &'static [&'static str],
@@ -81,7 +84,7 @@ impl Rustyard {
                 }),
                 text(label)
                     .size(14)
-                    .font(if active { style::MEDIUM } else { style::UI })
+                    .font(if active { t.medium_font() } else { t.ui_font() })
                     .width(FILL)
             ]
             .spacing(11)
@@ -97,10 +100,11 @@ impl Rustyard {
                 .style(style::side_link(active))
                 .on_press(press)
         };
-        let count =
-            |n: usize| -> Option<Element<'static, Message>> { (n > 0).then(|| faint(n.to_string()).size(12.5).into()) };
+        let count = |n: usize| -> Option<Element<'static, Message>> {
+            (n > 0).then(|| faint(t, n.to_string()).size(12.5).into())
+        };
         let pending = (updates > 0).then(|| {
-            container(text(updates.to_string()).size(11).font(style::SEMIBOLD))
+            container(text(updates.to_string()).size(11).font(t.semibold_font()))
                 .padding([1, 6])
                 .style(style::count)
                 .into()
@@ -115,14 +119,14 @@ impl Rustyard {
         let mut pages = column![
             link(
                 pixels::DISCOVER,
-                "Discover",
+                t.sidebar_discover(),
                 on_page(Page::Discover),
                 Message::Nav(Page::Discover),
                 None
             ),
             link(
                 pixels::GRID,
-                "Categories",
+                t.sidebar_categories(),
                 browsing && self.category.is_none(),
                 Message::ToggleCategories,
                 Some(chevron.into())
@@ -136,11 +140,11 @@ impl Rustyard {
                 sub = sub.push(
                     button(
                         row![
-                            text(capitalize(&c))
+                            text(t.category(&c))
                                 .size(13.5)
-                                .font(if active { style::MEDIUM } else { style::UI })
+                                .font(if active { t.medium_font() } else { t.ui_font() })
                                 .width(FILL),
-                            faint(n.to_string()).size(12),
+                            faint(t, n.to_string()).size(12),
                         ]
                         .height(FILL)
                         .align_y(Alignment::Center),
@@ -169,7 +173,7 @@ impl Rustyard {
             ))
             .push(link(
                 pixels::BOX,
-                "My apps",
+                t.sidebar_my_apps(),
                 on_page(Page::Apps),
                 Message::Nav(Page::Apps),
                 pending.or_else(|| count(self.receipts.len())),
@@ -186,18 +190,25 @@ impl Rustyard {
             .padding(0)
             .style(style::side_link(false))
             .on_press(Message::SetTheme(switch_to(dark, self.system_dark))),
-            container(text(if dark { "Light mode" } else { "Dark mode" }).size(12))
-                .padding([7, 10])
-                .style(style::hint),
+            container(
+                t.text(if dark {
+                    t.sidebar_light_mode()
+                } else {
+                    t.sidebar_dark_mode()
+                })
+                .size(12),
+            )
+            .padding([7, 10])
+            .style(style::hint),
             tooltip::Position::Top,
         )
         .gap(6);
-        let star = button(starred("Star", 13.0, style::UI).height(FILL))
+        let star = button(starred(t.common_star(), 13.0, t.ui_font()).height(FILL))
             .height(32)
             .padding([0, 9])
             .style(style::secondary)
             .on_press(Message::Url(REPO.to_string()));
-        let discord_label = row![pixels::glyph(pixels::DISCORD, 1.0), text("Discord").size(13)]
+        let discord_label = row![pixels::glyph(pixels::DISCORD, 1.0), t.text(t.common_discord()).size(13)]
             .spacing(5)
             .align_y(Alignment::Center);
         let discord = button(discord_label.height(FILL))
@@ -222,7 +233,7 @@ impl Rustyard {
             scrolled(pages).height(FILL),
             link(
                 pixels::COG,
-                "Settings",
+                t.sidebar_settings(),
                 on_page(Page::Settings) || on_page(Page::Port),
                 Message::Nav(Page::Settings),
                 None
@@ -231,7 +242,7 @@ impl Rustyard {
             row![switch, Space::new().width(FILL), row![discord, star].spacing(6)]
                 .align_y(Alignment::Center)
                 .padding([0, 4]),
-            container(faint(format!("{} apps · {}", self.index.apps.len(), self.sync_status)).size(12)).padding(
+            container(faint(t, t.sidebar_footer(self.index.apps.len(), self.sync_status)).size(12)).padding(
                 iced::Padding {
                     top: 10.0,
                     right: 10.0,

@@ -1,4 +1,4 @@
-use super::apps::{clip, description, grid, seed};
+use super::apps::{clip, description_in, grid, seed};
 use super::progress::sweep;
 use super::*;
 use iced::widget::{center, column, progress_bar};
@@ -108,8 +108,8 @@ fn faded(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
 
-fn fading<'a>(s: impl text::IntoFragment<'a>, a: f32, tone: fn(&Theme) -> Color) -> text::Text<'a> {
-    text(s).style(move |t: &Theme| text::Style {
+fn fading<'a>(t: I18n, s: impl text::IntoFragment<'a>, a: f32, tone: fn(&Theme) -> Color) -> text::Text<'a> {
+    t.text(s).style(move |t: &Theme| text::Style {
         color: Some(faded(tone(t), a)),
     })
 }
@@ -126,23 +126,22 @@ fn big<'a>(
         .style(look)
 }
 
+#[cfg(test)]
 fn pick_lead(drop_ins: usize, similar: usize) -> String {
+    pick_lead_in(I18n::en(), drop_ins, similar)
+}
+
+fn pick_lead_in(t: I18n, drop_ins: usize, similar: usize) -> String {
     let similar_part = match similar {
-        1 => "The one below works differently, so it starts unticked.".to_string(),
-        n => format!("The {n} below work differently, so they start unticked."),
+        1 => t.onboard_similar_one().to_string(),
+        n => t.onboard_similar_many(n),
     };
     match (drop_ins, similar) {
-        (0, _) => "None of these answer to the old names, so they start unticked. Pick what you like.".into(),
-        (1, 0) => "It answers to the old name, so nothing changes in how you work. It's ticked for you.".into(),
-        (_, 0) => {
-            "They all answer to the old names, so nothing changes in how you work. All are ticked for you.".into()
-        }
-        (1, _) => format!(
-            "The drop-in is ticked: it answers to the old name, so nothing changes in how you work. {similar_part} Pick what you like."
-        ),
-        (n, _) => format!(
-            "The {n} drop-ins are ticked: they answer to the old names, so nothing changes in how you work. {similar_part} Pick what you like."
-        ),
+        (0, _) => t.onboard_pick_none().into(),
+        (1, 0) => t.onboard_pick_one_direct().into(),
+        (_, 0) => t.onboard_pick_all_direct().into(),
+        (1, _) => t.onboard_pick_one_mixed(similar_part),
+        (n, _) => t.onboard_pick_many_mixed(n, similar_part),
     }
 }
 
@@ -163,11 +162,7 @@ fn example(old: &str) -> String {
 
 impl Rustyard {
     fn machine(&self) -> &'static str {
-        match self.host.platform.os {
-            Os::Macos => "Mac",
-            Os::Windows => "PC",
-            _ => "computer",
-        }
+        self.t().machine(self.host.platform.os)
     }
 
     fn scan_rows(&self) -> Vec<(String, Option<&App>)> {
@@ -304,6 +299,7 @@ impl Rustyard {
     }
 
     pub(super) fn walk_view<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
+        let t = self.t();
         let body = match w.stage {
             Stage::Welcome => self.walk_welcome(w),
             Stage::Scan => self.walk_scan(w),
@@ -322,12 +318,12 @@ impl Rustyard {
             );
         }
         let leave = match w.stage {
-            Stage::Welcome | Stage::Scan | Stage::Pick => Some("Skip, just browse"),
-            Stage::Oxidizing => Some("Continue in the background"),
+            Stage::Welcome | Stage::Scan | Stage::Pick => Some(t.onboard_skip_browse()),
+            Stage::Oxidizing => Some(t.onboard_continue_bg()),
             Stage::Done => None,
         };
         let skip = leave.map(|label| {
-            button(text(label).size(13.5))
+            button(t.text(label).size(13.5))
                 .padding([6, 12])
                 .style(style::quiet)
                 .on_press(Message::Onboard(w.way_out()))
@@ -380,30 +376,31 @@ impl Rustyard {
         let glow = container(Space::new()).width(150).height(150).style(style::glow(pulse));
         let mark = container(stack![center(glow), center(gear)]).width(180).height(180);
 
+        let i18n = self.t();
         let theme = self.theme();
         let words = rise(t, 0.5, 0.7);
+        let mark_str = "\x1e";
+        let full_headline = i18n.onboard_welcome_headline(mark_str, self.machine());
+        let (pre, post) = full_headline.split_once(mark_str).unwrap_or((&full_headline, ""));
         let headline = rich_text![
-            span::<(), _>("Let’s ").color(faded(style::heading(&theme), words)),
-            span("oxidize").color(faded(style::ORANGE, words)),
-            span(format!(" this {}.", self.machine())).color(faded(style::heading(&theme), words)),
+            span::<(), _>(pre.to_string()).color(faded(style::heading(&theme), words)),
+            span(i18n.onboard_welcome_accent()).color(faded(style::ORANGE, words)),
+            span(post.to_string()).color(faded(style::heading(&theme), words)),
         ]
         .size(46)
-        .font(style::SEMIBOLD)
+        .font(i18n.semibold_font())
         .line_height(1.1)
         .align_x(Alignment::Center);
-        let lead = fading(
-            "Rustyard finds faster, safer Rust versions of the programs you already use, \
-             and swaps them in for you. Takes about 20 seconds. Nothing changes until you say so.",
-            rise(t, 0.8, 0.7),
-            style::muted,
-        )
-        .size(17)
-        .line_height(1.5)
-        .align_x(Alignment::Center);
+        let lead = fading(i18n, i18n.onboard_welcome_lead(), rise(t, 0.8, 0.7), style::muted)
+            .size(17)
+            .line_height(1.5)
+            .align_x(Alignment::Center);
         let buttons: Element<'_, Message> = if t > 1.0 {
             row![
-                big("Not now", style::MEDIUM, 22, style::secondary).on_press(Message::Onboard(Act::Skip)),
-                big("Start", style::SEMIBOLD, 34, style::primary).on_press(Message::Onboard(Act::Start)),
+                big(i18n.common_not_now(), i18n.medium_font(), 22, style::secondary)
+                    .on_press(Message::Onboard(Act::Skip)),
+                big(i18n.common_start(), i18n.semibold_font(), 34, style::primary)
+                    .on_press(Message::Onboard(Act::Start)),
             ]
             .spacing(12)
             .into()
@@ -442,25 +439,31 @@ impl Rustyard {
         } else {
             sweep((w.t * 0.8).fract())
         };
+        let i18n = self.t();
         let head = column![
             row![
-                text(if finished { "Done looking." } else { "Looking around…" })
-                    .size(34)
-                    .font(style::SEMIBOLD)
-                    .width(FILL),
+                text(if finished {
+                    i18n.onboard_scan_done()
+                } else {
+                    i18n.onboard_scan_running()
+                })
+                .size(34)
+                .font(i18n.semibold_font())
+                .width(FILL),
                 rich_text![
                     span::<(), _>(hits.to_string())
                         .color(style::ORANGE)
-                        .font(style::SEMIBOLD)
+                        .font(i18n.semibold_font())
                         .size(30),
-                    span("  found").size(15),
+                    span(i18n.onboard_scan_found()).size(15),
                 ]
+                .font(i18n.ui_font())
                 .style(|t: &Theme| text::Style {
                     color: Some(style::muted(t)),
                 }),
             ]
             .align_y(Alignment::Center),
-            muted("Reading program names only. Nothing leaves this computer.").size(15),
+            muted(i18n, i18n.onboard_scan_note()).size(15),
             container(bar).padding([8, 0]),
         ]
         .spacing(8);
@@ -475,13 +478,19 @@ impl Rustyard {
                     } else {
                         Space::new().width(30).height(30).into()
                     };
+                    let cat = app
+                        .manifest
+                        .category
+                        .as_deref()
+                        .map(|c| i18n.category(c))
+                        .unwrap_or_else(|| i18n.onboard_category_app().to_string());
                     let content = row![
                         text(old.clone()).size(15).font(style::MONO).width(170),
-                        faint("\u{2192}").size(15),
+                        faint(i18n, "\u{2192}").size(15),
                         icon,
-                        text(app.manifest.name.clone()).size(16).font(style::SEMIBOLD),
+                        text(app.manifest.name.clone()).size(16).font(i18n.semibold_font()),
                         Space::new().width(FILL),
-                        faint(capitalize(app.manifest.category.as_deref().unwrap_or("app"))).size(13),
+                        faint(i18n, cat).size(13),
                     ]
                     .spacing(12)
                     .align_y(Alignment::Center);
@@ -507,7 +516,7 @@ impl Rustyard {
                             .style(|t: &Theme| text::Style {
                                 color: Some(style::faint(t)),
                             }),
-                        faint(format!("no Rust version for {} yet", self.host.platform.os.label())).size(13),
+                        faint(i18n, i18n.onboard_no_version_for(self.host.platform.os.label())).size(13),
                     ]
                     .spacing(12)
                     .align_y(Alignment::Center),
@@ -518,25 +527,24 @@ impl Rustyard {
             list = list.push(line);
         }
         if finished && rows.is_empty() {
-            list = list.push(muted("None of the programs Rustyard knows about are on this computer.").size(15));
+            list = list.push(muted(i18n, i18n.onboard_none_known()).size(15));
         }
         column![head, container(list).height(420)].spacing(18).into()
     }
 
     fn walk_pick<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
+        let i18n = self.t();
         let cands = self.candidates();
         if cands.is_empty() {
             return column![
-                text("Nothing to swap right now.").size(34).font(style::SEMIBOLD),
-                muted(format!(
-                    "What Rustyard found here is already Rust, or has no Rust version for this {} yet. \
-                     The marketplace has {} more apps to look through.",
-                    self.machine(),
-                    self.index.apps.len()
-                ))
+                text(i18n.onboard_nothing_to_swap()).size(34).font(i18n.semibold_font()),
+                muted(
+                    i18n,
+                    i18n.onboard_nothing_to_swap_body(self.machine(), self.index.apps.len())
+                )
                 .size(16)
                 .align_x(Alignment::Center),
-                big("Explore the marketplace", style::SEMIBOLD, 26, style::primary)
+                big(i18n.library_explore(), i18n.semibold_font(), 26, style::primary)
                     .on_press(Message::Onboard(Act::Finish)),
             ]
             .spacing(18)
@@ -545,14 +553,14 @@ impl Rustyard {
         }
         let theme = self.theme();
         let title = rich_text![
-            span::<(), _>("Found ").color(style::heading(&theme)),
+            span::<(), _>(i18n.onboard_found_pre()).color(style::heading(&theme)),
             span(cands.len().to_string()).color(style::ORANGE),
-            span(" to try.").color(style::heading(&theme)),
+            span(i18n.onboard_found_post()).color(style::heading(&theme)),
         ]
         .size(34)
-        .font(style::SEMIBOLD);
+        .font(i18n.semibold_font());
         let (drop_ins, similar): (Vec<_>, Vec<_>) = cands.iter().partition(|(.., d)| *d);
-        let lead = muted(pick_lead(drop_ins.len(), similar.len())).size(15);
+        let lead = muted(i18n, pick_lead_in(i18n, drop_ins.len(), similar.len())).size(15);
         let mut k = 0;
         let mut card = |(old, app, _): &(String, &'a App, bool)| -> Element<'a, Message> {
             k += 1;
@@ -561,7 +569,7 @@ impl Rustyard {
             }
             let on = w.picks.contains(app.id());
             let tick = container(if on {
-                text("✓").size(13).font(style::SEMIBOLD)
+                text("✓").size(13).font(i18n.semibold_font())
             } else {
                 text("")
             })
@@ -579,11 +587,19 @@ impl Rustyard {
                     ]
                     .align_y(Alignment::Start),
                     column![
-                        text(app.manifest.name.clone()).size(17).font(style::SEMIBOLD),
-                        faint(clip(&format!("for {old}"), 34)).size(13).font(style::MONO),
+                        text(app.manifest.name.clone()).size(17).font(i18n.semibold_font()),
+                        faint(i18n, clip(&i18n.apps_for_old(old), 34))
+                            .size(13)
+                            .font(style::MONO),
                     ]
                     .spacing(2),
-                    container(description(app.description(), 13.0, text::LineHeight::default())).height(34),
+                    container(description_in(
+                        i18n,
+                        app.description(),
+                        13.0,
+                        text::LineHeight::default()
+                    ))
+                    .height(34),
                 ]
                 .spacing(10),
             )
@@ -600,10 +616,11 @@ impl Rustyard {
             groups = groups.push(
                 column![
                     rich_text![
-                        span::<(), _>(format!("Drop-ins ({})", drop_ins.len())).font(style::SEMIBOLD),
-                        span("  ·  same commands, nothing to learn"),
+                        span::<(), _>(i18n.onboard_drop_ins(drop_ins.len())).font(i18n.semibold_font()),
+                        span(i18n.onboard_drop_ins_note()),
                     ]
-                    .size(15),
+                    .size(15)
+                    .font(i18n.ui_font()),
                     grid(cards, 3)
                 ]
                 .spacing(10),
@@ -614,10 +631,11 @@ impl Rustyard {
             groups = groups.push(
                 column![
                     rich_text![
-                        span::<(), _>(format!("Similar ({})", similar.len())).font(style::SEMIBOLD),
-                        span("  ·  new ways to work, next to what you have"),
+                        span::<(), _>(i18n.onboard_similar(similar.len())).font(i18n.semibold_font()),
+                        span(i18n.onboard_similar_note()),
                     ]
-                    .size(15),
+                    .size(15)
+                    .font(i18n.ui_font()),
                     grid(cards, 3)
                 ]
                 .spacing(10),
@@ -626,20 +644,18 @@ impl Rustyard {
         let n = w.picks.len();
         let go = big(
             match n {
-                0 => "Pick something to oxidize".to_string(),
-                1 => "Oxidize 1 app".to_string(),
-                n => format!("Oxidize {n} apps"),
+                0 => i18n.onboard_go_zero().to_string(),
+                1 => i18n.onboard_go_one().to_string(),
+                n => i18n.onboard_go_many(n),
             },
-            style::SEMIBOLD,
+            i18n.semibold_font(),
             26,
             style::primary,
         )
         .on_press_maybe((n > 0).then_some(Message::Onboard(Act::Go)));
         let foot = row![
-            faint("The old programs stay installed. Every swap can be undone in My apps.")
-                .size(13)
-                .width(FILL),
-            big("Skip", style::MEDIUM, 22, style::secondary).on_press(Message::Onboard(Act::Skip)),
+            faint(i18n, i18n.onboard_pick_foot()).size(13).width(FILL),
+            big(i18n.common_skip(), i18n.medium_font(), 22, style::secondary).on_press(Message::Onboard(Act::Skip)),
             go,
         ]
         .spacing(12)
@@ -658,6 +674,7 @@ impl Rustyard {
     }
 
     fn walk_oxidizing<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
+        let i18n = self.t();
         let theme = self.theme();
         let busy = w.installing.iter().any(|id| self.busy.contains_key(id));
         let mut rows = column![].spacing(10);
@@ -667,7 +684,11 @@ impl Rustyard {
             let failed = !self.busy.contains_key(id) && self.receipt(id).is_none() && w.t > 1.0;
             let old = self.old_names(id).join(", ");
             let old: Element<'_, Message> = if old.is_empty() {
-                faint("new").size(14).font(style::MONO).width(150).into()
+                faint(i18n, i18n.onboard_new())
+                    .size(14)
+                    .font(style::MONO)
+                    .width(150)
+                    .into()
             } else {
                 rich_text![span::<(), _>(old).strikethrough(done).color(if done {
                     style::ORANGE
@@ -680,12 +701,12 @@ impl Rustyard {
                 .into()
             };
             let state: Element<'_, Message> = if done {
-                container(text("✓ Ready").size(13).font(style::SEMIBOLD))
+                container(text(i18n.onboard_ready()).size(13).font(i18n.semibold_font()))
                     .padding([4, 10])
                     .style(style::tint(Tone::Patina))
                     .into()
             } else if failed {
-                container(text("Not installed").size(13))
+                container(i18n.text(i18n.onboard_not_installed()).size(13))
                     .padding([4, 10])
                     .style(style::tint(Tone::Warn))
                     .into()
@@ -703,11 +724,11 @@ impl Rustyard {
             };
             let line = row![
                 old,
-                faint("\u{2192}").size(14),
+                faint(i18n, "\u{2192}").size(14),
                 self.framed(id, &app.manifest.name, 32.0),
                 text(app.manifest.name.clone())
                     .size(16)
-                    .font(style::SEMIBOLD)
+                    .font(i18n.semibold_font())
                     .width(FILL),
                 container(state).width(160).align_x(Alignment::End),
             ]
@@ -729,10 +750,14 @@ impl Rustyard {
         }
         column![
             column![
-                text(if busy { "Oxidizing…" } else { "Wrapping up…" })
-                    .size(34)
-                    .font(style::SEMIBOLD),
-                muted("Downloading, checking and swapping in. You can keep working meanwhile.").size(15),
+                text(if busy {
+                    i18n.onboard_oxidizing()
+                } else {
+                    i18n.onboard_wrapping_up()
+                })
+                .size(34)
+                .font(i18n.semibold_font()),
+                muted(i18n, i18n.onboard_oxidizing_note()).size(15),
             ]
             .spacing(6),
             scrolled(rows).height(Length::Fixed(420.0)),
@@ -754,12 +779,13 @@ impl Rustyard {
     }
 
     fn walk_done<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
+        let i18n = self.t();
         let t = w.t;
         let theme = self.theme();
         let swapped = self.swapped(w);
         let installed = w.installing.iter().filter(|id| self.receipt(id).is_some()).count();
         let pop = rise(t, 0.0, 0.5);
-        let tick = container(text("✓").size(30.0 + 10.0 * pop).font(style::SEMIBOLD))
+        let tick = container(text("✓").size(30.0 + 10.0 * pop).font(i18n.semibold_font()))
             .width(76)
             .height(76)
             .center_x(76)
@@ -769,28 +795,31 @@ impl Rustyard {
         let headline = if swapped.is_empty() {
             rich_text![
                 span::<(), _>(match installed {
-                    0 => "Nothing was installed this time.".to_string(),
-                    1 => "1 new app is ready.".to_string(),
-                    n => format!("{n} new apps are ready."),
+                    0 => i18n.onboard_done_none().to_string(),
+                    1 => i18n.onboard_done_one().to_string(),
+                    n => i18n.onboard_done_many(n),
                 })
                 .color(faded(style::heading(&theme), words)),
             ]
         } else {
+            let mark_str = "\x1e";
+            let full_headline = i18n.onboard_done_headline(self.machine(), mark_str);
+            let (pre, post) = full_headline.split_once(mark_str).unwrap_or((&full_headline, ""));
             rich_text![
-                span::<(), _>(format!("Your {} is ", self.machine())).color(faded(style::heading(&theme), words)),
-                span("oxidized").color(faded(style::ORANGE, words)),
-                span(".").color(faded(style::heading(&theme), words)),
+                span::<(), _>(pre.to_string()).color(faded(style::heading(&theme), words)),
+                span(i18n.onboard_done_accent()).color(faded(style::ORANGE, words)),
+                span(post.to_string()).color(faded(style::heading(&theme), words)),
             ]
         }
         .size(42)
-        .font(style::SEMIBOLD)
+        .font(i18n.semibold_font())
         .align_x(Alignment::Center);
         let lead = fading(
+            i18n,
             if swapped.is_empty() {
-                "Find them in My apps, ready to open, update or uninstall."
+                i18n.onboard_done_lead_plain()
             } else {
-                "Type the old names as usual: the Rust versions answer. The old programs are still there, \
-                 and every swap can be undone in My apps."
+                i18n.onboard_done_lead_swapped()
             },
             rise(t, 0.5, 0.6),
             style::muted,
@@ -802,7 +831,7 @@ impl Rustyard {
         let mut lines: Vec<(String, String)> = Vec::new();
         for (r, olds) in &swapped {
             if let Some(old) = olds.first() {
-                lines.push((example(old), format!("# now runs {}", r.name)));
+                lines.push((example(old), i18n.onboard_terminal_comment(&r.name)));
             }
         }
         lines.truncate(4);
@@ -842,14 +871,14 @@ impl Rustyard {
                 .into()
         });
         let explore: Element<'_, Message> = if t > 0.8 {
-            big("Explore the marketplace", style::SEMIBOLD, 28, style::primary)
+            big(i18n.library_explore(), i18n.semibold_font(), 28, style::primary)
                 .on_press(Message::Onboard(Act::Finish))
                 .into()
         } else {
             Space::new().height(46).into()
         };
         let notes = (!w.notes.is_empty()).then(|| {
-            container(Column::with_children(w.notes.iter().map(|n| dialog::warn(n.as_str()).into())).spacing(6))
+            container(Column::with_children(w.notes.iter().map(|n| dialog::warn(i18n, n.as_str()).into())).spacing(6))
                 .max_width(560)
         });
         column![tick, headline, container(lead).max_width(560), notes, terminal, explore]

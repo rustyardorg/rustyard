@@ -467,3 +467,35 @@ fn managing_a_copy_stops_when_its_manager_gives_no_answer() {
             .adopts()
     );
 }
+
+#[test]
+fn switching_language_updates_resolved_locale_and_labels() {
+    let dir = std::env::temp_dir().join(format!("rustyard-gui-flow-lang-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let paths = Paths {
+        isolated: true,
+        ..Paths::under(dir.clone())
+    };
+    let mut app = Rustyard::boot_with_locale(paths, Locale::ZhCn).0;
+    app.busy.insert("eza".into(), "Installing…");
+
+    assert_eq!(app.locale(), Locale::ZhCn);
+    assert_eq!(app.oxidize_label(), app.t().oxidize_label(app.host.platform.os));
+    assert_eq!(app.t().sync_status(app.sync_status), "已缓存");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("安装中…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::Ja));
+    assert_eq!(app.locale(), Locale::Ja);
+    assert_eq!(app.t().sync_status(app.sync_status), "キャッシュ済み");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("インストール中…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::En));
+    assert_eq!(app.locale(), Locale::En);
+    assert_eq!(app.t().sync_status(app.sync_status), "cached");
+    assert_eq!(app.busy_label("eza").as_deref(), Some("Installing…"));
+
+    let _ = app.update(Message::SetLanguage(LanguageChoice::System));
+    assert_eq!(app.locale(), Locale::ZhCn);
+    assert_eq!(app.t().sync_status(app.sync_status), "已缓存");
+    let _ = std::fs::remove_dir_all(&dir);
+}

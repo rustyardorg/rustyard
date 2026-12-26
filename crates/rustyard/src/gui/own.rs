@@ -19,14 +19,19 @@ pub(super) struct OwnRun {
 }
 
 impl OwnRun {
+    #[cfg(test)]
     pub(super) fn new() -> Self {
+        Self::new_in(I18n::en())
+    }
+
+    pub(super) fn new_in(t: I18n) -> Self {
         let now = Instant::now();
         OwnRun {
             started: now,
             now,
             command: None,
             output: Output {
-                step: "Starting".into(),
+                step: t.own_starting().into(),
                 ..Output::default()
             },
             ended: None,
@@ -34,7 +39,12 @@ impl OwnRun {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn take(&mut self, p: Option<Progress>) {
+        self.take_in(I18n::en(), p);
+    }
+
+    pub(super) fn take_in(&mut self, t: I18n, p: Option<Progress>) {
         if self.ended.is_some() {
             return;
         }
@@ -51,14 +61,14 @@ impl OwnRun {
             Some(Progress::Download { done, total }) => {
                 self.output.fraction = (total > 0).then_some((done as f64 / total as f64) as f32);
                 self.output.step = if total > 0 {
-                    format!("Downloading {} of {}", mb(done), mb(total))
+                    t.own_downloading_pair(mb(done), mb(total))
                 } else {
-                    format!("Downloading {}", mb(done))
+                    t.own_downloading_one(mb(done))
                 };
             }
-            Some(Progress::Verify) => step(&mut self.output, "Checking the download against its checksum".into()),
-            Some(Progress::Extract) => step(&mut self.output, "Unpacking".into()),
-            Some(Progress::Install) => step(&mut self.output, "Putting the new version in place".into()),
+            Some(Progress::Verify) => step(&mut self.output, t.own_verifying().into()),
+            Some(Progress::Extract) => step(&mut self.output, t.own_unpacking().into()),
+            Some(Progress::Install) => step(&mut self.output, t.own_installing().into()),
         }
     }
 
@@ -76,7 +86,7 @@ impl OwnRun {
         all.join("\n")
     }
 
-    pub(super) fn view(&self) -> Element<'_, Message> {
+    pub(super) fn view(&self, t: I18n) -> Element<'_, Message> {
         let elapsed = clock(self.now.duration_since(self.started));
         let mut col = Column::new().spacing(10);
         match &self.ended {
@@ -88,11 +98,11 @@ impl OwnRun {
                 col = col
                     .push(
                         row![
-                            text(self.output.step.clone())
+                            t.text(self.output.step.clone())
                                 .size(13)
                                 .width(FILL)
                                 .wrapping(text::Wrapping::None),
-                            faint(what).size(12).font(style::MONO),
+                            faint(t, what).size(12).font(style::MONO),
                         ]
                         .spacing(12)
                         .align_y(Alignment::Center),
@@ -104,15 +114,11 @@ impl OwnRun {
             }
             Some(Ok(())) => {}
             Some(Err(e)) => {
-                let mut line = row![
-                    text(format!("The update failed after {elapsed}. {e}"))
-                        .size(13)
-                        .width(FILL)
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center);
+                let mut line = row![t.text(t.own_failed(elapsed, e)).size(13).width(FILL)]
+                    .spacing(8)
+                    .align_y(Alignment::Center);
                 if self.output.needs.is_some() {
-                    line = line.push(self.copy_command());
+                    line = line.push(self.copy_command(t));
                 }
                 col = col.push(
                     container(line)
@@ -123,7 +129,7 @@ impl OwnRun {
             }
         }
         if let (None, Some(need)) = (&self.ended, self.output.needs) {
-            col = col.push(self.needs(need));
+            col = col.push(self.needs(t, need));
         }
         let lines = &self.output.lines;
         if lines.is_empty() {
@@ -154,23 +160,23 @@ impl OwnRun {
             container(body).padding([8, 12])
         };
         let count = match lines.len() {
-            1 => "1 line".to_string(),
-            n => format!("{n} lines"),
+            1 => t.own_line_one().to_string(),
+            n => t.own_line_many(n),
         };
         let toggle = match (self.open, tail) {
-            (true, _) => "Show less".to_string(),
-            (false, 0) => format!("Show log ({count})"),
-            (false, _) => format!("Show full log ({count})"),
+            (true, _) => t.own_show_less().to_string(),
+            (false, 0) => t.own_show_log(count),
+            (false, _) => t.own_show_full_log(count),
         };
         if self.open || tail > 0 {
             col = col.push(container(log).width(FILL).clip(true).style(style::code));
         }
         col.push(
             row![
-                button(text(toggle).size(12))
+                button(t.text(toggle).size(12))
                     .style(style::link)
                     .on_press(Message::ToggleOwnLog),
-                button(text("Copy log").size(12))
+                button(t.text(t.own_copy_log()).size(12))
                     .style(style::link)
                     .on_press(Message::Copy(self.log())),
             ]
@@ -179,11 +185,15 @@ impl OwnRun {
         .into()
     }
 
-    fn needs(&self, need: Need) -> Element<'_, Message> {
-        let mut line = row![text(need.sentence(cfg!(target_os = "macos"))).size(13).width(FILL)]
-            .spacing(8)
-            .align_y(Alignment::Center);
-        line = line.push(self.copy_command());
+    fn needs(&self, t: I18n, need: Need) -> Element<'_, Message> {
+        let mut line = row![
+            t.text(t.need_sentence(need, cfg!(target_os = "macos")))
+                .size(13)
+                .width(FILL)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        line = line.push(self.copy_command(t));
         container(line)
             .padding([10, 14])
             .width(FILL)
@@ -193,10 +203,10 @@ impl OwnRun {
 }
 
 impl OwnRun {
-    fn copy_command(&self) -> Option<Element<'_, Message>> {
+    fn copy_command(&self, t: I18n) -> Option<Element<'_, Message>> {
         let cmd = self.command.as_ref()?;
         Some(
-            button(text("Copy command").size(12))
+            button(t.text(t.common_copy_command()).size(12))
                 .padding([4, 10])
                 .style(style::secondary)
                 .on_press(Message::Copy(cmd.clone()))

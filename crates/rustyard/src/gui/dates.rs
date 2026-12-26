@@ -1,8 +1,15 @@
+use rustyard_core::config::Locale;
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+#[cfg(test)]
 pub(super) fn day(stamp: &str) -> Option<String> {
+    day_in(Locale::En, stamp)
+}
+
+pub(super) fn day_in(locale: Locale, stamp: &str) -> Option<String> {
     let date = stamp.get(..10)?;
     let number = |from: usize, to: usize| -> Option<usize> {
         let digits = &date.as_bytes()[from..to];
@@ -21,10 +28,21 @@ pub(super) fn day(stamp: &str) -> Option<String> {
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     };
-    (dashes && (1..=last).contains(&day)).then(|| format!("{name} {day}, {year}"))
+    if !(dashes && (1..=last).contains(&day)) {
+        return None;
+    }
+    Some(match locale {
+        Locale::En => format!("{name} {day}, {year}"),
+        Locale::ZhCn | Locale::Ja => format!("{year}年{month}月{day}日"),
+    })
 }
 
+#[cfg(test)]
 pub(super) fn in_text(s: &str) -> String {
+    in_text_in(Locale::En, s)
+}
+
+pub(super) fn in_text_in(locale: Locale, s: &str) -> String {
     let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/');
     let part_of_word = |c: char| in_word(c) || c == '.';
     let mut out = String::new();
@@ -35,7 +53,7 @@ pub(super) fn in_text(s: &str) -> String {
             let after = &rest[10..];
             !(after.starts_with(in_word) || after.strip_prefix('.').is_some_and(|s| s.starts_with(in_word)))
         };
-        match day(rest).filter(|_| starts_word && ends_word()) {
+        match day_in(locale, rest).filter(|_| starts_word && ends_word()) {
             Some(date) => {
                 out.push_str(&date);
                 rest = &rest[10..];
@@ -100,5 +118,19 @@ mod tests {
         ] {
             assert_eq!(in_text(same), same);
         }
+    }
+
+    #[test]
+    fn dates_format_for_chinese_and_japanese() {
+        assert_eq!(day_in(Locale::ZhCn, "2026-12-21").as_deref(), Some("2026年12月21日"));
+        assert_eq!(day_in(Locale::Ja, "2026-01-05").as_deref(), Some("2026年1月5日"));
+        assert_eq!(
+            in_text_in(Locale::ZhCn, "发布于 2026-12-18。"),
+            "发布于 2026年12月18日。"
+        );
+        assert_eq!(
+            in_text_in(Locale::Ja, "確認日：2026-12-20。"),
+            "確認日：2026年12月20日。"
+        );
     }
 }

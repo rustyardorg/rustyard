@@ -1,16 +1,18 @@
 use super::*;
 use iced::widget::column;
 
-fn effect(choice: Choice, names: &[String], new: &str) -> String {
+const PARTIAL_NOTE: &str = "It covers only part of what the old program does.";
+
+fn effect(t: I18n, choice: Choice, names: &[String], new: &str) -> String {
     let old = names.join(", ");
     match choice {
-        Choice::Redirect => format!("{old} \u{2192} {new}"),
-        Choice::Retire => format!("{old} retired \u{2192} {new}"),
-        Choice::Alongside => format!("next to {old}"),
+        Choice::Redirect => t.dialog_effect_redirect(old, new),
+        Choice::Retire => t.dialog_effect_retire(old, new),
+        Choice::Alongside => t.dialog_effect_alongside(old),
     }
 }
 
-fn elsewhere(held: &[(String, String)]) -> String {
+fn elsewhere(t: I18n, held: &[(String, String)]) -> String {
     let mut by: Vec<(&str, Vec<&str>)> = Vec::new();
     for (name, owner) in held {
         match by.iter_mut().find(|(o, _)| o == owner) {
@@ -19,42 +21,56 @@ fn elsewhere(held: &[(String, String)]) -> String {
         }
     }
     by.iter()
-        .map(|(owner, names)| format!("{owner} takes {}.", names.join(", ")))
+        .map(|(owner, names)| t.dialog_owner_takes(owner, names.join(", ")))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
+#[cfg(test)]
 fn replace_title(apps: usize, replacing: usize) -> String {
+    replace_title_in(I18n::en(), apps, replacing)
+}
+
+fn replace_title_in(t: I18n, apps: usize, replacing: usize) -> String {
     match replacing {
-        n if n == apps => format!("Replace {n} tools?"),
-        1 => format!("Install {apps} apps, 1 as a replacement?"),
-        n => format!("Install {apps} apps, {n} as replacements?"),
+        n if n == apps => t.dialog_replace_all(n),
+        1 => t.dialog_replace_one_of(apps),
+        n => t.dialog_replace_some_of(apps, n),
     }
 }
 
-pub(super) fn warn<'a>(s: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(s).size(12).style(|t: &Theme| text::Style {
+fn note_text(t: I18n, note: &str) -> String {
+    if note == PARTIAL_NOTE {
+        t.alt_partial_note().to_string()
+    } else {
+        note.to_string()
+    }
+}
+
+pub(super) fn warn<'a>(t: I18n, s: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    t.text(s).size(12).style(|t: &Theme| text::Style {
         color: Some(t.palette().warning),
     })
 }
 
 impl Rustyard {
     fn choice_control<'a>(&self, i: usize, choices: &Choices) -> Element<'a, Message> {
+        let t = self.t();
         let row_ = &choices.rows[i];
-        let mut options = vec![(Choice::Redirect, format!("Opens {}", row_.name))];
+        let mut options = vec![(Choice::Redirect, t.dialog_opens(&row_.name))];
         if row_.alongside {
-            options.push((Choice::Alongside, "Alongside".to_string()));
+            options.push((Choice::Alongside, t.dialog_alongside().to_string()));
         }
         options.push((
             Choice::Retire,
             match row_.names.as_slice() {
-                [one] => format!("Retire {one}"),
-                _ => "Retire".to_string(),
+                [one] => t.dialog_retire_one(one),
+                _ => t.dialog_retire().to_string(),
             },
         ));
         let mut seg = row![].spacing(2);
         for (choice, label) in options {
-            let mut content = row![text(label).size(12)].spacing(5).align_y(Alignment::Center);
+            let mut content = row![t.text(label).size(12)].spacing(5).align_y(Alignment::Center);
             if choice == row_.recommended {
                 content = content.push(container(Space::new()).width(5).height(5).style(style::meter));
             }
@@ -77,10 +93,11 @@ impl Rustyard {
         control: Option<Element<'a, Message>>,
         extra: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        let t = self.t();
         let head = row![
             self.tile(id, name, 32.0),
             column![
-                row![text(name.to_string()).size(14).font(style::SEMIBOLD)]
+                row![text(name.to_string()).size(14).font(t.semibold_font())]
                     .push(badge)
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -100,6 +117,7 @@ impl Rustyard {
     }
 
     fn facts<'a>(&self, effect: Option<String>, plan: Option<&Plan>) -> Element<'a, Message> {
+        let t = self.t();
         let theme = self.theme();
         let (muted_c, sep) = (style::muted(&theme), " \u{b7} ");
         let mut parts: Vec<iced::widget::text::Span<'a, (), iced::Font>> = Vec::new();
@@ -115,27 +133,31 @@ impl Rustyard {
         if let Some(p) = plan {
             match &p.action {
                 Action::Download { size, .. } if *size > 0 => {
-                    push(format!("{:.1} MB", *size as f64 / 1_048_576.0), muted_c);
+                    push(t.common_mb(format!("{:.1}", *size as f64 / 1_048_576.0)), muted_c);
                 }
                 Action::Download { .. } => {}
-                Action::Package { manager, .. } => push(format!("with {}", manager.label()), muted_c),
+                Action::Package { manager, .. } => push(t.dialog_with_manager(manager.label()), muted_c),
             }
         }
-        rich_text(parts).size(12).into()
+        rich_text(parts).size(12).font(t.ui_font()).into()
     }
 
     fn verification_badge<'a>(&self, p: &Plan) -> Element<'a, Message> {
+        let t = self.t();
         let short = match p.verification {
-            Verification::PackageManager => "package manager",
-            v if v.is_verified() => "verified",
-            _ => "not verified",
+            Verification::PackageManager => t.dialog_badge_pkg_manager(),
+            v if v.is_verified() => t.dialog_badge_verified(),
+            _ => t.dialog_badge_unverified(),
         };
         tooltip(
-            badge(short, verification_tone(p.verification)),
-            container(text(format!("{}\n{}", p.verification.label(), p.summary())).size(12))
-                .padding([7, 10])
-                .max_width(360)
-                .style(style::hint),
+            badge(t, short, verification_tone(p.verification)),
+            container(
+                t.text(format!("{}\n{}", t.verification(p.verification), t.plan_summary(p)))
+                    .size(12),
+            )
+            .padding([7, 10])
+            .max_width(360)
+            .style(style::hint),
             tooltip::Position::Top,
         )
         .gap(6)
@@ -143,21 +165,22 @@ impl Rustyard {
     }
 
     fn replace_footer<'a>(&self, blocked: &Option<String>) -> Element<'a, Message> {
+        let t = self.t();
         let theme = self.theme();
         let mut col = column![
             rich_text![
                 span::<(), _>("\u{25cf} ").color(style::accent(&theme)),
-                span("Recommended. Only names typed in a terminal change: the old programs stay installed, scripts keep using them, and you can undo this any time.")
-                    .color(style::faint(&theme)),
+                span(t.dialog_recommended()).color(style::faint(&theme)),
             ]
             .size(12)
+            .font(t.ui_font())
         ]
         .spacing(8);
         if blocked.is_some() {
             col = col.push(
                 row![
-                    warn(super::actions::short_blocked()).width(FILL),
-                    button(text("Copy the command").size(12))
+                    warn(t, super::actions::short_blocked_in(t)).width(FILL),
+                    button(t.text(t.dialog_copy_command()).size(12))
                         .padding(0)
                         .style(style::link)
                         .on_press(Message::Copy(replace::ALLOW_COMMAND.into())),
@@ -170,13 +193,14 @@ impl Rustyard {
     }
 
     fn buttons<'a>(&self, verb: &str, danger: bool) -> Element<'a, Message> {
+        let t = self.t();
         row![
             Space::new().width(FILL),
-            button(text("Cancel").size(13))
+            button(t.text(t.common_cancel()).size(13))
                 .padding([6, 14])
                 .style(style::secondary)
                 .on_press(Message::Cancel),
-            button(text(verb.to_string()).size(13))
+            button(t.text(verb.to_string()).size(13))
                 .padding([6, 18])
                 .style(if danger { style::danger } else { style::primary })
                 .on_press(Message::Confirm),
@@ -186,6 +210,8 @@ impl Rustyard {
     }
 
     pub(super) fn dialog_view(&self, d: &Dialog) -> Element<'_, Message> {
+        let t = self.t();
+        let locale = self.locale();
         match d {
             Dialog::Install {
                 plans,
@@ -198,23 +224,21 @@ impl Rustyard {
                 let adopting = plans.iter().all(Plan::adopts);
                 let taking = choices.as_ref().map_or(0, |c| c.takeovers().len());
                 let verb = match (update, replacing) {
-                    (true, _) => "Update",
-                    _ if replacing && taking < plans.len() => "Install",
-                    (_, true) => "Replace",
-                    _ if adopting => "Manage with Rustyard",
-                    _ => "Install",
+                    (true, _) => t.common_update(),
+                    _ if replacing && taking < plans.len() => t.common_install(),
+                    (_, true) => t.common_replace(),
+                    _ if adopting => t.common_manage_with_rustyard(),
+                    _ => t.common_install(),
                 };
                 let title = match (plans.as_slice(), choices) {
-                    ([p], Some(c)) if replacing => {
-                        format!("Replace {} with {}?", c.taken(0).join(", "), p.name)
-                    }
-                    (_, Some(_)) if replacing => replace_title(plans.len(), taking),
-                    ([p], _) if adopting => format!("Let Rustyard manage {}?", p.name),
-                    _ if adopting => format!("Let Rustyard manage {} apps?", plans.len()),
-                    ([p], _) => format!("{verb} {}?", version::titled(&p.name, &p.version)),
-                    _ => format!("{verb} {} apps?", plans.len()),
+                    ([p], Some(c)) if replacing => t.dialog_title_replace(c.taken(0).join(", "), &p.name),
+                    (_, Some(_)) if replacing => replace_title_in(t, plans.len(), taking),
+                    ([p], _) if adopting => t.dialog_title_manage_one(&p.name),
+                    _ if adopting => t.dialog_title_manage_many(plans.len()),
+                    ([p], _) => t.dialog_title_verb_one(verb, version::titled(&p.name, &p.version)),
+                    _ => t.dialog_title_verb_many(verb, plans.len()),
                 };
-                let mut col = column![text(title).size(20).font(style::SEMIBOLD)].spacing(16);
+                let mut col = column![text(title).size(20).font(t.semibold_font())].spacing(16);
                 let mut list = column![].spacing(14);
                 for (i, p) in plans.iter().enumerate() {
                     let row_ = choices.as_ref().and_then(|c| c.rows.get(i).filter(|r| r.id == p.id));
@@ -228,38 +252,34 @@ impl Rustyard {
                                 Choice::Alongside => r.names.clone(),
                                 _ => c.taken(i),
                             };
-                            effect_ = Some(effect(r.choice, &names, &r.name));
+                            effect_ = Some(effect(t, r.choice, &names, &r.name));
                             control = Some(self.choice_control(i, c));
                             if !held.is_empty() {
-                                extra.push(faint(elsewhere(&held)).size(12).into());
+                                extra.push(faint(t, elsewhere(t, &held)).size(12).into());
                             }
                             if let Some(n) = &r.note {
-                                extra.push(faint(n.clone()).size(12).into());
+                                extra.push(faint(t, note_text(t, n)).size(12).into());
                             }
                         } else if !p.is_automatic() {
-                            extra.push(
-                                faint("It has its own installer, so the old name is left alone.")
-                                    .size(12)
-                                    .into(),
-                            );
+                            extra.push(faint(t, t.dialog_own_installer_note()).size(12).into());
                         }
                     }
                     if let Some(cmd) = p.command() {
                         extra.push(text(cmd).size(12).font(style::MONO).into());
                     }
                     if !p.verification.is_verified() {
-                        extra.push(warn(p.verification.explain()).into());
+                        extra.push(warn(t, t.verification_explain(p.verification)).into());
                     }
                     if let Some(app) = self.index.app(&p.id) {
                         let warning = app.new_project_warning(p.sha256(), rustyard_core::policy::now_secs());
                         if !warning.is_empty() {
                             let mut w = column![].spacing(4);
                             for line in warning {
-                                w = w.push(text(line).size(12));
+                                w = w.push(t.text(line).size(12));
                             }
                             if let Some(url) = p.virustotal_url() {
                                 w = w.push(
-                                    button(text("Check this file on VirusTotal").size(12))
+                                    button(t.text(t.dialog_check_vt()).size(12))
                                         .padding(0)
                                         .style(style::link)
                                         .on_press(Message::Url(url)),
@@ -269,14 +289,10 @@ impl Rustyard {
                         }
                     }
                     for n in &p.notes {
-                        extra.push(muted(dates::in_text(n)).size(12).into());
+                        extra.push(muted(t, dates::in_text_in(locale, n)).size(12).into());
                     }
                     if p.elevated {
-                        extra.push(
-                            muted("Your system will ask for an administrator password.")
-                                .size(12)
-                                .into(),
-                        );
+                        extra.push(muted(t, t.dialog_elevated_note()).size(12).into());
                     }
                     list = list.push(self.dialog_row(
                         &p.id,
@@ -293,7 +309,7 @@ impl Rustyard {
                     container(list)
                 });
                 if choices.is_none() && plans.iter().any(|p| p.command().is_some()) {
-                    col = col.push(muted(Verification::PackageManager.explain()).size(12));
+                    col = col.push(muted(t, t.verification_explain(Verification::PackageManager)).size(12));
                 }
                 if choices.is_some() {
                     col = col.push(self.replace_footer(blocked));
@@ -302,10 +318,8 @@ impl Rustyard {
                 if ours && !pathenv::bin_on_path(&self.paths) {
                     col = col.push(
                         checkbox(*add_path)
-                            .label(format!(
-                                "Let terminals find installed programs (adds {} to your PATH)",
-                                self.paths.bin.display()
-                            ))
+                            .label(t.dialog_add_path(self.paths.bin.display()))
+                            .font(t.ui_font())
                             .text_size(13)
                             .on_toggle(Message::SetAddPath),
                     );
@@ -317,22 +331,22 @@ impl Rustyard {
                 let names = choices.taken(0);
                 let mut extra: Vec<Element<'_, Message>> = Vec::new();
                 if let Some(n) = &r.note {
-                    extra.push(faint(n.clone()).size(12).into());
+                    extra.push(faint(t, note_text(t, n)).size(12).into());
                 }
                 column![
-                    text(format!("Replace {} with {}?", r.names.join(", "), r.name))
+                    text(t.dialog_title_replace(r.names.join(", "), &r.name))
                         .size(20)
-                        .font(style::SEMIBOLD),
+                        .font(t.semibold_font()),
                     self.dialog_row(
                         &r.id,
                         &r.name,
                         None,
-                        self.facts(Some(effect(r.choice, &names, &r.name)), None),
+                        self.facts(Some(effect(t, r.choice, &names, &r.name)), None),
                         Some(self.choice_control(0, choices)),
                         extra,
                     ),
                     self.replace_footer(blocked),
-                    self.buttons("Replace", false),
+                    self.buttons(t.common_replace(), false),
                 ]
                 .spacing(16)
                 .into()
@@ -344,25 +358,18 @@ impl Rustyard {
                     }
                     _ => None,
                 };
-                let keep = r
-                    .may_be_the_users()
-                    .map(|why| format!("{why}. To keep it, choose Stop managing in My apps instead."));
+                let keep = t.may_be_the_users(r).map(|why| t.dialog_uninstall_keep(why));
                 let what = match &r.method {
-                    Method::Package { manager, package, .. } => format!("Rustyard will ask {} to remove `{package}`.", manager.label()),
-                    Method::Assisted { .. } => {
-                        "Rustyard will delete the installer it downloaded. Remove the application itself where your system lists its apps; on Windows, Rustyard opens that page for you.".into()
-                    }
-                    Method::Managed { .. } => format!(
-                        "Rustyard will delete the {} files and folders it installed. Your settings and data are not touched.",
-                        r.files.len() + r.executables.len()
-                    ),
+                    Method::Package { manager, package, .. } => t.dialog_uninstall_pkg(manager.label(), package),
+                    Method::Assisted { .. } => t.dialog_uninstall_assisted().into(),
+                    Method::Managed { .. } => t.dialog_uninstall_managed(r.files.len() + r.executables.len()),
                 };
                 column![
-                    text(format!("Uninstall {}?", r.name)).size(20).font(style::SEMIBOLD),
-                    muted(what).size(13),
-                    keep.map(|k| muted(k).size(13)),
+                    text(t.dialog_uninstall_title(&r.name)).size(20).font(t.semibold_font()),
+                    muted(t, what).size(13),
+                    keep.map(|k| muted(t, k).size(13)),
                     command.map(|c| text(c).size(12).font(style::MONO)),
-                    self.buttons("Uninstall", true),
+                    self.buttons(t.common_uninstall(), true),
                 ]
                 .spacing(14)
                 .into()

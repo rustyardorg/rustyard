@@ -3519,6 +3519,7 @@ dependencies = [
  "rustyard-core",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "windows 0.101.0",
  "winresource",

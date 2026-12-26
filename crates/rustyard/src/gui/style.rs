@@ -2,6 +2,7 @@ use super::pixels::Ink;
 use iced::gradient::Linear;
 use iced::widget::{button, container, progress_bar, scrollable, text_input};
 use iced::{Background, Border, Color, Font, Gradient, Radians, Shadow, Theme, Vector, color, font, theme::Palette};
+use rustyard_core::config::Locale;
 
 // EXTERNAL: Geist and Geist Mono are under the SIL Open Font License, in `assets/fonts/OFL.txt`.
 pub const FONTS: [&[u8]; 4] = [
@@ -21,6 +22,61 @@ pub const SEMIBOLD: Font = Font {
     weight: font::Weight::Semibold,
     ..UI
 };
+
+#[cfg(windows)]
+const ZH_CN_FONT: &str = "Microsoft YaHei UI";
+#[cfg(windows)]
+const JA_FONT: &str = "Yu Gothic UI";
+#[cfg(windows)]
+const CJK_MEDIUM_WEIGHT: font::Weight = font::Weight::Normal;
+#[cfg(windows)]
+const CJK_SEMIBOLD_WEIGHT: font::Weight = font::Weight::Bold;
+
+#[cfg(target_os = "macos")]
+const ZH_CN_FONT: &str = "PingFang SC";
+#[cfg(target_os = "macos")]
+const JA_FONT: &str = "Hiragino Sans";
+#[cfg(target_os = "macos")]
+const CJK_MEDIUM_WEIGHT: font::Weight = font::Weight::Medium;
+#[cfg(target_os = "macos")]
+const CJK_SEMIBOLD_WEIGHT: font::Weight = font::Weight::Semibold;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+const ZH_CN_FONT: &str = "Noto Sans CJK SC";
+#[cfg(not(any(windows, target_os = "macos")))]
+const JA_FONT: &str = "Noto Sans CJK JP";
+#[cfg(not(any(windows, target_os = "macos")))]
+const CJK_MEDIUM_WEIGHT: font::Weight = font::Weight::Normal;
+#[cfg(not(any(windows, target_os = "macos")))]
+const CJK_SEMIBOLD_WEIGHT: font::Weight = font::Weight::Bold;
+
+pub fn ui_font(locale: Locale) -> Font {
+    match locale {
+        Locale::En => UI,
+        Locale::ZhCn => Font::with_name(ZH_CN_FONT),
+        Locale::Ja => Font::with_name(JA_FONT),
+    }
+}
+
+pub fn medium_font(locale: Locale) -> Font {
+    match locale {
+        Locale::En => MEDIUM,
+        Locale::ZhCn | Locale::Ja => Font {
+            weight: CJK_MEDIUM_WEIGHT,
+            ..ui_font(locale)
+        },
+    }
+}
+
+pub fn semibold_font(locale: Locale) -> Font {
+    match locale {
+        Locale::En => SEMIBOLD,
+        Locale::ZhCn | Locale::Ja => Font {
+            weight: CJK_SEMIBOLD_WEIGHT,
+            ..ui_font(locale)
+        },
+    }
+}
 
 pub const RADIUS: f32 = 9.0;
 pub const CARD_RADIUS: f32 = 18.0;
