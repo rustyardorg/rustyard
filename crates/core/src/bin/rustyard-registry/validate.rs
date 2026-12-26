@@ -1,5 +1,6 @@
 use super::flagged;
 use rustyard_core::features::{Claim, Feature};
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, now_secs, rfc3339};
 use rustyard_core::registry::{Incumbent, normalize};
@@ -28,6 +29,10 @@ pub(super) fn print_valid(dir: &Path) -> Result<(), Vec<String>> {
     Ok(())
 }
 
+pub(super) fn read_languages(dir: &Path) -> Result<Languages, Vec<String>> {
+    Languages::read(dir).map_err(|e| vec![e.to_string()])
+}
+
 pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Policy), Vec<String>> {
     let mut errors = Vec::new();
     let mut manifests = Vec::new();
@@ -54,6 +59,17 @@ pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Pol
             Ok(m) => manifests.push(m),
             Err(e) => errors.push(format!("apps/{stem}.toml: {e}")),
         }
+    }
+
+    match Languages::read(dir) {
+        Ok(languages) => {
+            for m in &manifests {
+                if let Err(e) = languages.of(m) {
+                    errors.push(format!("apps/{}.toml: {e}", m.id));
+                }
+            }
+        }
+        Err(e) => errors.push(e.to_string()),
     }
 
     let mut repos: BTreeMap<String, &str> = BTreeMap::new();

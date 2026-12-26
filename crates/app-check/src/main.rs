@@ -9,10 +9,12 @@ mod included;
 mod kept;
 mod kept_reviews;
 mod patches;
+mod request;
 mod review;
 mod sandbox;
 
 use collect::Collected;
+use request::{Request, Wanted};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::ExitCode;
@@ -78,13 +80,18 @@ pub const DEPENDENCIES: &str = "Dependencies";
 pub const BUILD: &str = "Build match";
 pub const FLAGS: &str = "Red flags";
 
+const READ_ELSEWHERE: &str = "Not run yet: Claude reads the source on a maintainer's computer, \
+within minutes while that is on. Adding `merge` has it read here instead, but not all of a large app.";
+
 const USAGE: &str = "usage: rustyard-app-check kept-reviews <pull-request> <out-dir> \
 | clone <review.json> <src-root> \
 | crates <review.json> <out-dir> \
 | sandbox <review.json> <runs-dir> <bait-list> \
 | collect <review.json> <src-root> <files.json> \
 | inspect <review.json> <src-root> <crates-dir> <deny.toml> <out.json> \
-| source <review.json> <files.json> <out.json>";
+| source <review.json> <files.json> <out.json> \
+| request <artifact> <request.json> \
+| accept <request.json> <answers.json> <out-dir>";
 
 #[derive(Serialize, Deserialize)]
 struct Material {
@@ -107,6 +114,8 @@ async fn main() -> ExitCode {
             inspect_all(review, Path::new(root), Path::new(crates), Path::new(deny_toml), out).await
         }
         ["source", review, files, out] => review_all(review, files, out).await,
+        ["request", artifact, out] => kept_reviews::fetch_request(artifact, Path::new(out)),
+        ["accept", request, answers, out] => accept(request, answers, Path::new(out)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -190,23 +199,32 @@ async fn inspect_all(review: &str, root: &Path, crates: &Path, deny_toml: &Path,
     write_json(out, &parts)
 }
 
+fn accept(request: &str, answers: &str, out: &Path) -> Result<(), String> {
+    request::accept(read_json(request)?, read_json(answers)?, out)
+}
+
+fn setting(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
 async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> {
-    let found: Vec<Material> = read_json(files)?;
-    let client = std::env::var("ANTHROPIC_API_KEY")
-        .is_ok_and(|k| !k.is_empty())
-        .then(anthropic::Client::from_env)
-        .and_then(Result::ok);
-    let limit = std::env::var("CLAUDE_LIMIT").ok().filter(|l| !l.is_empty());
-    let reviews = std::env::var_os("SOURCE_REVIEWS")
-        .filter(|d| !d.is_empty())
-        .map(std::path::PathBuf::from);
+    let mut found: Vec<Material> = read_json(files)?;
+    let client = setting("ANTHROPIC_API_KEY").and_then(|_| anthropic::Client::from_env().ok());
+    let limit = setting("CLAUDE_LIMIT");
+    let reviews = setting("SOURCE_REVIEWS").map(std::path::PathBuf::from);
+    let request = setting("SOURCE_REQUEST");
+    let mut wanted = Vec::new();
     let mut parts = Vec::new();
     let apps = read_json::<Vec<App>>(review)?;
     let held = held(apps.iter().flat_map(|a| &a.checks));
     for app in apps {
-        let Some(target) = app.target else { continue };
-        let check = match found.iter().find(|m| m.app == app.id) {
-            None => Check::new(SOURCE, Outcome::Human, no_source(&target)),
+        let Some(target) = &app.target else { continue };
+        let check = match found
+            .iter()
+            .position(|m| m.app == app.id)
+            .map(|at| found.swap_remove(at))
+        {
+            None => Check::new(SOURCE, Outcome::Human, no_source(target)),
             Some(m) if m.commit.is_none() || m.commit != target.commit => Check::new(
                 SOURCE,
                 Outcome::Human,
@@ -218,8 +236,16 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
                 let earlier = release.and_then(|(dir, commit)| kept::read(dir, &repo, commit));
                 match (gate(held, limit.as_deref(), earlier), &client) {
                     (Some(held), _) => held,
+                    (None, _) if m.collected.prompts.is_empty() => {
+                        Check::new(SOURCE, Outcome::Human, "No source files to read.")
+                    }
+                    (None, _) if request.is_some() => {
+                        let commit = m.commit.as_deref().unwrap_or_default();
+                        wanted.push(Wanted::new(&app, &repo, commit, &m.collected));
+                        Check::new(SOURCE, Outcome::Human, READ_ELSEWHERE)
+                    }
                     (None, Some(c)) => {
-                        let check = review::review(c, &repo, &m.collected).await;
+                        let check = review::review(c, &repo, m.collected).await;
                         if let Some((dir, commit)) = release {
                             kept::write(dir, &repo, commit, &check);
                         }
@@ -230,6 +256,12 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
             }
         };
         add(&mut parts, &app.id, vec![check]);
+    }
+    if let Some(path) = request.filter(|_| !wanted.is_empty()) {
+        let pr = setting("PR")
+            .and_then(|pr| pr.parse().ok())
+            .ok_or("PR is not a number")?;
+        write_json(&path, &Request::new(pr, wanted))?;
     }
     write_json(out, &parts)
 }
@@ -333,6 +365,27 @@ mod tests {
             (held.outcome, held.detail.as_str()),
             (Outcome::Human, "Not run: the pull request is a draft.")
         );
+    }
+
+    #[test]
+    fn a_job_that_runs_again_does_not_hide_its_new_artifact() {
+        let workflow = include_str!("../../../.github/workflows/review.yml");
+        let uploads: Vec<&str> = workflow
+            .split("- uses: ")
+            .filter(|step| step.starts_with("actions/upload-artifact@") && step.contains("\n        id: upload\n"))
+            .collect();
+        assert_eq!(uploads.len(), 5);
+        for step in uploads {
+            assert!(step.contains("-${{ github.run_attempt }}\n"), "{step}");
+        }
+    }
+
+    #[test]
+    fn a_push_does_not_keep_a_verdict_without_a_source_review() {
+        let workflow = include_str!("../../../.github/workflows/review.yml");
+        let (start, _) = READ_ELSEWHERE.split_at("Not run yet: ".len());
+        assert_eq!(start, "Not run yet: ");
+        assert!(workflow.contains(&format!("grep -qF \"{start}\"")));
     }
 
     #[test]

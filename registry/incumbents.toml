@@ -277,6 +277,21 @@ commands = ["zip", "unzip"]
 os = ["linux", "macos"]
 
 [[incumbent]]
+id = "7zip"
+name = "7-Zip"
+maker = "Igor Pavlov"
+aliases = ["7z"]
+commands = ["7z", "7zFM"]
+apps = ["7-Zip File Manager"]
+
+[[incumbent]]
+id = "winrar"
+name = "WinRAR"
+commands = ["winrar"]
+apps = ["WinRAR"]
+os = ["windows"]
+
+[[incumbent]]
 id = "entr"
 name = "entr"
 commands = ["entr"]
@@ -493,6 +508,14 @@ name = "OBS Studio"
 aliases = ["OBS"]
 commands = ["obs"]
 apps = ["OBS Studio", "OBS"]
+
+[[incumbent]]
+id = "screentogif"
+name = "ScreenToGif"
+aliases = ["screen to gif"]
+commands = ["ScreenToGif"]
+apps = ["ScreenToGif"]
+os = ["windows"]
 
 [[incumbent]]
 id = "nvidia-app"
@@ -730,6 +753,12 @@ commands = ["postfix"]
 id = "dovecot"
 name = "Dovecot"
 commands = ["dovecot"]
+
+[[incumbent]]
+id = "mailstore"
+name = "MailStore"
+aliases = ["MailStore Home", "MailStore Server"]
+apps = ["MailStore Home"]
 
 [[incumbent]]
 id = "zerotier"
@@ -2177,6 +2206,13 @@ name = "Prism Launcher"
 aliases = ["PrismLauncher"]
 commands = ["prismlauncher"]
 apps = ["Prism Launcher", "PrismLauncher"]
+
+[[incumbent]]
+id = "rainmeter"
+name = "Rainmeter"
+commands = ["Rainmeter"]
+apps = ["Rainmeter"]
+os = ["windows"]
 
 [[incumbent]]
 id = "wallpaper-engine"

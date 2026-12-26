@@ -3,6 +3,7 @@ use iced::widget::{Row, center, column, responsive};
 use pixels::Ink;
 use rustyard_core::compat::Outcome;
 use rustyard_core::features::{Claim, State};
+use rustyard_core::languages::section_id;
 use rustyard_core::manifest::Alternative;
 use std::cell::RefCell;
 use std::hash::Hash;
@@ -217,7 +218,8 @@ fn columns(page: f32) -> (usize, f32) {
 }
 
 fn card_art(app: &App) -> pixels::Pixels {
-    pixels::dissolve(Ink::for_category(app.manifest.category.as_deref()), seed(app.id()))
+    let ink = Ink::for_language(app.language()).unwrap_or_else(|| Ink::for_category(app.manifest.category.as_deref()));
+    pixels::dissolve(ink, seed(app.id()))
         .cell(6.0)
         .corner(style::CARD_RADIUS)
         .on_paper()
@@ -498,7 +500,7 @@ impl Rustyard {
         .spacing(16)
         .align_y(Alignment::Center);
         if app.meta.rust_percent > 0 {
-            meta = meta.push(muted(t, t.apps_rust_pct(app.meta.rust_percent)).size(13.5));
+            meta = meta.push(muted(t, t.apps_rust_pct(app.meta.rust_percent, app.language())).size(13.5));
         }
         meta = meta.push(Space::new().width(FILL)).push(self.action(app));
         let logo = self.framed(app.id(), &app.manifest.name, 46.0);
@@ -624,7 +626,7 @@ impl Rustyard {
             .is_none_or(|c| app.manifest.category.as_deref() == Some(c))
     }
 
-    fn result_row<'a>(&'a self, app: &'a App, replaces: Option<(String, Relation)>) -> Element<'a, Message> {
+    pub(super) fn result_row<'a>(&'a self, app: &'a App, replaces: Option<(String, Relation)>) -> Element<'a, Message> {
         let t = self.t();
         let mut name = row![text(app.manifest.name.clone()).size(15).font(t.semibold_font())]
             .spacing(8)
@@ -1188,6 +1190,15 @@ impl Rustyard {
     }
 
     fn results(&self) -> Element<'_, Message> {
+        let rust = self.rust_results();
+        let also = self.also_found();
+        if also.is_empty() {
+            return rust;
+        }
+        column![rust].extend(also).spacing(28).into()
+    }
+
+    fn rust_results(&self) -> Element<'_, Message> {
         let t = self.t();
         let os = self.host.platform.os;
         let filters = self.search_filters;
@@ -1273,6 +1284,18 @@ impl Rustyard {
         });
         if !fresh {
             let found = search::find(&self.index, &self.list_query(&self.query, None, false));
+            let also = search::also(&self.index, &self.list_query(&self.query, None, false))
+                .into_iter()
+                .filter_map(|found| {
+                    let at = self
+                        .index
+                        .sections
+                        .iter()
+                        .position(|s| std::ptr::eq(s, found.section))?;
+                    let place = |app: &&App| found.section.apps.iter().position(|a| std::ptr::eq(a, *app));
+                    Some((at, found.apps.iter().filter_map(place).collect()))
+                })
+                .collect();
             let unknown = self.unknowns(&found);
             let words_find = !found.hits.is_empty() || unknown.left_out > 0 || self.words_alone_find();
             let hits = found
@@ -1289,6 +1312,7 @@ impl Rustyard {
                 include_unknown: self.include_unknown,
                 index: Arc::downgrade(&self.index),
                 hits,
+                also,
                 unknown,
                 words_find,
             });
@@ -1449,7 +1473,7 @@ impl Rustyard {
         .into()
     }
 
-    fn back_label(&self) -> String {
+    pub(super) fn back_label(&self) -> String {
         let t = self.t();
         let place = match self.page {
             Page::Discover if !self.query.trim().is_empty() => t.apps_back_search().to_string(),
@@ -1458,6 +1482,10 @@ impl Rustyard {
                 .category
                 .as_deref()
                 .map_or_else(|| t.sidebar_categories().to_string(), |c| t.category(c)),
+            Page::Language => self
+                .index
+                .section(&self.section)
+                .map_or_else(|| t.beyond_title().to_string(), |s| s.language.clone()),
             Page::Apps => t.sidebar_my_apps().to_string(),
             Page::Oxidize => self.oxidize_label().to_string(),
             Page::Settings => t.sidebar_settings().to_string(),
@@ -1485,7 +1513,16 @@ impl Rustyard {
         let mut trail = row![back].spacing(12).align_y(Alignment::Center);
         if let Some(app) = self.index.app(id) {
             let mut path = row![].spacing(8).align_y(Alignment::Center);
-            if let Some(c) = &app.manifest.category {
+            if let Some(section) = self.index.section(&section_id(app.language())) {
+                path = path
+                    .push(
+                        button(t.text(section.language.as_str()).size(14))
+                            .padding(0)
+                            .style(style::link)
+                            .on_press(Message::Language(section.id())),
+                    )
+                    .push(faint(t, "/").size(14));
+            } else if let Some(c) = &app.manifest.category {
                 path = path
                     .push(
                         button(t.text(t.category(c)).size(14))
@@ -1666,6 +1703,9 @@ impl Rustyard {
         if let Some(note) = app.unofficial_note() {
             notices.push(notice(notice_text(t, note), Tone::Warn));
         }
+        if let Some(note) = self.index.language_note(app) {
+            notices.push(notice(notice_text(t, note), Tone::Warn));
+        }
         if let Some(note) = app.partial_rust_note() {
             notices.push(notice(notice_text(t, note), Tone::Rust));
         }
@@ -1790,8 +1830,11 @@ impl Rustyard {
         ]
         .spacing(12);
 
+        let apart = self.index.section(&section_id(app.language())).is_some();
         let (answer, replaces) = if only_one {
             (Some(replaces.into()), None)
+        } else if apart && app.manifest.alternatives_to.is_empty() {
+            (None, None)
         } else {
             (self.callout(app), Some(replaces))
         };
@@ -1814,7 +1857,7 @@ impl Rustyard {
             answer,
             self.stats(app),
             body,
-            self.more_in_category(app)
+            (!apart).then(|| self.more_in_category(app))
         ]
         .spacing(24)
         .into()
@@ -1964,7 +2007,7 @@ impl Rustyard {
             cell(t.apps_stat_version(), words(version.to_string()), released),
             line(),
             cell(
-                t.apps_stat_rust(),
+                app.language(),
                 words(t.common_percent(app.meta.rust_percent)),
                 t.apps_stat_of_code().into()
             ),
@@ -1992,7 +2035,7 @@ impl Rustyard {
     fn app_details<'a>(&'a self, app: &'a App, receipt: Option<&'a Receipt>) -> Element<'a, Message> {
         let t = self.t();
         let locale = self.locale();
-        let fact = |k: &'static str, v: Element<'a, Message>| -> Element<'a, Message> {
+        let fact = |k: &'a str, v: Element<'a, Message>| -> Element<'a, Message> {
             row![
                 faint(t, k).size(13).width(Length::FillPortion(2)),
                 container(v).width(Length::FillPortion(3)).align_x(Alignment::End)
@@ -2037,10 +2080,7 @@ impl Rustyard {
                 )
             ),
             fact(t.apps_detail_stars(), value(thousands(app.meta.stars))),
-            fact(
-                t.apps_detail_rust(),
-                value(t.apps_detail_rust_pct(app.meta.rust_percent))
-            ),
+            fact(app.language(), value(t.apps_detail_rust_pct(app.meta.rust_percent))),
             fact(
                 t.apps_detail_license(),
                 value(app.meta.license.clone().unwrap_or_else(|| "–".into()))
@@ -2278,6 +2318,7 @@ mod tests {
             include_unknown: false,
             index: Arc::downgrade(&app.index),
             hits: vec![(cli, None), (desktop, None)],
+            also: Vec::new(),
             unknown: needs::Unknown::default(),
             words_find: true,
         });

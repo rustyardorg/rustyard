@@ -41,6 +41,7 @@ The whole [registry](REGISTRY.md) is published as JSON on rustyard.store and reb
 | `/api/v1/apps/{id}.json` | One application with its release files, SHA-256 digests and compatibility tests (`tested`) |
 | [`/api/v1/incumbents.json`](https://rustyard.store/api/v1/incumbents.json) | Programs that have a Rust alternative, such as VS Code, grep and Postman |
 | [`/api/v1/categories.json`](https://rustyard.store/api/v1/categories.json) | Categories and app counts |
+| [`/api/v1/languages.json`](https://rustyard.store/api/v1/languages.json) | Apps written in other languages than Rust, by language |
 | [`/api/v1/features.json`](https://rustyard.store/api/v1/features.json) | [Features](#features) apps can have, with how many apps are known to have each |
 | [`/api/v1/index.json`](https://rustyard.store/api/v1/index.json) | The registry index Rustyard itself reads |
 | [`/badge/apps.json`](https://rustyard.store/badge/apps.json) | The number of apps, as a [shields.io endpoint](https://shields.io/badges/endpoint-badge) |

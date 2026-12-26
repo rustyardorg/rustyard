@@ -4,7 +4,7 @@ use super::new_projects::{SCAN_BUDGET, check_attestations, hold_weaker_releases,
 use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
 use super::resolve::resolve_each;
-use super::validate::{features, validate, without_blocked};
+use super::validate::{features, read_languages, validate, without_blocked};
 use super::{advisories, review, rolling, verified};
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
@@ -32,6 +32,7 @@ pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
     let mut known = previous.manifest.clone();
     known.unofficial.clone_from(&previous.meta.unofficial);
     known.keywords.clone_from(&previous.meta.keywords);
+    known.language.clone_from(&previous.meta.language);
     for (os, o) in &mut known.install {
         o.emulation = !previous.meta.native_only.contains(os);
     }
@@ -61,7 +62,7 @@ pub(super) fn attach(dir: &Path, index: &Path, out: &Path) -> Result<(), Vec<Str
     let at = |e: String| vec![format!("{}: {e}", index.display())];
     let bytes = std::fs::read(index).map_err(|e| at(e.to_string()))?;
     let mut index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
-    for app in &mut index.apps {
+    for app in index.every_app_mut() {
         app.meta.features = claims.remove(app.id()).unwrap_or_default();
     }
     index.features = features;
@@ -78,6 +79,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         compat,
     } = *options;
     let (manifests, incumbents, policy) = validate(dir)?;
+    let languages = read_languages(dir)?;
     let (features, mut claims) = features(dir, &manifests, &incumbents)?;
     let compat = match compat {
         Some(p) => {
@@ -92,7 +94,8 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
             let at = |e: String| vec![format!("{}: {e}", p.display())];
             let bytes = std::fs::read(p).map_err(|e| at(e.to_string()))?;
             let index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
-            (index.apps, index.generated_at)
+            let written = index.generated_at.clone();
+            (index.into_every_app(), written)
         }
         None => (Vec::new(), String::new()),
     };
@@ -112,7 +115,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
     };
     println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
     let mut alerts = Alerts::default();
-    let (mut resolved, failed) = resolve_each(changed, &policy);
+    let (mut resolved, failed) = resolve_each(changed, &languages, &policy);
     apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
     let mut budget = verified::BUDGET;
     verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
@@ -158,10 +161,12 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         a.meta.features = claims.remove(a.id()).unwrap_or_default();
     }
     apps.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+    let sections = languages.sections(&mut apps);
     let index = Index {
         schema: SCHEMA,
         generated_at: rfc3339(now_secs()),
         apps,
+        sections,
         incumbents,
         rustyard,
         blocked: policy.block.clone(),
@@ -170,7 +175,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
     index.validate().map_err(|e| vec![e.to_string()])?;
     let json = serde_json::to_string(&index).map_err(|e| vec![e.to_string()])?;
     std::fs::write(out, json + "\n").map_err(|e| vec![format!("{}: {e}", out.display())])?;
-    println!("wrote {} applications to {}", index.apps.len(), out.display());
+    println!("wrote {} applications to {}", index.every_app().count(), out.display());
     let alerts_file = out.with_file_name("alerts.md");
     if alerts.0.is_empty() {
         let _ = std::fs::remove_file(&alerts_file);
