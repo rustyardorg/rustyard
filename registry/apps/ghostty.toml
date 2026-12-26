@@ -1,0 +1,12 @@
+name = "Ghostty"
+repository = "https://github.com/ghostty-org/ghostty"
+language = "Zig"
+description = "Terminal emulator with native windows, tabs and splits, drawn on the GPU."
+category = "terminal"
+keywords = ["terminal emulator", "iterm", "splits"]
+binaries = ["ghostty"]
+gui = true
+
+[packages]
+homebrew-cask = "ghostty"
+pacman = "ghostty"

@@ -1,0 +1,8 @@
+name = "Vixen"
+repository = "https://github.com/adonm/vixen"
+language = "Blood"
+description = "Experimental web browser with its own engine. Not for accounts or passwords yet."
+category = "productivity"
+keywords = ["web browser"]
+binaries = ["vixen"]
+gui = true

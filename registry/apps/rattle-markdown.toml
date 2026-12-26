@@ -1,0 +1,7 @@
+name = "rattle-markdown"
+repository = "https://github.com/VarunChopra261/rattle-markdown"
+language = "Rattle"
+description = "Turns Markdown into HTML."
+category = "development"
+keywords = ["commonmark", "html"]
+binaries = ["markdown"]
