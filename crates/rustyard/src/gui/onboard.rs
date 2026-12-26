@@ -301,7 +301,9 @@ impl Rustyard {
     pub(super) fn walk_view<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
         let t = self.t();
         let body = match w.stage {
-            Stage::Welcome => self.walk_welcome(w),
+            Stage::Welcome => {
+                iced::widget::responsive(move |size| center(self.walk_welcome(w, size.height < 500.0)).into()).into()
+            }
             Stage::Scan => self.walk_scan(w),
             Stage::Pick => self.walk_pick(w),
             Stage::Oxidizing => self.walk_oxidizing(w),
@@ -363,18 +365,24 @@ impl Rustyard {
         .into()
     }
 
-    fn walk_welcome<'a>(&'a self, w: &'a Walk) -> Element<'a, Message> {
+    fn walk_welcome<'a>(&'a self, w: &'a Walk, compact: bool) -> Element<'a, Message> {
+        let side = if compact { 72.0 } else { 120.0 };
         let t = w.t;
         let spin = rise(t, 0.1, 1.2);
         let gear = img::Image::new(RUST_LOGO.clone())
-            .width(120)
-            .height(120)
+            .width(side)
+            .height(side)
             .rotation(Rotation::Floating(Radians((-200.0f32).to_radians() * (1.0 - spin))))
             .scale(0.4 + 0.6 * spin)
             .opacity(spin);
         let pulse = rise(t, 1.1, 0.8) * (0.75 + 0.25 * (t * 2.2).sin());
-        let glow = container(Space::new()).width(150).height(150).style(style::glow(pulse));
-        let mark = container(stack![center(glow), center(gear)]).width(180).height(180);
+        let glow = container(Space::new())
+            .width(side * 1.25)
+            .height(side * 1.25)
+            .style(style::glow(pulse));
+        let mark = container(stack![center(glow), center(gear)])
+            .width(side * 1.5)
+            .height(side * 1.5);
 
         let i18n = self.t();
         let theme = self.theme();
@@ -387,7 +395,7 @@ impl Rustyard {
             span(i18n.onboard_welcome_accent()).color(faded(style::ORANGE, words)),
             span(post.to_string()).color(faded(style::heading(&theme), words)),
         ]
-        .size(46)
+        .size(if compact { 32 } else { 46 })
         .font(i18n.semibold_font())
         .line_height(1.1)
         .align_x(Alignment::Center);
@@ -414,7 +422,7 @@ impl Rustyard {
             Space::new().height(8),
             buttons
         ]
-        .spacing(18)
+        .spacing(if compact { 10 } else { 18 })
         .align_x(Alignment::Center)
         .into()
     }

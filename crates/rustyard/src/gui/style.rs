@@ -52,7 +52,7 @@ const CJK_SEMIBOLD_WEIGHT: font::Weight = font::Weight::Bold;
 
 pub fn ui_font(locale: Locale) -> Font {
     match locale {
-        Locale::En => UI,
+        Locale::En | Locale::Ru => UI,
         Locale::ZhCn => Font::with_name(ZH_CN_FONT),
         Locale::Ja => Font::with_name(JA_FONT),
     }
@@ -60,7 +60,7 @@ pub fn ui_font(locale: Locale) -> Font {
 
 pub fn medium_font(locale: Locale) -> Font {
     match locale {
-        Locale::En => MEDIUM,
+        Locale::En | Locale::Ru => MEDIUM,
         Locale::ZhCn | Locale::Ja => Font {
             weight: CJK_MEDIUM_WEIGHT,
             ..ui_font(locale)
@@ -70,7 +70,7 @@ pub fn medium_font(locale: Locale) -> Font {
 
 pub fn semibold_font(locale: Locale) -> Font {
     match locale {
-        Locale::En => SEMIBOLD,
+        Locale::En | Locale::Ru => SEMIBOLD,
         Locale::ZhCn | Locale::Ja => Font {
             weight: CJK_SEMIBOLD_WEIGHT,
             ..ui_font(locale)

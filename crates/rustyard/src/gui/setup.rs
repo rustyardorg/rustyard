@@ -49,6 +49,7 @@ impl State {
 
 #[derive(Debug, Default)]
 pub struct Answer {
+    locale: rustyard_core::config::Locale,
     state: AtomicU8,
     error: Mutex<String>,
 }
@@ -58,6 +59,25 @@ thread_local! {
 }
 
 impl Answer {
+    pub fn for_system() -> Self {
+        Self {
+            locale: i18n::detect_system_locale(),
+            ..Self::default()
+        }
+    }
+
+    pub fn question(&self, folder: &Path) -> String {
+        I18n::new(self.locale).setup_confirm(folder.display())
+    }
+
+    pub fn not_opened(&self, error: &dyn std::fmt::Display) -> String {
+        format!("{}\n\n{error}", I18n::new(self.locale).setup_not_opened_body())
+    }
+
+    pub fn unexpected(&self) -> &'static str {
+        I18n::new(self.locale).setup_unexpected()
+    }
+
     pub fn get(&self) -> State {
         State::ALL[usize::from(self.state.load(Ordering::SeqCst))]
     }
@@ -110,10 +130,7 @@ impl Answer {
     }
 
     pub fn what_went_wrong(&self, error: &str) -> String {
-        self.what_went_wrong_in(I18n::en(), error)
-    }
-
-    fn what_went_wrong_in(&self, t: I18n, error: &str) -> String {
+        let t = I18n::new(self.locale);
         if self.get() == State::Installed {
             return t.setup_installed_unexpected(error);
         }
@@ -161,7 +178,7 @@ pub fn open_command(exe: &Path, own_backend: bool) -> Command {
 }
 
 pub fn run(paths: Paths, answer: Arc<Answer>, own_backend: bool) -> Result<(), String> {
-    let locale = i18n::detect_system_locale();
+    let locale = answer.locale;
     let t = I18n::new(locale);
     let boot = move || {
         (
@@ -847,6 +864,23 @@ mod tests {
     }
 
     #[test]
+    fn russian_native_dialogs_keep_paths_and_error_details() {
+        let answer = Answer {
+            locale: rustyard_core::config::Locale::Ru,
+            ..Answer::default()
+        };
+        let path = Path::new(r"C:\Пользователи\Лёша (тест)\{приложения}");
+        let question = answer.question(path);
+        assert!(question.contains(&path.display().to_string()));
+        assert!(question.contains("Права администратора не нужны"));
+        assert_eq!(
+            answer.what_went_wrong("error (5)"),
+            "Не удалось установить Rustyard.\n\nerror (5)"
+        );
+        assert!(answer.not_opened(&"error (5)").ends_with("\n\nerror (5)"));
+    }
+
+    #[test]
     fn what_went_wrong_is_true_in_each_state() {
         let said = failed("the disk is full").answer.what_went_wrong("a panic");
         assert_eq!(said, "Rustyard could not be installed.\n\nthe disk is full");
@@ -1133,7 +1167,7 @@ mod tests {
     #[test]
     fn localized_setup_stages_stay_inside_the_window() {
         let window = Rectangle::with_size(SIZE);
-        for locale in [rustyard_core::config::Locale::ZhCn, rustyard_core::config::Locale::Ja] {
+        for locale in rustyard_core::config::Locale::ALL {
             let root =
                 std::env::temp_dir().join(format!("rustyard-gui-setup-{}-{}", locale.code(), std::process::id()));
             let paths = Paths {

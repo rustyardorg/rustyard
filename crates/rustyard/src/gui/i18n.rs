@@ -31,7 +31,7 @@ impl I18n {
         Self { locale }
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(test)]
     pub(super) const fn en() -> Self {
         Self { locale: Locale::En }
     }
@@ -206,6 +206,7 @@ impl I18n {
             LanguageChoice::En => Locale::En.native_name(),
             LanguageChoice::ZhCn => Locale::ZhCn.native_name(),
             LanguageChoice::Ja => Locale::Ja.native_name(),
+            LanguageChoice::Ru => Locale::Ru.native_name(),
         }
     }
 
@@ -251,10 +252,14 @@ impl I18n {
     }
 
     pub(super) fn app_count(self, count: usize) -> String {
-        if count == 1 {
-            self.common_app_count_one().to_string()
-        } else {
-            self.common_app_count_many(count)
+        match self.locale {
+            Locale::Ru if !(11..=14).contains(&(count % 100)) => match count % 10 {
+                1 => self.common_app_count_one(count),
+                2..=4 => self.common_app_count_few(count),
+                _ => self.common_app_count_many(count),
+            },
+            _ if count == 1 => self.common_app_count_one(count),
+            _ => self.common_app_count_many(count),
         }
     }
 
@@ -296,6 +301,15 @@ impl I18n {
         }
     }
 
+    pub(super) fn decimal(self, value: f64) -> String {
+        let text = format!("{value:.1}");
+        if self.locale == Locale::Ru {
+            text.replace('.', ",")
+        } else {
+            text
+        }
+    }
+
     pub(super) fn plan_summary(self, plan: &Plan) -> String {
         match &plan.action {
             Action::Download {
@@ -307,9 +321,9 @@ impl I18n {
             } => {
                 let host = url.split('/').nth(2).unwrap_or(url);
                 let mb = if *size > 0 {
-                    let text = format!("{:.1}", *size as f64 / 1_048_576.0);
+                    let text = self.decimal(*size as f64 / 1_048_576.0);
                     match self.locale {
-                        Locale::En => format!(" ({text} MB)"),
+                        Locale::En | Locale::Ru => format!(" ({})", self.common_mb(text)),
                         Locale::ZhCn => format!("（{text} MB）"),
                         Locale::Ja => format!("（{text} MB）"),
                     }
@@ -348,7 +362,7 @@ impl I18n {
     fn join_list<'a>(self, items: impl IntoIterator<Item = &'a str>, and: bool) -> String {
         let items: Vec<&str> = items.into_iter().collect();
         let sep = match self.locale {
-            Locale::En => ", ",
+            Locale::En | Locale::Ru => ", ",
             Locale::ZhCn | Locale::Ja => "、",
         };
         match items.as_slice() {
@@ -380,7 +394,7 @@ impl I18n {
             parts.push(self.needs_cov_unknown(self.feature_names(index, &c.unknown, true)));
         }
         let sep = match self.locale {
-            Locale::En => ", ",
+            Locale::En | Locale::Ru => ", ",
             Locale::ZhCn | Locale::Ja => "、",
         };
         parts.join(sep)
@@ -545,7 +559,51 @@ mod tests {
     #[test]
     fn every_translation_file_covers_every_english_key() {
         assert!(MISSING_ZH_CN.is_empty(), "missing in zh-CN.toml: {MISSING_ZH_CN:?}");
+        assert!(MISSING_RU.is_empty(), "missing in ru.toml: {MISSING_RU:?}");
         assert!(MISSING_JA.is_empty(), "missing in ja.toml: {MISSING_JA:?}");
+    }
+
+    #[test]
+    fn russian_counts_keep_the_number_and_agree_with_it() {
+        let ru = I18n::new(Locale::Ru);
+        for (count, expected) in [
+            (0, "0 приложений"),
+            (1, "1 приложение"),
+            (2, "2 приложения"),
+            (4, "4 приложения"),
+            (5, "5 приложений"),
+            (11, "11 приложений"),
+            (12, "12 приложений"),
+            (14, "14 приложений"),
+            (20, "20 приложений"),
+            (21, "21 приложение"),
+            (22, "22 приложения"),
+            (25, "25 приложений"),
+            (101, "101 приложение"),
+            (111, "111 приложений"),
+            (112, "112 приложений"),
+            (114, "114 приложений"),
+        ] {
+            assert_eq!(ru.app_count(count), expected);
+        }
+        assert_eq!(ru.and_list(["a", "b", "c"]), "a, b и c");
+        assert_eq!(
+            ru.apps_results_many(21, "Ёж (тест)"),
+            "Найдено по запросу «Ёж (тест)» — 21"
+        );
+        assert_eq!(ru.common_mb(ru.decimal(2.5)), "2,5\u{a0}МБ");
+        let download = rustyard_core::install::Progress::Download {
+            done: 1_500_000,
+            total: 3_000_000,
+        };
+        assert_eq!(
+            super::super::progress_label_in(ru, "", Some(&download)),
+            "Загрузка 1,5 из 3,0\u{a0}МБ"
+        );
+        assert_eq!(I18n::en().app_count(1), "1 app");
+        assert_eq!(I18n::en().app_count(21), "21 apps");
+        assert_eq!(I18n::new(Locale::ZhCn).app_count(2), "2 个应用");
+        assert_eq!(I18n::new(Locale::Ja).app_count(21), "21 個のアプリ");
     }
 
     #[test]
@@ -592,6 +650,10 @@ mod tests {
         let (en, zh, ja) = (I18n::new(Locale::En), I18n::new(Locale::ZhCn), I18n::new(Locale::Ja));
         assert_eq!(en.locale(), Locale::En);
         assert_eq!(en.ui_font(), super::super::style::UI);
+        let ru = I18n::new(Locale::Ru);
+        assert_eq!(ru.ui_font(), en.ui_font());
+        assert_eq!(ru.medium_font(), en.medium_font());
+        assert_eq!(ru.semibold_font(), en.semibold_font());
         assert_eq!(en.medium_font(), super::super::style::MEDIUM);
         assert_eq!(en.semibold_font(), super::super::style::SEMIBOLD);
 
@@ -626,7 +688,7 @@ mod tests {
 
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
-    fn cjk_text_shapes_without_missing_glyphs() {
+    fn localized_text_shapes_without_missing_glyphs() {
         use iced::advanced::text::{Alignment, Paragraph, Renderer, Text};
         {
             let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
@@ -635,6 +697,18 @@ mod tests {
             }
         }
         let cases = [
+            (
+                I18n::new(Locale::Ru),
+                [
+                    "Ёж и ёлка",
+                    "Установить",
+                    "Русский",
+                    "Обзор",
+                    "22 приложения",
+                    "Мои приложения",
+                    "1,5\u{a0}МБ",
+                ],
+            ),
             (
                 I18n::new(Locale::ZhCn),
                 [

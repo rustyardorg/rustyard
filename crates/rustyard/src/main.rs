@@ -268,7 +268,7 @@ fn setup_in_window() -> ExitCode {
         // SAFETY: set before the setup starts any other thread.
         unsafe { std::env::set_var("ICED_BACKEND", "tiny-skia") };
     }
-    let answer = std::sync::Arc::new(Answer::default());
+    let answer = std::sync::Arc::new(Answer::for_system());
     let (report, shared) = (std::panic::take_hook(), answer.clone());
     // EXTERNAL: iced panics when it cannot create a window or draw in it.
     std::panic::set_hook(Box::new(move |info| {
@@ -282,7 +282,7 @@ fn setup_in_window() -> ExitCode {
     };
     let broke = match setup::run(paths, answer.clone(), own_backend) {
         Ok(()) if answer.get() != State::Unanswered => return answer.get().exit_code().into(),
-        Ok(()) => "The setup window closed by itself.".to_string(),
+        Ok(()) => answer.unexpected().to_string(),
         Err(e) => e,
     };
     after_setup_broke(&answer, own_backend, &broke).into()
@@ -391,17 +391,14 @@ fn screen_reader_flag() -> bool {
 fn setup_with_dialogs(answer: &gui::setup::Answer, own_backend: bool) -> u8 {
     use gui::setup::{State, open_command};
     let failed = |e: &dyn std::fmt::Display| {
-        show_error(&format!("Rustyard could not be installed.\n\n{e}"));
+        show_error(&answer.what_went_wrong(&e.to_string()));
         State::Failed.exit_code()
     };
     let paths = match rustyard_core::paths::Paths::detect() {
         Ok(p) => p,
         Err(e) => return failed(&e),
     };
-    let question = format!(
-        "Install Rustyard for your user? It goes in {}, the Start menu and Settings > Apps. No administrator rights needed.",
-        paths.own_home.display()
-    );
+    let question = answer.question(&paths.own_home);
     if !ask(&question) {
         answer.cancel();
         return answer.get().exit_code();
@@ -414,9 +411,7 @@ fn setup_with_dialogs(answer: &gui::setup::Answer, own_backend: bool) -> u8 {
         Err(e) => return failed(&e),
     };
     if let Err(e) = open_command(&done.exe, own_backend).spawn() {
-        show_error(&format!(
-            "Rustyard is installed, but could not be opened. Open it from the Start menu.\n\n{e}"
-        ));
+        show_error(&answer.not_opened(&e));
     }
     answer.get().exit_code()
 }

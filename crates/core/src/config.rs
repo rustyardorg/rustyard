@@ -20,16 +20,18 @@ pub enum Locale {
     En,
     ZhCn,
     Ja,
+    Ru,
 }
 
 impl Locale {
-    pub const ALL: [Locale; 3] = [Locale::En, Locale::ZhCn, Locale::Ja];
+    pub const ALL: [Locale; 4] = [Locale::En, Locale::ZhCn, Locale::Ja, Locale::Ru];
 
     pub fn code(self) -> &'static str {
         match self {
             Locale::En => "en",
             Locale::ZhCn => "zh-CN",
             Locale::Ja => "ja",
+            Locale::Ru => "ru",
         }
     }
 
@@ -38,6 +40,7 @@ impl Locale {
             Locale::En => "English",
             Locale::ZhCn => "简体中文",
             Locale::Ja => "日本語",
+            Locale::Ru => "Русский",
         }
     }
 
@@ -57,6 +60,7 @@ impl Locale {
         match parts.next()? {
             "en" => Some(Locale::En),
             "ja" => Some(Locale::Ja),
+            "ru" => Some(Locale::Ru),
             "zh" => {
                 let traditional = parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo"));
                 if traditional { None } else { Some(Locale::ZhCn) }
@@ -77,14 +81,17 @@ pub enum LanguageChoice {
     ZhCn,
     #[serde(rename = "ja")]
     Ja,
+    #[serde(rename = "ru")]
+    Ru,
 }
 
 impl LanguageChoice {
-    pub const ALL: [LanguageChoice; 4] = [
+    pub const ALL: [LanguageChoice; 5] = [
         LanguageChoice::System,
         LanguageChoice::En,
         LanguageChoice::ZhCn,
         LanguageChoice::Ja,
+        LanguageChoice::Ru,
     ];
 
     pub fn resolve(self, system: Locale) -> Locale {
@@ -93,6 +100,7 @@ impl LanguageChoice {
             LanguageChoice::En => Locale::En,
             LanguageChoice::ZhCn => Locale::ZhCn,
             LanguageChoice::Ja => Locale::Ja,
+            LanguageChoice::Ru => Locale::Ru,
         }
     }
 
@@ -104,6 +112,7 @@ impl LanguageChoice {
             Locale::En => LanguageChoice::En,
             Locale::ZhCn => LanguageChoice::ZhCn,
             Locale::Ja => LanguageChoice::Ja,
+            Locale::Ru => LanguageChoice::Ru,
         })
     }
 }
@@ -349,6 +358,12 @@ mod tests {
             ("zh_MO.UTF-8", None),
             ("ja", Some(Locale::Ja)),
             ("ja-JP", Some(Locale::Ja)),
+            ("ru", Some(Locale::Ru)),
+            ("RU", Some(Locale::Ru)),
+            ("ru-RU", Some(Locale::Ru)),
+            ("ru_RU.UTF-8", Some(Locale::Ru)),
+            ("ru-KZ", Some(Locale::Ru)),
+            ("ruby", None),
             ("ja_JP.UTF-8@variant", Some(Locale::Ja)),
             ("fr-FR", None),
             ("C", None),
@@ -369,6 +384,7 @@ mod tests {
             (LanguageChoice::En, "en"),
             (LanguageChoice::ZhCn, "zh-CN"),
             (LanguageChoice::Ja, "ja"),
+            (LanguageChoice::Ru, "ru"),
         ] {
             let cfg = Config {
                 language: choice,
