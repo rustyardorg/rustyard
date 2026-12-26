@@ -2369,3 +2369,11 @@ maker = "Anthropic"
 id = "openai-dots"
 name = "OpenAI Dots"
 maker = "OpenAI"
+
+[[incumbent]]
+id = "soundpad"
+name = "Soundpad"
+maker = "Leppsoft"
+aliases = ["soundboard"]
+apps = ["Soundpad"]
+os = ["windows"]
