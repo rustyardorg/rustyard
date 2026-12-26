@@ -1,7 +1,0 @@
-name = "TigerBeetle"
-repository = "https://github.com/tigerbeetle/tigerbeetle"
-language = "Zig"
-description = "Database for financial transactions, built around debits and credits."
-category = "data"
-keywords = ["ledger", "accounting", "oltp"]
-binaries = ["tigerbeetle"]
