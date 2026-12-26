@@ -755,6 +755,12 @@ name = "Dovecot"
 commands = ["dovecot"]
 
 [[incumbent]]
+id = "mailstore"
+name = "MailStore"
+aliases = ["MailStore Home", "MailStore Server"]
+apps = ["MailStore Home"]
+
+[[incumbent]]
 id = "zerotier"
 name = "ZeroTier"
 commands = ["zerotier-cli"]
