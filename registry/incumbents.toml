@@ -2413,3 +2413,16 @@ maker = "zhongyang219"
 aliases = ["traffic monitor"]
 apps = ["TrafficMonitor"]
 os = ["windows"]
+
+[[incumbent]]
+id = "glasswire"
+name = "GlassWire"
+apps = ["GlassWire"]
+os = ["windows"]
+
+[[incumbent]]
+id = "netlimiter"
+name = "NetLimiter"
+maker = "Locktime Software"
+apps = ["NetLimiter"]
+os = ["windows"]
