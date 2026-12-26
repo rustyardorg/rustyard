@@ -1,0 +1,41 @@
+[gpu-rendering]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "Onyx is engineered from the ground up in 100% pure Rust on Direct2D + DirectComposition + DirectWrite + WASAPI — zero Electron, zero WebView2, zero Node, zero accounts, and zero telemetry."
+
+[themes]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "3 Architectural Material Worlds: Obsidian OLED (#000000 true black + OLED pixel shift), Liquid Glass (true GPU HostBackdropBrush frosted blur + skylight refraction), and Graphite Velvet (brushed cockpit hardware)."
+
+[tabs]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "Every module can be toggled on/off and drag-reordered (press and hold any tab header to rearrange your dock!):"
+
+[config-file]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "100% Free & Open Source (GPL-3.0-or-later) — zero paywalls, zero sign-ins, zero tracking, works offline with all settings saved locally in %APPDATA%\\Onyx\\config.json."
+
+[no-account]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "Never. Zero telemetry, zero analytics, zero login."
+
+[no-telemetry]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "Never. Zero telemetry, zero analytics, zero login."
+
+[works-offline]
+state = "yes"
+source = "author"
+evidence = "https://github.com/HANDOFLORDD/onyx/blob/b5f7d49dc989e1338469861b293fb0b37c6b2004/README.md"
+quote = "All core features work completely offline, and the only optional outbound requests Onyx ever makes are read-only JSON/crest fetches to ESPN's public endpoints when you have the Sport tab enabled."
