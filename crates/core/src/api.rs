@@ -7,7 +7,7 @@ use crate::receipts::{Receipt, Verification};
 use crate::registry::{App, Incumbent, Index};
 use crate::search::{Found, Hit, Query};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Within one version, fields are only added, never renamed or removed.
 pub const SCHEMA: u32 = 1;
@@ -388,6 +388,27 @@ pub fn features(index: &Index) -> Vec<FeatureRecord> {
 
 /// The features that apply to apps of `category`, or all of them.
 pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord> {
+    feature_records(index, category, index.apps.iter(), None)
+}
+
+fn feature_records<'a>(
+    index: &Index,
+    category: Option<&str>,
+    apps: impl Iterator<Item = &'a App>,
+    os: Option<Os>,
+) -> Vec<FeatureRecord> {
+    let mut counts = HashMap::new();
+    for (i, app) in apps.enumerate() {
+        for claim in &app.meta.features {
+            if claim.state.has() && claim.holds_on(os) {
+                let (count, last_app) = counts.entry(claim.feature.as_str()).or_insert((0, None));
+                if *last_app != Some(i) {
+                    *count += 1;
+                    *last_app = Some(i);
+                }
+            }
+        }
+    }
     index
         .features
         .iter()
@@ -398,11 +419,7 @@ pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord>
             aliases: f.aliases.clone(),
             applies_to: f.applies_to.clone(),
             description: f.description.clone(),
-            apps: index
-                .apps
-                .iter()
-                .filter(|a| a.meta.features.iter().any(|c| c.feature == f.id && c.state.has()))
-                .count(),
+            apps: counts.get(f.id.as_str()).map_or(0, |&(count, _)| count),
         })
         .collect()
 }
@@ -412,8 +429,8 @@ pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord>
 /// part, most such apps first. `apps` counts only apps in the category, and
 /// with `os` only claims that hold on that system.
 pub fn offered_features(index: &Index, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
-    let apps: Vec<&App> = index.apps.iter().filter(|a| in_category(a, category)).collect();
-    offered_among(index, category, &apps, os)
+    let apps = index.apps.iter().filter(|a| in_category(a, category));
+    offered_among(index, category, apps, os)
 }
 
 /// Like [`offered_features`], but for the apps the words `text` find in
@@ -423,35 +440,25 @@ pub fn offered_for_search(index: &Index, text: &str, category: Option<&str>, os:
     if text.trim().is_empty() {
         return offered_features(index, category, os);
     }
-    let apps: Vec<&App> = crate::search::search(index, text, os)
+    let apps = crate::search::search(index, text, os)
         .into_iter()
         .map(|h| h.app)
-        .filter(|a| in_category(a, category))
-        .collect();
-    offered_among(index, category, &apps, os)
+        .filter(|a| in_category(a, category));
+    offered_among(index, category, apps, os)
 }
 
 fn in_category(app: &App, category: Option<&str>) -> bool {
     category.is_none_or(|c| app.manifest.category.as_deref() == Some(c))
 }
 
-fn offered_among(index: &Index, category: Option<&str>, apps: &[&App], os: Option<Os>) -> Vec<FeatureRecord> {
-    let mut offered: Vec<FeatureRecord> = features_for(index, category)
-        .into_iter()
-        .map(|mut f| {
-            f.apps = apps
-                .iter()
-                .filter(|a| {
-                    a.meta
-                        .features
-                        .iter()
-                        .any(|c| c.feature == f.id && c.state.has() && c.holds_on(os))
-                })
-                .count();
-            f
-        })
-        .filter(|f| f.apps > 0)
-        .collect();
+fn offered_among<'a>(
+    index: &Index,
+    category: Option<&str>,
+    apps: impl Iterator<Item = &'a App>,
+    os: Option<Os>,
+) -> Vec<FeatureRecord> {
+    let mut offered = feature_records(index, category, apps, os);
+    offered.retain(|f| f.apps > 0);
     offered.sort_by_key(|f| std::cmp::Reverse(f.apps));
     offered
 }
@@ -906,6 +913,22 @@ mod tests {
         assert!(offered_features(&index, Some("games"), None).is_empty());
         let all = offered_features(&index, None, None);
         assert!(all.len() >= terminal.len() && all.iter().all(|f| f.apps > 0));
+    }
+
+    #[test]
+    fn count_apps_once_and_keep_catalogue_counts_across_categories() {
+        let mut index = crate::search::feature_tests::index();
+        let app = index.apps.iter_mut().find(|a| a.id() == "wezterm").unwrap();
+        app.meta.features.extend_from_within(..);
+        let counts = |records: Vec<FeatureRecord>, id: &str| records.into_iter().find(|f| f.id == id).map(|f| f.apps);
+        let terminal = Some("terminal");
+        assert_eq!(counts(features_for(&index, terminal), "splits"), Some(2));
+        assert_eq!(counts(offered_features(&index, terminal, None), "splits"), Some(2));
+        assert_eq!(counts(features_for(&index, terminal), "vim-keybindings"), Some(2));
+        assert_eq!(
+            counts(offered_features(&index, terminal, None), "vim-keybindings"),
+            None
+        );
     }
 
     #[test]
