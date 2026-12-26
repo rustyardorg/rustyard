@@ -1,0 +1,24 @@
+name = "Hollerboard"
+repository = "https://github.com/Tsprnay/hollerboard"
+category = "social"
+icon = "https://raw.githubusercontent.com/Tsprnay/hollerboard/HEAD/assets/icon-512.png"
+keywords = ["soundpad", "sound effects", "microphone", "discord", "hotkeys", "memes", "audio"]
+alternatives_to = [
+  { name = "soundpad", relation = "partial",
+    notes = "Plays sounds straight into your real microphone on Windows, with no virtual cable, plus global hotkeys, categories and separate volumes. Missing: the sound recorder and automatic push-to-talk, so keep Soundpad if you need those. macOS and Linux need a virtual cable and have not been tried on real computers yet. The files are not code-signed.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+gui = true
+
+[install.windows]
+type = "zip"
+asset_pattern = "hollerboard-*-windows-*64.zip"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "hollerboard-*-macos-*.dmg"
+
+[install.linux]
+type = "deb"
+asset_pattern = "hollerboard-*-linux-*.deb"
