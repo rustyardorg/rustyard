@@ -9,7 +9,7 @@ alternatives_to = [
   { name = "yacreader", relation = "partial",
     notes = "Reads CBZ, CBR, CB7 and PDF, and shows the details in ComicInfo.xml. It can't edit them or look them up on Comic Vine, and it has no server for reading on other devices. Keep YACReader if you use those.",
     compared_on = "linux",
-    checked = "2026-12-25" },
+    checked = "2026-12-26" },
 ]
 
 [install.windows]
