@@ -1,0 +1,11 @@
+name = "RustBar"
+repository = "https://github.com/ShadowRecovery/RustBar"
+category = "productivity"
+alternatives_to = [
+  { name = "taskbar", relation = "partial", compared_on = "windows", checked = "2026-12-25", notes = "Replaces the taskbar with a blurred bar, glass popups and a built-in radio, on 64-bit Windows 11. The built-in taskbar is hidden while it runs and comes back when you quit. The installer is unsigned, so Windows SmartScreen asks you to confirm." },
+]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "RustBar-Setup.exe"
