@@ -6,6 +6,7 @@ const BOT = "github-actions[bot]";
 const WATCHER = ".github/workflows/ops-alert.yml";
 const FAILED = ["failure", "timed_out", "startup_failure"];
 const HOUR = 60 * 60 * 1000;
+const RUNS_WITHOUT_RUNNER = 5;
 const DRAFT_HOURS = 6;
 const INDEX_HOURS = 12;
 const INDEX_FILES = ["index.json", "index.json.gz"];
@@ -15,9 +16,9 @@ const ON_SCHEDULE = ["Checks passed", "Dependabot merge", "New app recheck", "RE
 
 const hoursSince = (time, now) => (now - Date.parse(time)) / HOUR;
 
-/** The newest run on main that says whether the workflow works. A fork's branch can be called main too. */
-function newestResult(runs, repository) {
-  return runs.find(
+/** The runs on main that passed or failed, newest first. A fork's branch can be called main too. */
+function results(runs, repository) {
+  return runs.filter(
     (run) =>
       run.head_branch === "main" &&
       run.head_repository?.full_name === repository &&
@@ -27,8 +28,28 @@ function newestResult(runs, repository) {
   );
 }
 
+const notPassed = (jobs) => jobs.filter((job) => [...FAILED, "cancelled"].includes(job.conclusion));
+
+/** GitHub fails a run when it finds no machine for one of its jobs, which says nothing of what the run tests. */
+function hadNoRunner(jobs) {
+  const left = notPassed(jobs);
+  return left.length > 0 && left.every((job) => job.conclusion === "cancelled" && !job.runner_name && !job.steps?.length);
+}
+
+/** The newest result that says whether the workflow works. After a few in a row without a runner, that is the problem. */
+async function newestResult(runs, repository, jobsOf) {
+  const finished = results(runs, repository);
+  for (const run of finished.slice(0, RUNS_WITHOUT_RUNNER)) {
+    if (run.conclusion === "success") return { run };
+    const jobs = await jobsOf(run);
+    if (!hadNoRunner(jobs)) return { run, jobs };
+  }
+  if (finished.length < RUNS_WITHOUT_RUNNER) return null;
+  return { run: finished[0], jobs: await jobsOf(finished[0]) };
+}
+
 function failingBody(name, run, jobs) {
-  const failed = jobs.filter((job) => [...FAILED, "cancelled"].includes(job.conclusion)).map((job) => plain(job.name));
+  const failed = notPassed(jobs).map((job) => plain(job.name) + (hadNoRunner([job]) ? " (GitHub had no machine for it)" : ""));
   return [
     `The newest finished run of **${name}** on \`main\` failed.`,
     "",
@@ -104,14 +125,11 @@ async function run({ github, context, core, rules = readAll(), now = Date.now() 
       continue;
     }
     const { data } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id: workflow.id, branch: "main", per_page: 50 });
-    const newest = newestResult(data.workflow_runs, `${owner}/${name}`);
-    core.info(`${wanted}: ${newest ? `${newest.conclusion} ${newest.html_url}` : "no finished run"}`);
+    const jobsOf = (run) => github.paginate(github.rest.actions.listJobsForWorkflowRun, { ...repo, run_id: run.id, per_page: 100 });
+    const newest = await newestResult(data.workflow_runs, `${owner}/${name}`, jobsOf);
+    core.info(`${wanted}: ${newest ? `${newest.run.conclusion} ${newest.run.html_url}` : "no run with a result"}`);
     if (!newest) continue;
-    let body = null;
-    if (newest.conclusion !== "success") {
-      const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, { ...repo, run_id: newest.id, per_page: 100 });
-      body = failingBody(wanted, newest, jobs);
-    }
+    const body = newest.jobs ? failingBody(wanted, newest.run, newest.jobs) : null;
     await sync({ github, repo, core, open, title: `Workflow failing: ${wanted}`, body });
   }
   if (ended) return;

@@ -3,7 +3,9 @@ name: Ops alert
 # Opens an issue labelled `ops-alert` when a workflow fails on main: one issue
 # per workflow, updated in place (.github/triage/ops.cjs). The schedule closes
 # it once that workflow passes again, so a run that passed needs no runner here.
-# A cancelled or skipped run says nothing, so the run before it counts.
+# A cancelled or skipped run says nothing, so the run before it counts. The same
+# goes for one that failed only because GitHub had no machine for a job, unless
+# that happened five times in a row.
 on:
   workflow_run:
     workflows:
