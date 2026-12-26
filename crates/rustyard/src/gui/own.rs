@@ -60,6 +60,7 @@ impl OwnRun {
             Some(Progress::Output(out)) => self.output = out,
             Some(Progress::Download { done, total }) => {
                 self.output.fraction = (total > 0).then_some((done as f64 / total as f64) as f32);
+                let mb = |bytes: u64| t.common_mb(t.decimal(bytes as f64 / 1e6));
                 self.output.step = if total > 0 {
                     t.own_downloading_pair(mb(done), mb(total))
                 } else {
@@ -218,10 +219,6 @@ impl OwnRun {
 fn clock(d: Duration) -> String {
     let s = d.as_secs();
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-fn mb(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1e6)
 }
 
 #[cfg(test)]

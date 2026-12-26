@@ -133,7 +133,7 @@ impl Rustyard {
         if let Some(p) = plan {
             match &p.action {
                 Action::Download { size, .. } if *size > 0 => {
-                    push(t.common_mb(format!("{:.1}", *size as f64 / 1_048_576.0)), muted_c);
+                    push(t.common_mb(t.decimal(*size as f64 / 1_048_576.0)), muted_c);
                 }
                 Action::Download { .. } => {}
                 Action::Package { manager, .. } => push(t.dialog_with_manager(manager.label()), muted_c),
@@ -384,6 +384,10 @@ mod tests {
 
     #[test]
     fn the_title_counts_only_the_apps_that_replace_something() {
+        assert_eq!(
+            replace_title_in(I18n::new(Locale::Ru), 21, 12),
+            "Установить приложения (21), из них на замену — 12?"
+        );
         assert_eq!(replace_title(3, 3), "Replace 3 tools?");
         assert_eq!(replace_title(3, 1), "Install 3 apps, 1 as a replacement?");
         assert_eq!(replace_title(3, 2), "Install 3 apps, 2 as replacements?");

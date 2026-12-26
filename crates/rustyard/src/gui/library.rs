@@ -229,11 +229,12 @@ impl Rustyard {
         .padding([0, 14])
         .style(style::secondary)
         .on_press_maybe((!self.syncing).then_some(Message::Sync));
-        let mut top = row![heading(t, t.sidebar_my_apps(), sub), Space::new().width(FILL), check]
-            .spacing(10)
-            .align_y(Alignment::End);
+        let row_width = if t.locale() == Locale::Ru { 880.0 } else { 760.0 };
+        let compact = self.page_width() < row_width;
+        let title = heading(t, t.sidebar_my_apps(), sub);
+        let mut tools = row![check].spacing(10).align_y(Alignment::End);
         if self.receipts.len() > 1 {
-            top = top.push(
+            tools = tools.push(
                 text_input(t.library_filter_placeholder(), &self.installed_query)
                     .font(t.ui_font())
                     .on_input(Message::FilterInstalled)
@@ -243,6 +244,14 @@ impl Rustyard {
                     .style(style::search),
             );
         }
+        let top: Element<'_, Message> = if compact {
+            column![title, tools].spacing(12).into()
+        } else {
+            row![title, Space::new().width(FILL), tools]
+                .spacing(10)
+                .align_y(Alignment::End)
+                .into()
+        };
         let waiting: Vec<String> = self
             .updates()
             .iter()
@@ -338,7 +347,11 @@ impl Rustyard {
                         Method::Package { .. } => false,
                     };
                     actions = actions.push(slot(
-                        AUTO_UPDATE_SLOT,
+                        if t.locale() == Locale::Ru {
+                            140.0
+                        } else {
+                            AUTO_UPDATE_SLOT
+                        },
                         if package {
                             Some(
                                 small(t, t.library_stop_managing(), style::quiet)
@@ -368,7 +381,7 @@ impl Rustyard {
                         }),
                     ));
                     actions = actions.push(slot(
-                        UPDATE_SLOT,
+                        if t.locale() == Locale::Ru { 92.0 } else { UPDATE_SLOT },
                         (update.is_some() || package).then(|| {
                             small(
                                 t,
@@ -441,7 +454,11 @@ impl Rustyard {
             )
             .interaction(mouse::Interaction::Pointer)
             .on_press(Message::Open(r.id.clone()));
-            list_rows.push(row![info, actions].spacing(16).align_y(Alignment::Center).into());
+            list_rows.push(if compact {
+                column![info, actions].spacing(10).into()
+            } else {
+                row![info, actions].spacing(16).align_y(Alignment::Center).into()
+            });
         }
         if !list_rows.is_empty() {
             col = col.push(list(list_rows, [12, 8]));

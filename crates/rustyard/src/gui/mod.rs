@@ -461,7 +461,7 @@ fn progress_label(busy: &str, progress: Option<&Progress>) -> String {
 }
 
 fn progress_label_in(t: I18n, busy: &str, progress: Option<&Progress>) -> String {
-    let mb = |b: u64| format!("{:.1}", b as f64 / 1e6);
+    let mb = |b: u64| t.decimal(b as f64 / 1e6);
     match progress {
         Some(Progress::Download { done, total }) if *total > 0 && done == total => t.progress_downloaded().into(),
         Some(Progress::Download { done, total }) if *total > 0 => t.progress_downloading_pair(mb(*done), mb(*total)),

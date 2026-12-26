@@ -203,9 +203,10 @@ impl Rustyard {
             tooltip::Position::Top,
         )
         .gap(6);
+        let padding = if t.locale() == Locale::Ru { 6 } else { 9 };
         let star = button(starred(t.common_star(), 13.0, t.ui_font()).height(FILL))
             .height(32)
-            .padding([0, 9])
+            .padding([0, padding])
             .style(style::secondary)
             .on_press(Message::Url(REPO.to_string()));
         let discord_label = row![pixels::glyph(pixels::DISCORD, 1.0), t.text(t.common_discord()).size(13)]
@@ -213,7 +214,7 @@ impl Rustyard {
             .align_y(Alignment::Center);
         let discord = button(discord_label.height(FILL))
             .height(32)
-            .padding([0, 9])
+            .padding([0, padding])
             .style(style::secondary)
             .on_press(Message::Url(DISCORD.to_string()));
 
