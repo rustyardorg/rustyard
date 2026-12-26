@@ -44,6 +44,7 @@ pub(super) fn release(tag: &str, published: &str) -> github::Release {
             size: 1,
             digest: None,
             uploader: None,
+            updated_at: None,
         }],
     }
 }

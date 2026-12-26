@@ -1,0 +1,7 @@
+name = "Forge Orchestrator"
+repository = "https://github.com/nxtg-ai/forge-orchestrator"
+description = "Coordinates tasks and file locks between coding agents, over MCP."
+category = "development"
+
+[packages]
+cargo = "forge-orchestrator"

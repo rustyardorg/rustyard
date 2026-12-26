@@ -1,0 +1,4 @@
+name = "VuIO"
+repository = "https://github.com/vuiodev/vuio"
+description = "A DLNA media server for TVs and players on your network."
+category = "server"

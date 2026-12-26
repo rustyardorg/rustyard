@@ -608,7 +608,10 @@ impl Catalog {
                 tile,
                 strong,
                 self.span("text", ""),
-                self.span("for", &format!("for {old}")),
+                self.span(
+                    "for",
+                    &replaced_or_category(&old, &data(el, "category").unwrap_or_default()),
+                ),
             ) else {
                 continue;
             };
@@ -1065,9 +1068,27 @@ impl Catalog {
     }
 }
 
+fn replaced_or_category(replaced: &str, category: &str) -> String {
+    if !replaced.is_empty() {
+        return format!("for {replaced}");
+    }
+    let mut chars = category.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_names_what_the_app_replaces_or_else_its_category() {
+        assert_eq!(replaced_or_category("grep, ack", "terminal"), "for grep, ack");
+        assert_eq!(replaced_or_category("", "development"), "Development");
+        assert_eq!(replaced_or_category("", ""), "");
+    }
 
     #[test]
     fn counts_like_the_page_did() {

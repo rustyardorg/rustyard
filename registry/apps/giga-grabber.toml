@@ -1,0 +1,11 @@
+name = "Giga Grabber"
+repository = "https://github.com/chanderlud/giga-grabber"
+description = "Downloads files and folders from MEGA links. MEGA's own download limits still apply."
+unofficial = "MEGA"
+category = "productivity"
+gui = true
+
+[install.linux]
+type = "binary"
+asset_pattern = "giga-grabber-*-ubuntu-22.04-standalone-x86_64"
+arches = ["x86_64"]

@@ -32,9 +32,9 @@ pub(super) fn move_path(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-// EXTERNAL: Windows refuses to rename a folder while any file in it is open, and virus
+// EXTERNAL: Windows refuses to rename an open file or a folder with one in it, and virus
 // scanners open new files for a moment.
-fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
     const SHARING_VIOLATION: i32 = 32;
     let mut wait = std::time::Duration::from_millis(40);
     loop {
@@ -227,7 +227,7 @@ pub(super) fn program_stem(p: &Path) -> String {
 }
 
 fn is_platform_word(word: &str) -> bool {
-    const WORDS: [&str; 30] = [
+    const WORDS: [&str; 31] = [
         "x86",
         "x64",
         "amd64",
@@ -249,6 +249,7 @@ fn is_platform_word(word: &str) -> bool {
         "unknown",
         "linux",
         "linux64",
+        "lnx",
         "pc",
         "windows",
         "win",

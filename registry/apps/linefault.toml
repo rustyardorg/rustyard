@@ -1,0 +1,5 @@
+name = "LineFault"
+repository = "https://github.com/ddsha441981/linefault"
+category = "development"
+kind = "library"
+keywords = ["linter", "dylint", "atomic", "memory-ordering", "static-analysis", "cache-layout"]

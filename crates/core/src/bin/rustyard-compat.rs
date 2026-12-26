@@ -207,7 +207,7 @@ fn test_one(app: &App, plan: &Plan, platform: Platform, root: &Path) -> Report {
         tested_at: rfc3339(now_secs()),
         detail: detail.map(|d| compat::detail(&d)),
     };
-    let receipt = match install::execute(plan, app, &host, &paths, false, &mut |_| {}) {
+    let receipt = match install::execute(plan, app, &host, &paths, install::Console::Detached, &mut |_| {}) {
         Ok(installed) => installed.receipt,
         Err(e) => return report(Outcome::Fails, None, Some(format!("installing failed: {e}"))),
     };

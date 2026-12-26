@@ -1,15 +1,15 @@
 name = "Anything"
 repository = "https://github.com/HrshD1eux/anything"
-description = "Fast desktop file search ($MFT/USN and notify), GUI + terminal --du disk-usage analyzer, BLAKE3 + perceptual dHash duplicate finder, ETP/FTP & HTTP servers, and batch rename in Rust."
+description = "Fast desktop file search ($MFT/USN, notify), GUI + --du ncdu-JSON disk analyzer, BLAKE3/dHash/audio-tag duplicate finder, trigram content index, ETP/HTTP, and batch rename."
 icon = "https://raw.githubusercontent.com/HrshD1eux/anything/main/docs/assets/icon.png"
 category = "system"
 gui = true
 binaries = ["anything", "anything-service", "anything-cli"]
-keywords = ["file search", "mft", "usn", "disk usage", "ncdu", "duplicate finder", "dhash", "etp", "efu", "file explorer", "batch rename", "blake3"]
+keywords = ["file search", "mft", "usn", "disk usage", "ncdu", "duplicate finder", "dhash", "audio tags", "etp", "efu", "batch rename", "blake3"]
 alternatives_to = [
-  { name = "everything", relation = "partial", notes = "Covers instant file search, ETP/FTP and HTTP servers, file lists and batch rename, and adds disk usage and duplicate finding. It has fewer property columns, uses more memory on large indexes and is signed with a self-issued certificate, so SmartScreen may warn. Keep Everything if you need those columns or the lower memory use.", compared_on = "windows", checked = "2026-12-23" },
-  { name = "dupeguru", relation = "partial", notes = "Finds exact duplicates, similar images and similar file names. It has no Music mode that compares audio tags; keep dupeGuru to clean up a music library.", compared_on = "windows", checked = "2026-12-23" },
-  { name = "ncdu", relation = "partial", notes = "Has a terminal disk usage view and a graphical one. It cannot save a scan to open later or on another machine; keep ncdu if you rely on that.", compared_on = "linux", checked = "2026-12-23" },
+  "dupeguru",
+  "ncdu",
+  { name = "everything", relation = "partial", notes = "Covers instant $MFT search, multi-tab queries, Explorer context menu, portable mode, ETP/FTP and HTTP servers, file lists, batch rename, plus disk usage and duplicate finding (~345 MB at 6M objects). Missing specialized media/EXIF property columns, and uses a self-issued Windows cert so SmartScreen may warn. Keep Everything if you need deep media metadata columns.", compared_on = "windows", checked = "2026-12-24" },
 ]
 
 [install.windows]

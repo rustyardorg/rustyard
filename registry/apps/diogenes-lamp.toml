@@ -1,0 +1,6 @@
+name = "DiogenesLamp"
+repository = "https://github.com/yungSNAT/DiogenesLamp"
+category = "productivity"
+binaries = ["lamp"]
+unofficial = "Yupoo"
+keywords = ["catalog", "scraper", "taobao", "tmall", "weidian", "covers", "infinite-scroll", "local-first"]

@@ -9,6 +9,8 @@ const OFFLINE: &str = "registry_url = \"http://offline.invalid/index.json\"\n";
 const GARBAGE: &str = "id = [not toml";
 const NOTE: &str = "The old names could not be moved";
 const DEADLINE: Duration = Duration::from_secs(60);
+// EXTERNAL: on Linux, rustls refuses to start without a trusted root, and a build sandbox has none.
+const TEST_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/test-root.pem");
 
 // EXTERNAL: `cargo install --list` prints `eza v99.0.0:`, and `brew list --versions` prints `eza 99.0.0`.
 #[cfg(windows)]
@@ -137,6 +139,7 @@ impl Home {
             .env("RUSTYARD_HOME", &self.0)
             .env("PATH", self.stubs())
             .env("PATHEXT", ".EXE;.CMD")
+            .env("SSL_CERT_FILE", TEST_ROOT)
             .env("HTTPS_PROXY", "http://127.0.0.1:9")
             .env("https_proxy", "http://127.0.0.1:9")
             .env_remove("NO_PROXY")

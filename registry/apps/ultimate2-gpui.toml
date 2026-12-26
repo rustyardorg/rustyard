@@ -1,0 +1,13 @@
+name = "8BitDo Ultimate 2 Configurator"
+repository = "https://github.com/oguzkaganeren/8bitdo-ultimate2-linux-rs"
+description = "Native Linux desktop configurator and CLI for 8BitDo Ultimate 2 controllers built with Rust and GPUI Kit."
+icon = "https://raw.githubusercontent.com/oguzkaganeren/8bitdo-ultimate2-linux-rs/HEAD/assets/icons/256x256.png"
+category = "system"
+gui = true
+binaries = ["ultimate2-gpui"]
+keywords = ["8bitdo", "gamepad", "controller", "hidraw", "macros", "rgb", "gyro", "linux", "gpui"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "8bitdo-ultimate2-linux-rs-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]

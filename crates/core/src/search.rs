@@ -1,5 +1,5 @@
 use crate::features::{Feature, Named, State, Vocabulary, state_of};
-use crate::manifest::{Kind, Relation};
+use crate::manifest::{Alternative, Kind, Relation};
 use crate::platform::Os;
 use crate::registry::{App, Incumbent, Index, normal_form, normalize, normalizes_to, normalizes_to_start};
 use frizbee::{Config, Matcher};
@@ -158,7 +158,7 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
             let (score, replaces) = match &wanted {
                 Some(_) if whole > 0 => (whole + WHOLE_ON_TOP, whole_replaces),
                 Some(wanted) => wanted.score(&words[at]),
-                None if whole > 0 => (whole, whole_replaces),
+                None if whole > START_OF_ALIAS => (whole, whole_replaces),
                 None => {
                     let base = by_one_word(app, &one_word);
                     let words = one_term.as_ref().map(|_| AppWords::new(&incumbents, app, os));
@@ -171,7 +171,11 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
                     } else {
                         0
                     };
-                    (score.max(part), None)
+                    if whole > score.max(part) {
+                        (whole, whole_replaces)
+                    } else {
+                        (score.max(part), None)
+                    }
                 }
             };
             (score > 0).then_some(Hit { app, score, replaces })
@@ -188,6 +192,8 @@ fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>) -> (Vec<Hit
 const PART_OF_NAME: i64 = 60;
 
 const WHOLE_ON_TOP: i64 = 1000;
+
+const OWN_NAME: i64 = 1100;
 
 pub(crate) fn words_of(query: &str) -> impl Iterator<Item = String> + '_ {
     query
@@ -257,7 +263,9 @@ fn whole_query(incumbents: &Incumbents, app: &App, q: &str) -> (i64, Option<(Str
     let name = normal_form(&app.manifest.name);
     let id = normal_form(app.id());
     let is_binary = app.manifest.binaries.iter().any(|b| normalizes_to(b, q));
-    let name_score = if name == q || id == q || is_binary {
+    let name_score = if name == q || id == q {
+        OWN_NAME
+    } else if is_binary {
         900
     } else if name.starts_with(q) || id.starts_with(q) {
         700
@@ -288,7 +296,24 @@ fn whole_query(incumbents: &Incumbents, app: &App, q: &str) -> (i64, Option<(Str
         score = keyword_score;
         replaces = None;
     }
+    if score == 0
+        && let Some(alt) = replaces_an_alias_that_starts(incumbents, app, q)
+    {
+        score = START_OF_ALIAS;
+        replaces = Some((label(incumbents.get(alt.name()), alt.name()), alt.relation()));
+    }
     (score, replaces.map(|(label, relation)| (label.to_string(), relation)))
+}
+
+const START_OF_ALIAS: i64 = 90;
+
+fn replaces_an_alias_that_starts<'a>(incumbents: &Incumbents, app: &'a App, q: &str) -> Option<&'a Alternative> {
+    app.manifest.alternatives_to.iter().find(|alt| {
+        q.len() >= 3
+            && incumbents
+                .get(alt.name())
+                .is_some_and(|inc| inc.aliases.iter().any(|alias| normalizes_to_start(alias, q)))
+    })
 }
 
 fn name_contains(app: &App, q: &str) -> bool {
@@ -960,6 +985,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
         return Vec::new();
     }
     let typos = if len < 7 { 1 } else { 2 };
+    let longest = len + usize::from(typos);
     let mut matcher = Matcher::new(q, &Config::default().max_typos(Some(typos)));
     let perfect = matcher.match_one(q, 0).map_or(0, |m| i64::from(m.score));
     index
@@ -970,7 +996,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
             let names = [m.name.as_str(), app.id()]
                 .into_iter()
                 .chain(m.binaries.iter().map(String::as_str));
-            let own = closest(&mut matcher, perfect, names);
+            let own = closest(&mut matcher, perfect, longest, names);
             let replaced = m
                 .alternatives_to
                 .iter()
@@ -979,7 +1005,7 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
                     let names = std::iter::once(alt.name())
                         .chain(inc.map(|i| i.name.as_str()))
                         .chain(inc.into_iter().flat_map(|i| i.aliases.iter().map(String::as_str)));
-                    (closest(&mut matcher, perfect, names), alt, inc)
+                    (closest(&mut matcher, perfect, longest, names), alt, inc)
                 })
                 .max_by_key(|(score, alt, _)| (*score, alt.relation() == Relation::Direct))
                 .filter(|(score, ..)| *score > own);
@@ -999,9 +1025,11 @@ fn misspelled<'a>(index: &'a Index, incumbents: &Incumbents, q: &str) -> Vec<Hit
         .collect()
 }
 
-fn closest<'n>(matcher: &mut Matcher, perfect: i64, names: impl Iterator<Item = &'n str>) -> i64 {
+fn closest<'n>(matcher: &mut Matcher, perfect: i64, longest: usize, names: impl Iterator<Item = &'n str>) -> i64 {
     names
-        .filter_map(|n| matcher.match_one(normal_form(n).as_ref(), 0))
+        .map(normal_form)
+        .filter(|n| n.chars().count() <= longest)
+        .filter_map(|n| matcher.match_one(n.as_ref(), 0))
         .map(|m| i64::from(m.score))
         .filter(|&score| score * 10 >= perfect * 7)
         .max()
@@ -1011,6 +1039,7 @@ fn closest<'n>(matcher: &mut Matcher, perfect: i64, names: impl Iterator<Item = 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::Alternative;
     use crate::registry::{Index, bundled};
 
     fn index() -> Index {
@@ -1055,6 +1084,13 @@ mod tests {
             es.contains(&"meilisearch".to_string()) && es.contains(&"quickwit".to_string()),
             "{es:?}"
         );
+    }
+
+    #[test]
+    fn a_program_is_found_while_another_of_its_names_is_typed() {
+        for typed in ["visual studio", "visual studio c", "visual studio cod"] {
+            assert_eq!(top(typed), top("visual studio code"), "{typed}");
+        }
     }
 
     #[test]
@@ -1147,6 +1183,15 @@ mod tests {
     }
 
     #[test]
+    fn a_much_longer_name_is_not_a_misspelling() {
+        let mut idx = index();
+        idx.apps.retain(|app| app.id() == "ripgrep");
+        idx.apps[0].manifest.alternatives_to = vec![Alternative::Name("StartAllBack".into())];
+        assert!(search(&idx, "slack", None).is_empty());
+        assert_eq!(search(&idx, "startalback", None).len(), 1);
+    }
+
+    #[test]
     fn misspellings_do_not_change_what_already_matches() {
         let idx = index();
         let names: Vec<&str> = search(&idx, "zed", None).iter().map(|h| h.app.id()).collect();
@@ -1230,6 +1275,19 @@ mod tests {
             (none.clone(), vec!["search".into(), "replace".into()])
         );
         assert_eq!(wanted(&idx, "sync sync"), (none, vec!["sync".into()]));
+    }
+
+    #[test]
+    fn an_app_comes_before_what_replaces_it_when_its_own_name_is_typed() {
+        let mut idx = index();
+        let fd = idx.apps.iter_mut().find(|a| a.id() == "fd").unwrap();
+        fd.manifest.alternatives_to = vec![Alternative::Name("ripgrep".into())];
+        let ids = |q: &str| -> Vec<String> {
+            let hits = search(&idx, q, None);
+            hits.iter().take(2).map(|h| h.app.id().to_string()).collect()
+        };
+        assert_eq!(ids("ripgrep"), ["ripgrep", "fd"]);
+        assert_eq!(ids("ripgrep alternative")[0], "fd");
     }
 
     #[test]

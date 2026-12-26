@@ -1,0 +1,7 @@
+name = "aisw"
+repository = "https://github.com/burakdede/aisw"
+description = "Switches between accounts for Claude Code, Codex CLI and other coding agents."
+category = "development"
+
+[packages]
+cargo = "aisw"

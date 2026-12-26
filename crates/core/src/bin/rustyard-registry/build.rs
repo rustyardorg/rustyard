@@ -5,7 +5,7 @@ use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
 use super::resolve::resolve_each;
 use super::validate::{features, validate, without_blocked};
-use super::{advisories, review, verified};
+use super::{advisories, review, rolling, verified};
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
@@ -32,6 +32,9 @@ pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
     let mut known = previous.manifest.clone();
     known.unofficial.clone_from(&previous.meta.unofficial);
     known.keywords.clone_from(&previous.meta.keywords);
+    for (os, o) in &mut known.install {
+        o.emulation = !previous.meta.native_only.contains(os);
+    }
     known == *m
 }
 
@@ -127,7 +130,8 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         &mut advisories::GitHub,
         &mut advisories::CratesIo::default(),
     );
-    apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
+    let followed = rolling::accept_rebuilds(&policy, &resolved, &before, &mut rolling::GitHub, &mut alerts);
+    apps.extend(reconcile(resolved, &before, &followed, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
     }
@@ -217,6 +221,23 @@ mod tests {
         assert!(same_manifest(&prev, &m));
         m.keywords.push("voice".into());
         assert!(!same_manifest(&prev, &m));
+    }
+
+    #[test]
+    fn an_entry_is_built_again_when_emulation_changes() {
+        let install = |emulation: &str| {
+            Manifest::parse(
+                &format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n[install.windows]\ntype = \"zip\"\n{emulation}"),
+                "x",
+            )
+            .unwrap()
+        };
+        let (usual, native) = (install(""), install("emulation = false"));
+        let mut prev = app("v1", Some(1), Some(9), &[]);
+        prev.manifest = serde_json::from_value(serde_json::to_value(&native).unwrap()).unwrap();
+        prev.meta.native_only = native.native_only();
+        assert!(same_manifest(&prev, &native));
+        assert!(!same_manifest(&prev, &usual));
     }
 
     #[test]
