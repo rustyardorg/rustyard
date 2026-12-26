@@ -664,6 +664,7 @@ impl Rustyard {
             Some(Progress::Download { .. }) => (0.2, "Downloading".into()),
             Some(Progress::Verify) => (0.85, "Checking".into()),
             Some(Progress::Extract | Progress::Install) => (0.92, "Installing".into()),
+            Some(Progress::Output(Output { fraction: Some(f), .. })) => (*f, format!("{:.0}%", f * 100.0)),
             _ => (
                 0.06,
                 self.busy

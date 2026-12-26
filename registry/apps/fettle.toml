@@ -1,0 +1,14 @@
+name = "Fettle"
+repository = "https://github.com/fettle-page/fettle"
+description = "A check-up for Windows PCs, printed as a receipt you can read: plain-words verdicts on disks, battery, memory, Windows, startup apps, graphics, devices, crashes and network. It only reads and changes nothing."
+category = "system"
+icon = "https://raw.githubusercontent.com/fettle-page/fettle/HEAD/apps/windows/ui/img/icon.png"
+gui = true
+keywords = ["hardware", "diagnostics", "pc health", "ssd", "smart", "ram", "blue screen", "drivers", "system information"]
+
+[packages]
+winget = "Fettle.Fettle"
+
+[install.windows]
+type = "winget"
+package = "Fettle.Fettle"

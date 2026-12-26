@@ -1,0 +1,9 @@
+name = "Miniter"
+repository = "https://github.com/mlm-games/Miniter"
+description = "A video editor for trimming and joining clips."
+category = "productivity"
+gui = true
+
+[install.linux]
+type = "appimage"
+asset_pattern = "miniter-*.AppImage"

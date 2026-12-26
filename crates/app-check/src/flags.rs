@@ -1,4 +1,5 @@
 use crate::collect::{self, Priority};
+use crate::included::included;
 use crate::{Check, FLAGS, Outcome};
 use std::path::Path;
 
@@ -80,15 +81,18 @@ const DECODE_AND_RUN: &[(&str, &[&str])] = &[
 
 pub fn check(src: &Path) -> Check {
     let collect::Tree { files: paths, links } = collect::walk(src);
-    let macro_dirs = collect::macro_dirs(src, &paths);
+    let sources = collect::Sources {
+        macro_dirs: collect::macro_dirs(src, &paths),
+        included: included(src, &paths),
+    };
     let mut found = Vec::new();
-    let mut missed: Vec<String> = collect::unread_links(src, &links, &macro_dirs)
+    let mut missed: Vec<String> = collect::unread_links(src, &links, &sources.macro_dirs)
         .iter()
         .map(|l| format!("`{}` (a link)", crate::plain(l)))
         .collect();
     let mut read = 0;
     for rel in &paths {
-        let Some(priority) = collect::priority(rel, &macro_dirs) else {
+        let Some(priority) = sources.priority(rel) else {
             continue;
         };
         let name = rel.to_string_lossy().replace('\\', "/");
@@ -101,7 +105,7 @@ pub fn check(src: &Path) -> Check {
             Ok(texts) => {
                 read += 1;
                 for text in texts {
-                    found.extend(scan(&name, &text, &priority));
+                    found.extend(scan(&name, &text, &priority, sources.is_rust(rel)));
                 }
             }
             Err(why) => missed.push(format!("`{}` ({why})", crate::plain(&name))),
@@ -172,9 +176,8 @@ fn judge(read: usize, found: &[String], missed: &[String]) -> Check {
     Check::new(FLAGS, Outcome::Human, detail)
 }
 
-fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
+fn scan(name: &str, text: &str, priority: &Priority, rust: bool) -> Vec<String> {
     let lower = name.to_ascii_lowercase();
-    let rust = lower.ends_with(".rs");
     let script = [".sh", ".bash", ".ps1", ".bat", ".cmd"]
         .iter()
         .any(|e| lower.ends_with(e))
@@ -189,7 +192,7 @@ fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
     for (i, line) in text.lines().enumerate() {
         let at = || format!("`{}:{}`", crate::plain(name), i + 1);
         if (rust || script)
-            && let Some(e) = EXFIL.iter().find(|e| line.contains(*e))
+            && let Some(e) = EXFIL.iter().find(|e| names_site(line, e))
         {
             out.push(format!("{}: sends to {e}", at()));
         }
@@ -240,6 +243,14 @@ const IMAGES: &[&str] = &[
     "AAABAA",
 ];
 
+fn names_site(line: &str, site: &str) -> bool {
+    let is_host = site.contains('.') && !site.contains('/');
+    line.match_indices(site).any(|(at, _)| {
+        let next = line[at + site.len()..].chars().next();
+        !is_host || !next.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
 fn longest_blob(line: &str) -> usize {
     let mut best = 0;
     let mut run = 0;
@@ -259,7 +270,7 @@ mod tests {
     use super::*;
 
     fn flags(name: &str, text: &str, p: Priority) -> Vec<String> {
-        scan(name, text, &p)
+        scan(name, text, &p, name.ends_with(".rs"))
     }
 
     #[test]
@@ -270,6 +281,31 @@ mod tests {
         assert!(f[0].contains("`src/sync.rs:1`: sends to discord.com/api/webhooks"));
         assert!(f[1].contains("credentials store (Login Data)"));
         assert!(flags("src/x.rs", "let u = \"https://webhook.site/abc\";", Priority::Other).len() == 1);
+    }
+
+    #[test]
+    fn a_field_that_starts_like_an_upload_site_is_not_one() {
+        let count = |line: &str| flags("src/x.rs", line, Priority::Other).len();
+        for line in [
+            "if doc.text() != Some(&transfer.shown[to]) {",
+            "transfer.shutdown();",
+            "self.interact.shape",
+        ] {
+            assert_eq!(count(line), 0, "{line}");
+        }
+        for line in [
+            "\"https://transfer.sh/x\"",
+            "\"transfer.sh\"",
+            "curl transfer.sh:443",
+            "\"https://a.ngrok.io\"",
+            "let host = \"transfer.sh\"; transfer.shown = true;",
+            "transfer.shown = true; let host = \"transfer.sh\";",
+            "\"https://requestbin.com/x\"",
+            "\"https://requestbins.example\"",
+            "\"https://pastebin.com/raw/x\"",
+        ] {
+            assert_eq!(count(line), 1, "{line}");
+        }
     }
 
     #[test]
@@ -374,6 +410,18 @@ mod tests {
             c.detail,
             "No red flag in 1 files. Could not read 1: `src/big.rs` (too large).",
         );
+    }
+
+    #[test]
+    fn a_file_rust_code_includes_is_read_as_rust() {
+        let dir = repo(&[
+            ("build.rs", b"include!(\"gen.txt\");"),
+            ("gen.txt", b"use std::net::TcpStream;"),
+            ("notes.txt", STEALS.as_bytes()),
+        ]);
+        let c = check(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(c.detail, "`gen.txt:1`: reaches the network while compiling (std::net)");
     }
 
     const DECODE_RUN: &str = "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)))\r\n";

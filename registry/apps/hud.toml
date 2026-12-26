@@ -1,0 +1,4 @@
+name = "hud"
+repository = "https://github.com/cong-or/hud"
+description = "Finds code that blocks Tokio worker threads, with eBPF and without changes to your program."
+category = "development"

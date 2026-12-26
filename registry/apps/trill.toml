@@ -1,0 +1,11 @@
+name = "trill"
+repository = "https://github.com/junaydirfan/trill"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/junaydirfan/trill/HEAD/assets/icon.png"
+unofficial = "Spotify"
+alternatives_to = [
+  { name = "spotify", relation = "partial", notes = "A terminal client; needs Spotify Premium and a free Soloist key from Spotify's developer dashboard. Missing: podcasts (see hark). Not made or approved by Spotify: it uses the private API the official apps use, so it can stop working when Spotify changes it, and Spotify could restrict accounts that use it. Keep Spotify for podcasts. Compared from both apps' documentation, not by running them.", compared_on = "linux", checked = "2026-12-24" },
+]
+
+[packages]
+cargo = "trill"

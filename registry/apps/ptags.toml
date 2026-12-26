@@ -1,0 +1,7 @@
+name = "ptags"
+repository = "https://github.com/dalance/ptags"
+description = "Runs Universal Ctags in parallel for a Git repository. Needs ctags."
+category = "development"
+
+[packages]
+cargo = "ptags"

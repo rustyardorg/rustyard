@@ -1,0 +1,22 @@
+name = "vidmerger"
+repository = "https://github.com/tgotwig/vidmerger"
+description = "Merges video and audio files into one. Needs FFmpeg."
+category = "terminal"
+
+[packages]
+cargo = "vidmerger"
+
+[install.windows]
+type = "binary"
+asset_pattern = "vidmerger.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "vidmerger-mac.tar.gz"
+arches = ["aarch64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "vidmerger-linux.tar.gz"
+arches = ["x86_64"]

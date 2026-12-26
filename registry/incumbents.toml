@@ -501,6 +501,12 @@ aliases = ["GeForce Experience", "ShadowPlay", "NVIDIA Instant Replay"]
 apps = ["NVIDIA App", "GeForce Experience"]
 
 [[incumbent]]
+id = "medal"
+name = "Medal"
+aliases = ["Medal.tv", "MedalTV"]
+apps = ["Medal"]
+
+[[incumbent]]
 id = "obsidian"
 name = "Obsidian"
 commands = ["obsidian"]
@@ -2327,3 +2333,47 @@ name = "PopClip"
 maker = "Pilotmoon Software"
 apps = ["PopClip"]
 os = ["macos"]
+
+[[incumbent]]
+id = "nm-applet"
+name = "NetworkManager applet"
+aliases = ["network-manager-applet", "nm-connection-editor", "network-manager-gnome"]
+commands = ["nm-applet", "nm-connection-editor"]
+apps = ["Advanced Network Configuration"]
+os = ["linux"]
+
+[[incumbent]]
+id = "terraria"
+name = "Terraria"
+maker = "Re-Logic"
+apps = ["Terraria"]
+
+[[incumbent]]
+id = "craft-the-world"
+name = "Craft The World"
+maker = "Dekovir"
+apps = ["Craft The World"]
+os = ["windows", "macos"]
+
+[[incumbent]]
+id = "grok-bot"
+name = "Grok Bot"
+maker = "xAI"
+
+[[incumbent]]
+id = "claude-duet"
+name = "Claude Duet"
+maker = "Anthropic"
+
+[[incumbent]]
+id = "openai-dots"
+name = "OpenAI Dots"
+maker = "OpenAI"
+
+[[incumbent]]
+id = "trafficmonitor"
+name = "TrafficMonitor"
+maker = "zhongyang219"
+aliases = ["traffic monitor"]
+apps = ["TrafficMonitor"]
+os = ["windows"]

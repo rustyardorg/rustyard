@@ -49,7 +49,7 @@ impl OwnRun {
             Some(Progress::Run(cmd)) => self.command = Some(cmd),
             Some(Progress::Output(out)) => self.output = out,
             Some(Progress::Download { done, total }) => {
-                self.output.fraction = (total > 0).then(|| (done as f64 / total as f64) as f32);
+                self.output.fraction = (total > 0).then_some((done as f64 / total as f64) as f32);
                 self.output.step = if total > 0 {
                     format!("Downloading {} of {}", mb(done), mb(total))
                 } else {

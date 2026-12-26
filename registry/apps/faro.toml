@@ -1,0 +1,38 @@
+name = "Faro"
+repository = "https://github.com/jhd3197/Faro"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/jhd3197/Faro/HEAD/src-tauri/icons/icon.png"
+gui = true
+keywords = ["sftp", "ftp", "s3", "webdav", "ssh", "file transfer"]
+alternatives_to = [
+  { name = "filezilla", relation = "partial",
+    notes = "Has a dual-pane file browser, a transfer queue and SFTP, FTP and explicit FTPS, and imports FileZilla's saved sites. Missing: implicit FTPS. Keep FileZilla if your server needs it. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+  { name = "winscp", relation = "partial",
+    notes = "Has a dual-pane browser with folder sync, remote editing, SFTP, FTP, S3 and WebDAV, and its own command line. Missing: WinSCP's .NET assembly and its scripts. Keep WinSCP if you automate transfers with those. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+  { name = "putty", relation = "partial",
+    notes = "Has SSH terminals with tabs and imports PuTTY sessions. Missing: serial and Telnet connections, and SSH port forwarding. Keep PuTTY if you use those. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+  { name = "termius", relation = "partial",
+    notes = "Has saved SSH connections, terminals and SFTP on the desktop, without an account. Missing: phone apps, SSH port forwarding, and vaults synced between devices or a team. Keep Termius if you need those. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Faro_*_x64-setup.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Faro_*_universal.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Faro_*_amd64.AppImage"
+arches = ["x86_64"]

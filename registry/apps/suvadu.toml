@@ -1,0 +1,17 @@
+name = "Suvadu"
+repository = "https://github.com/AppachiTech/suvadu"
+description = "Searchable shell history that also records commands run by AI agents."
+category = "terminal"
+
+[packages]
+cargo = "suvadu"
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "suv-macos-*.tar.gz"
+arches = ["aarch64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "suv-linux-*.tar.gz"
+arches = ["x86_64"]

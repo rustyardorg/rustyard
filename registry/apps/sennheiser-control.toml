@@ -1,0 +1,13 @@
+name = "Sennheiser Control"
+repository = "https://github.com/oguzkaganeren/Sennheiser-Control"
+description = "Linux desktop controller for Sennheiser Bluetooth headphones and earbuds (MOMENTUM, ACCENTUM) over local GAIA v3 RFCOMM."
+icon = "https://raw.githubusercontent.com/oguzkaganeren/Sennheiser-Control/HEAD/assets/sennheiser-control.png"
+category = "system"
+gui = true
+binaries = ["sennheiser-control"]
+keywords = ["sennheiser", "momentum", "bluetooth", "headphones", "anc", "equalizer", "gaia", "audio", "linux"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "sennheiser-control-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]

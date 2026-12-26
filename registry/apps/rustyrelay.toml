@@ -1,0 +1,23 @@
+name = "RustyRelay"
+repository = "https://github.com/Sujalx77/RustyRelay"
+category = "productivity"
+description = "Stream live PC audio to an Android phone or a web browser over Wi-Fi or USB."
+icon = "https://raw.githubusercontent.com/Sujalx77/RustyRelay/HEAD/docs/assets/logo.png"
+keywords = ["audio", "streaming", "music", "android", "low-latency"]
+binaries = ["rustyrelay"]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "RustyRelay-Setup-*-win64.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "RustyRelay-macos-*.tar.gz"
+arches = ["aarch64", "x86_64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "RustyRelay-linux-x86_64.tar.gz"
+arches = ["x86_64"]

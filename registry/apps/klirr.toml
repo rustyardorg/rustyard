@@ -1,0 +1,7 @@
+name = "klirr"
+repository = "https://github.com/Sajjon/klirr"
+description = "Creates PDF invoices for services and expenses from the command line."
+category = "productivity"
+
+[packages]
+cargo = "klirr"
