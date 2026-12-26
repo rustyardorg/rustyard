@@ -1,0 +1,10 @@
+name = "RustyRAR"
+repository = "https://github.com/Sujalx77/Rustyrar"
+category = "system"
+gui = true
+keywords = ["archives", "rar", "zip", "7z", "compression", "tauri"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "RustyRAR-*-windows-x64-setup.exe"
+arches = ["x86_64"]
