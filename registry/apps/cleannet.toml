@@ -1,0 +1,19 @@
+name = "CleanNet"
+repository = "https://github.com/habitual69/CleanNet"
+description = "Blocks ads, trackers and malicious sites in every browser and app through a local proxy, with filter lists, DNS protection, optional HTTPS filtering and parental control."
+alternatives_to = [
+  { name = "adguard", relation = "partial", notes = "Filters every app that uses the system proxy with AdGuard-syntax filter lists, user rules, DNS protection, optional HTTPS filtering, parental control and a companion browser extension. Missing: a network driver, so apps that ignore the system proxy are not filtered; signed installers; and commercial support. To filter inside HTTPS pages you install its root certificate, which lets CleanNet read and change your encrypted web traffic on your computer. Without it, HTTPS sites are blocked by domain only. Remove the certificate in CleanNet's settings before you uninstall the app. Keep AdGuard if you need filtering below the proxy level or a supported product. Compared from both projects' documentation, not by running them side by side.", compared_on = "windows", checked = "2026-12-22" },
+]
+category = "system"
+gui = true
+keywords = ["adblock", "ad blocker", "tracker blocker", "parental control", "content filter", "privacy"]
+
+[install.windows]
+type = "msi"
+asset_pattern = "CleanNet_*_x64_en-US.msi"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "CleanNet_*.AppImage"
+arches = ["x86_64"]
