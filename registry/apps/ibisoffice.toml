@@ -1,0 +1,25 @@
+name = "ibisOffice"
+repository = "https://github.com/ibisjp/ibis-office"
+category = "productivity"
+gui = true
+alternatives_to = [
+  { name = "microsoft-word", relation = "partial", notes = "Opens, edits and saves .docx files, with track changes and comments. Macros in documents are kept but not run. Compared from its documentation, not by running it.", checked = "2026-12-26" },
+  { name = "excel", relation = "partial", notes = "Opens, edits and saves .xlsx files, with over 500 worksheet functions and PivotTables. Running a workbook's VBA macros is experimental. Compared from its documentation, not by running it.", checked = "2026-12-26" },
+  { name = "powerpoint", relation = "partial", notes = "Opens, edits and saves .pptx files, with slide masters, speaker notes and handouts. Compared from its documentation, not by running it.", checked = "2026-12-26" },
+]
+keywords = ["office", "docx", "xlsx", "pptx", "word", "excel", "powerpoint", "spreadsheet", "presentation"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "ibisOffice-*-Windows.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "zip"
+asset_pattern = "ibisOffice-*-macOS.zip"
+arches = ["aarch64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "ibisOffice-*-Linux.AppImage"
+arches = ["x86_64"]

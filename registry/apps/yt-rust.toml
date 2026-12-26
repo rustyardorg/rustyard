@@ -1,0 +1,7 @@
+name = "yt-rust"
+repository = "https://github.com/Genesfi/yt-rust"
+description = "A desktop YouTube client without a browser engine for the pages. Unofficial: it uses YouTube's private interface, so it can stop working when YouTube changes it."
+category = "productivity"
+gui = true
+unofficial = "YouTube"
+keywords = ["youtube", "video", "mpv"]
