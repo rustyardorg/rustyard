@@ -368,6 +368,19 @@ mod tests {
     }
 
     #[test]
+    fn a_job_that_runs_again_does_not_hide_its_new_artifact() {
+        let workflow = include_str!("../../../.github/workflows/review.yml");
+        let uploads: Vec<&str> = workflow
+            .split("- uses: ")
+            .filter(|step| step.starts_with("actions/upload-artifact@") && step.contains("\n        id: upload\n"))
+            .collect();
+        assert_eq!(uploads.len(), 5);
+        for step in uploads {
+            assert!(step.contains("-${{ github.run_attempt }}\n"), "{step}");
+        }
+    }
+
+    #[test]
     fn a_push_does_not_keep_a_verdict_without_a_source_review() {
         let workflow = include_str!("../../../.github/workflows/review.yml");
         let (start, _) = READ_ELSEWHERE.split_at("Not run yet: ".len());

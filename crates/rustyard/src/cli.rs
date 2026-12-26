@@ -397,8 +397,7 @@ fn resolve<'a>(index: &'a Index, name: &str, os: Os) -> Result<&'a registry::App
     }
     let norm = registry::normalize(name);
     if let Some(a) = index
-        .apps
-        .iter()
+        .every_app()
         .find(|a| registry::normalize(&a.manifest.name) == norm || a.manifest.binaries.iter().any(|b| b == name))
     {
         return Ok(a);
@@ -677,6 +676,9 @@ fn install_one(ctx: &Ctx, id: &str, yes: bool, adopt: bool, verb: &str, then: &s
     if yes && !adopt {
         refuse_unasked_adoption(&plan, then)?;
     }
+    if let Some(n) = ctx.index.language_note(app) {
+        say!("{n}");
+    }
     if !approve(app, &plan, yes, verb)? {
         return Ok(false);
     }
@@ -855,6 +857,7 @@ pub fn run(cmd: Command) -> Result<()> {
                     .map(|h| api::found_result(index, h, &found, &query))
                     .collect();
                 let mut v = serde_json::json!(api::List::new(index, items));
+                v["also"] = serde_json::json!(api::also(index, &query, usize::MAX));
                 v["features"] = serde_json::json!(api::features_asked(index, &found, &query));
                 return print_json(&v);
             }
@@ -899,6 +902,27 @@ pub fn run(cmd: Command) -> Result<()> {
             }
             if let Some(line) = unknown_line(index, &found, &query) {
                 say!("{line}");
+            }
+            for also in search::also(index, &query) {
+                let experimental = if also.section.experimental() {
+                    " (experimental)"
+                } else {
+                    ""
+                };
+                say!("\nAlso in {}{experimental}:", also.section.language);
+                for a in also.apps {
+                    let tags = if a.supports(ctx.host.platform.os) {
+                        String::new()
+                    } else {
+                        format!("not available for {}", ctx.host.platform.os.label())
+                    };
+                    say!(
+                        "{:<14} {:<55} {:>7}★  {tags}",
+                        a.id(),
+                        truncate(a.description(), 55),
+                        a.meta.stars
+                    );
+                }
             }
         }
         Command::Resolve { words, json } => {
@@ -947,6 +971,9 @@ pub fn run(cmd: Command) -> Result<()> {
             if let Some(n) = a.unofficial_note() {
                 say!("  {n}");
             }
+            if let Some(n) = ctx.index.language_note(a) {
+                say!("  {n}");
+            }
             if let Some(n) = a.partial_rust_note() {
                 say!("  {n}");
             }
@@ -969,8 +996,9 @@ pub fn run(cmd: Command) -> Result<()> {
                 say!("  License:    {l}");
             }
             say!(
-                "  Stars:      {}   Rust: {}% of code",
+                "  Stars:      {}   {}: {}% of code",
                 a.meta.stars,
+                a.language(),
                 a.meta.rust_percent
             );
             let p: Vec<_> = a.meta.platforms.iter().map(|o| o.label()).collect();

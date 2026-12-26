@@ -10,8 +10,10 @@ name: New app check
 # - review: which commit the release tag names, where its files came from
 #   (provenance) and which commit they were built from, who publishes it,
 #   whether its packages point to its repository, how old the release is and
-#   VirusTotal's verdict. VirusTotal is asked about new projects, and about
-#   files without proof of coming from the project's own CI.
+#   VirusTotal's verdict. VirusTotal is asked about every app that is not
+#   listed yet, and about a listed one that is a new project or whose files
+#   have no proof of coming from the project's own CI. Every file is sent
+#   before the first result is asked for, because its free requests are few.
 # - approve: a first-time contributor's workflow runs wait for a maintainer.
 #   This approves those of the checked commit, also when the last verdict is
 #   kept, but only for a pull request that adds manifests and at most the
@@ -85,6 +87,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled, closed]
 
 permissions: {}
+
+# Artifacts that a later job downloads have the attempt in their name. Of two
+# with one name in a run, download-artifact only sees the one with the highest
+# id, also when it is given the other's id, and GitHub's ids do not always go up.
 
 # Adding any other label must not cancel a check that is running.
 concurrency:
@@ -219,7 +225,7 @@ jobs:
         id: upload
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
         with:
-          name: review
+          name: review-${{ github.run_attempt }}
           path: out/
           retention-days: 7
 
@@ -293,7 +299,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: source-files
+          name: source-files-${{ github.run_attempt }}
           path: source-files.json
           retention-days: 7
 
@@ -368,7 +374,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: part-source
+          name: part-source-${{ github.run_attempt }}
           path: parts/source.json
           retention-days: 7
 
@@ -412,7 +418,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: part-inspect
+          name: part-inspect-${{ github.run_attempt }}
           path: parts/inspect.json
           retention-days: 7
 
@@ -450,7 +456,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: part-sandbox
+          name: part-sandbox-${{ github.run_attempt }}
           path: parts/sandbox.json
           retention-days: 7
       # What each run did, for a maintainer who wants more than the comment
@@ -458,7 +464,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.run.outputs.runs != ''
         with:
-          name: sandbox-traces
+          name: sandbox-traces-${{ github.run_attempt }}
           path: ${{ steps.run.outputs.runs }}
           retention-days: 7
           if-no-files-found: ignore

@@ -39,6 +39,16 @@ To run CI's check yourself first:
 GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check registry <id>
 ```
 
+### Add a Zig, Blood or Rattle app
+
+Rustyard is a store for Rust apps. Zig, Blood and Rattle each have a section of their own under **Beyond Rust**, and their apps do not count towards the Rust catalog. Add one the same way, with one more line in the manifest:
+
+```toml
+language = "Zig"
+```
+
+The checks are the same as for a Rust app, with the share of code measured in that language. [`registry/languages.toml`](registry/languages.toml) lists the languages. GitHub counts Rattle code as Rust, so a maintainer also adds a Rattle app's id to `confirmed` there after looking at its source.
+
 ### What CI rejects
 
 - Unknown fields. A manifest is data only, with no way to run scripts or commands.
@@ -87,7 +97,7 @@ A pull request that adds an app, points one at another repository, or changes wh
 | Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches, and every file was read. A match, a file over 2 MB or one that is not text is noted (⚠️) |
 | Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read. When it cannot tell, or a crate is missing, it shows ➖ and the app is listed as an Unverified build |
 | Source review | Once no other check has failed or waits, Claude reads the source at the release tag for signs of malware: build scripts, macros, install scripts, release workflows, code that uses the network, other programs or files, what each copied crate changes, the scripts and front-end code the app ships, code in C, C++, Objective-C, Swift, Go, Java and other compiled languages, and any file Rust code includes as source | Nothing looks like malware. Weaknesses, risky features and ordinary files it could not read are noted (⚠️). Suspicious code needs a maintainer (👀), and so do important files it could not read, which the comment names: build files, scripts, changed crates, macros, risky code (also in tests), Git submodules, programs kept in the repository, and source files that name one that is not there. Clear malware fails (❌) |
-| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched. Anything else is noted (⚠️). With no Linux x86-64 program, or none that starts, it shows ➖ |
+| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces-<attempt>` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched. Anything else is noted (⚠️). With no Linux x86-64 program, or none that starts, it shows ➖ |
 
 The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps, with every check passed, ⚠️ or ➖, is ready for a maintainer to merge. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
@@ -207,6 +217,8 @@ icon = "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/logo.png"
                              # (an `icons/` folder, `icon.png`, `<app>-icon.png`)
 binaries = ["rg"]            # programs to put on PATH (detected when left out)
 gui = true                   # a windowed app
+language = "Zig"             # when it is not Rust: a language in
+                             # registry/languages.toml
 kind = "application"         # or "library" / "framework": searchable, never installed
 unofficial = "Instagram"     # an unofficial client of this service
 keywords = ["slides", "pptx"]  # up to 12 words people search for that the name

@@ -5,6 +5,7 @@ use super::release_files::{linux_file, offered_files};
 use super::resolve::enrich;
 use super::source_commit;
 use rustyard_core::github;
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::{Manifest, Source};
 use rustyard_core::net;
 use rustyard_core::policy::{ESTABLISHED_DAYS, Policy, rfc3339};
@@ -16,8 +17,8 @@ use std::time::{Duration, Instant};
 
 // EXTERNAL: VirusTotal's free API allows 4 requests a minute.
 const PACE: Duration = Duration::from_secs(15);
-const WAIT: Duration = Duration::from_secs(30);
-const POLLS: u32 = 12;
+const WAIT: Duration = Duration::from_secs(60);
+const POLLS: u32 = 8;
 
 // EXTERNAL: VirusTotal's free API also allows 500 requests a day, which every check and the registry build share.
 const REVIEW_REQUESTS: u32 = 160;
@@ -49,7 +50,9 @@ pub enum Verdict {
     Failed(String),
 }
 
-pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<String>, Verdict) {
+pub type Scanned = (Option<String>, Verdict);
+
+pub fn look_up_or_upload(file: &File, vt: &mut dyn Scanner) -> Scanned {
     if vt.spent() {
         return (file.sha256.clone(), Verdict::OutOfBudget);
     }
@@ -65,37 +68,51 @@ pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<Strin
             Err(e) => return (None, Verdict::Failed(e)),
         },
     };
-    let mut uploaded = false;
-    for i in 0..=polls {
-        if uploaded && vt.spent() {
-            return (Some(sha), Verdict::Pending);
+    let verdict = match vt.lookup(&sha) {
+        Ok(Lookup::Done(scan)) => Verdict::Done(scan),
+        Ok(Lookup::Pending) => Verdict::Pending,
+        Ok(Lookup::Unknown) => upload(file, bytes, vt),
+        Err(e) => failed(e, vt),
+    };
+    (Some(sha), verdict)
+}
+
+fn upload(file: &File, bytes: Option<Vec<u8>>, vt: &mut dyn Scanner) -> Verdict {
+    if vt.spent() {
+        return Verdict::OutOfBudget;
+    }
+    let bytes = match bytes.map_or_else(|| vt.download(&file.url), Ok) {
+        Ok(b) => b,
+        Err(e) => return Verdict::Failed(e),
+    };
+    match vt.upload(&file.name, &bytes) {
+        Ok(()) => Verdict::Pending,
+        Err(e) => failed(e, vt),
+    }
+}
+
+fn scan_files(files: &[File], vt: &mut dyn Scanner) -> Vec<Scanned> {
+    let mut scans: Vec<Scanned> = files.iter().map(|f| look_up_or_upload(f, vt)).collect();
+    for _ in 0..POLLS {
+        if vt.spent() || !scans.iter().any(|(_, v)| *v == Verdict::Pending) {
+            break;
         }
-        match vt.lookup(&sha) {
-            Ok(Lookup::Done(scan)) => return (Some(sha), Verdict::Done(scan)),
-            Ok(Lookup::Unknown) if !uploaded => {
-                if vt.spent() {
-                    return (Some(sha), Verdict::OutOfBudget);
-                }
-                let b = match bytes.take() {
-                    Some(b) => b,
-                    None => match vt.download(&file.url) {
-                        Ok(b) => b,
-                        Err(e) => return (Some(sha), Verdict::Failed(e)),
-                    },
-                };
-                if let Err(e) = vt.upload(&file.name, &b) {
-                    return (Some(sha), failed(e, vt));
-                }
-                uploaded = true;
+        vt.wait();
+        for (sha, verdict) in &mut scans {
+            let Some(sha) = sha.as_deref().filter(|_| *verdict == Verdict::Pending) else {
+                continue;
+            };
+            if vt.spent() {
+                break;
             }
-            Ok(_) => {}
-            Err(e) => return (Some(sha), failed(e, vt)),
-        }
-        if i < polls {
-            vt.wait();
+            match vt.lookup(sha) {
+                Ok(Lookup::Done(scan)) => *verdict = Verdict::Done(scan),
+                Ok(Lookup::Pending | Lookup::Unknown) => {}
+                Err(e) => *verdict = failed(e, vt),
+            }
         }
     }
-    (Some(sha), Verdict::Pending)
+    scans
 }
 
 fn failed(why: String, vt: &dyn Scanner) -> Verdict {
@@ -429,16 +446,16 @@ pub fn publisher(owner: &str, repo: &str, now: u64, gh: &mut dyn Lookups) -> Che
     }
 }
 
-struct Scanned {
+struct ScanCheck {
     check: Check,
     table: String,
     flagged: Vec<(String, Scan)>,
     sha256: Vec<String>,
 }
 
-impl Scanned {
-    fn nothing(check: Check) -> Scanned {
-        Scanned {
+impl ScanCheck {
+    fn nothing(check: Check) -> ScanCheck {
+        ScanCheck {
             check,
             table: String::new(),
             flagged: Vec::new(),
@@ -451,16 +468,16 @@ impl Scanned {
     }
 }
 
-fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> Scanned {
+fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> ScanCheck {
     if files.is_empty() {
-        return Scanned::nothing(Check::new(
+        return ScanCheck::nothing(Check::new(
             VIRUSTOTAL,
             Outcome::Unproven,
             "Not scanned: there is no file to scan, because it installs only through package managers.",
         ));
     }
-    let Some(vt) = vt else {
-        return Scanned::nothing(Check::new(
+    let Some(scanned) = scanned else {
+        return ScanCheck::nothing(Check::new(
             VIRUSTOTAL,
             Outcome::Human,
             "Not scanned: `VIRUSTOTAL_API_KEY` is not set.",
@@ -476,8 +493,7 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
     let mut engines = Engines::default();
     let mut scans = Vec::new();
     let mut sha256 = Vec::new();
-    for f in files {
-        let (sha, verdict) = scan_file(f, vt, POLLS);
+    for (f, (sha, verdict)) in files.iter().zip(scanned) {
         sha256.extend(sha.clone());
         if let Verdict::Done(s) = &verdict {
             engines.add(s.engines);
@@ -570,7 +586,7 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
             next_day
         }));
     }
-    Scanned {
+    ScanCheck {
         check,
         table,
         flagged: scans,
@@ -659,8 +675,8 @@ fn why_scan(
     }
 }
 
-fn not_needed() -> Scanned {
-    Scanned::nothing(Check::new(
+fn not_needed() -> ScanCheck {
+    ScanCheck::nothing(Check::new(
         VIRUSTOTAL,
         Outcome::Unproven,
         "Not scanned: Rustyard lists it already, and GitHub Actions made its files.",
@@ -688,13 +704,7 @@ pub struct PullRequest<'a> {
     pub number: Option<u64>,
 }
 
-#[derive(Clone, Copy)]
-pub struct Lists<'a> {
-    pub policy: &'a Policy,
-    pub flagged: &'a [Flagged],
-}
-
-fn new_entries(scanned: &Scanned, app: &App, list: &[Flagged], now: u64, number: Option<u64>) -> Option<String> {
+fn new_entries(scanned: &ScanCheck, app: &App, list: &[Flagged], now: u64, number: Option<u64>) -> Option<String> {
     let entries: Vec<Flagged> = scanned
         .flagged
         .iter()
@@ -727,29 +737,97 @@ fn new_entries(scanned: &Scanned, app: &App, list: &[Flagged], now: u64, number:
 }
 
 pub struct Services<'a> {
-    pub vt: Option<&'a mut dyn Scanner>,
     pub gh: &'a mut dyn Lookups,
     pub packages: &'a mut dyn PackageData,
 }
 
-pub fn review_one(
+pub struct Prepared {
+    review: AppReview,
+    unscanned: Option<Unscanned>,
+}
+
+struct Unscanned {
+    app: App,
+    files: Vec<File>,
+    needed: bool,
+}
+
+impl Prepared {
+    fn to_scan(&self) -> &[File] {
+        self.unscanned.as_ref().filter(|u| u.needed).map_or(&[], |u| &u.files)
+    }
+
+    fn finish(self, scanned: Option<Vec<Scanned>>, list: &[Flagged], now: u64, number: Option<u64>) -> AppReview {
+        let Prepared { mut review, unscanned } = self;
+        let Some(Unscanned { app, files, needed }) = unscanned else {
+            return review;
+        };
+        let scanned = if needed || files.is_empty() {
+            virustotal_check(&files, scanned, now)
+        } else {
+            not_needed()
+        };
+        review.notes = scanned.table.clone();
+        review
+            .notes
+            .push_str(&new_entries(&scanned, &app, list, now, number).unwrap_or_default());
+        let submission = Submission {
+            repo_id: app.meta.repo_id,
+            owner_id: app.meta.owner_id,
+            sha256: files
+                .iter()
+                .filter_map(|f| f.sha256.clone())
+                .chain(scanned.sha256.iter().cloned())
+                .collect(),
+        };
+        let detections = scanned.detections();
+        review
+            .checks
+            .push(flagged::compare(scanned.check, list, &submission, &detections));
+        review
+    }
+}
+
+pub fn scan_all(
+    prepared: Vec<Prepared>,
+    vt: Option<&mut dyn Scanner>,
+    list: &[Flagged],
+    now: u64,
+    number: Option<u64>,
+) -> Vec<AppReview> {
+    let files: Vec<File> = prepared.iter().flat_map(Prepared::to_scan).cloned().collect();
+    let mut scanned = vt.map(|vt| scan_files(&files, vt).into_iter());
+    prepared
+        .into_iter()
+        .map(|p| {
+            let its_own = scanned.as_mut().map(|s| s.by_ref().take(p.to_scan().len()).collect());
+            p.finish(its_own, list, now, number)
+        })
+        .collect()
+}
+
+pub fn prepare(
     dir: &Path,
     submitted: &Path,
-    lists: Lists<'_>,
+    languages: &Languages,
+    policy: &Policy,
     services: Services<'_>,
     now: u64,
     pr: PullRequest<'_>,
-) -> Option<AppReview> {
-    let Services { vt, gh, packages } = services;
+) -> Option<Prepared> {
+    let Services { gh, packages } = services;
     let stem = submitted.file_stem()?.to_str()?;
-    let failed = |what: String| AppReview {
-        id: stem.to_string(),
-        added: false,
-        markdown: format!("### `{}`\n\n", plain(stem)),
-        checks: vec![Check::new(MANIFEST, Outcome::Fail, plain(&what))],
-        notes: String::new(),
-        target: None,
-        maker: None,
+    let failed = |what: String| Prepared {
+        review: AppReview {
+            id: stem.to_string(),
+            added: false,
+            markdown: format!("### `{}`\n\n", plain(stem)),
+            checks: vec![Check::new(MANIFEST, Outcome::Fail, plain(&what))],
+            notes: String::new(),
+            target: None,
+            maker: None,
+        },
+        unscanned: None,
     };
     let manifest = match std::fs::read_to_string(submitted).map_err(|e| e.to_string()) {
         Ok(text) => match Manifest::parse(&text, stem) {
@@ -765,7 +843,7 @@ pub fn review_one(
     let added = base.is_none();
     let listed = is_listed(&manifest, base.as_ref());
     let title = format!("### `{}`\n\n", plain(&manifest.name));
-    let resolved = match enrich(manifest, lists.policy) {
+    let resolved = match enrich(manifest, languages, policy) {
         Ok(Some(r)) => r,
         Ok(None) => return Some(failed("Every recent release is blocked.".into())),
         Err(e) => return Some(failed(e)),
@@ -847,24 +925,6 @@ pub fn review_one(
         },
         packages,
     ));
-    let scanned = if scan.is_some() || files.is_empty() {
-        virustotal_check(&files, vt, now)
-    } else {
-        not_needed()
-    };
-    let mut notes = scanned.table.clone();
-    notes.push_str(&new_entries(&scanned, app, lists.flagged, now, pr.number).unwrap_or_default());
-    let submission = Submission {
-        repo_id: app.meta.repo_id,
-        owner_id: app.meta.owner_id,
-        sha256: files
-            .iter()
-            .filter_map(|f| f.sha256.clone())
-            .chain(scanned.sha256.iter().cloned())
-            .collect(),
-    };
-    let detections = scanned.detections();
-    checks.push(flagged::compare(scanned.check, lists.flagged, &submission, &detections));
     let linux = linux_file(&app.manifest, &app.meta.assets).map(|a| FileRef {
         sha256: files.iter().find(|f| f.url == a.url).and_then(|f| f.sha256.clone()),
         name: a.name,
@@ -874,12 +934,12 @@ pub fn review_one(
         .author
         .filter(|a| is_login(a) && made_by(a, owner, repo, tag, gh))
         .map(str::to_string);
-    Some(AppReview {
+    let review = AppReview {
         id: app.manifest.id.clone(),
         added,
         markdown: md,
         checks,
-        notes,
+        notes: String::new(),
         maker,
         target: Some(Target {
             owner: owner.to_string(),
@@ -897,6 +957,14 @@ pub fn review_one(
                     sha256: f.sha256.clone(),
                 })
                 .collect(),
+        }),
+    };
+    Some(Prepared {
+        review,
+        unscanned: Some(Unscanned {
+            needed: scan.is_some(),
+            app: resolved.app,
+            files,
         }),
     })
 }
@@ -1049,7 +1117,7 @@ pub(super) mod tests {
             answers: vec![Lookup::Done(scan(false))],
             ..FakeVt::default()
         };
-        let (sha, v) = scan_file(&file(Some(SHA)), &mut vt, 3);
+        let (sha, v) = look_up_or_upload(&file(Some(SHA)), &mut vt);
         assert_eq!((sha.as_deref(), v), (Some(SHA), Verdict::Done(scan(false))));
         assert_eq!((vt.lookups, vt.downloads, vt.uploads), (1, 0, 0));
     }
@@ -1060,8 +1128,8 @@ pub(super) mod tests {
             answers: vec![Lookup::Unknown, Lookup::Pending, Lookup::Done(scan(true))],
             ..FakeVt::default()
         };
-        let (_, v) = scan_file(&file(Some(SHA)), &mut vt, 5);
-        assert_eq!(v, Verdict::Done(scan(true)));
+        let scanned = scan_files(&[file(Some(SHA))], &mut vt);
+        assert_eq!(scanned, [(Some(SHA.to_string()), Verdict::Done(scan(true)))]);
         assert_eq!((vt.lookups, vt.downloads, vt.uploads), (3, 1, 1));
     }
 
@@ -1080,7 +1148,8 @@ pub(super) mod tests {
                 answers: vec![answer],
                 ..FakeVt::default()
             };
-            let s = virustotal_check(&[file(Some(SHA))], Some(&mut vt), 0);
+            let files = [file(Some(SHA))];
+            let s = virustotal_check(&files, Some(scan_files(&files, &mut vt)), 0);
             (s.check, s.table)
         };
         let (alone, _) = run(flagged(true, &["Microsoft Defender"]));
@@ -1119,7 +1188,7 @@ pub(super) mod tests {
         const NOW: u64 = 1_797_897_600;
         let mut app = test_support::app("v1.0.0", Some(1), Some(2), &[]);
         app.manifest.id = "tool".into();
-        let scanned = |by: &[&str], defender: bool| Scanned {
+        let scanned = |by: &[&str], defender: bool| ScanCheck {
             flagged: vec![(
                 "tool-setup.exe".into(),
                 Scan {
@@ -1129,7 +1198,7 @@ pub(super) mod tests {
                     ..scan(false)
                 },
             )],
-            ..Scanned::nothing(Check::new(VIRUSTOTAL, Outcome::Fail, "x"))
+            ..ScanCheck::nothing(Check::new(VIRUSTOTAL, Outcome::Fail, "x"))
         };
         let failed = scanned(&["APEX", "Microsoft Defender"], true);
         let text = new_entries(&failed, &app, &[], NOW, Some(7)).unwrap();
@@ -1235,7 +1304,7 @@ pub(super) mod tests {
             budget: Some(1),
             ..FakeVt::default()
         };
-        let c = virustotal_check(&files, Some(&mut vt), NOW).check;
+        let c = virustotal_check(&files, Some(scan_files(&files, &mut vt)), NOW).check;
         assert_eq!(c.outcome, Outcome::Wait);
         assert!(
             c.detail.starts_with("Not scanned yet: 1 of its 2 files."),
@@ -1250,7 +1319,7 @@ pub(super) mod tests {
             budget: Some(1),
             ..FakeVt::default()
         };
-        assert_eq!(scan_file(&files[0], &mut vt, 3).1, Verdict::OutOfBudget);
+        assert_eq!(look_up_or_upload(&files[0], &mut vt).1, Verdict::OutOfBudget);
         assert_eq!((vt.downloads, vt.uploads), (0, 0));
     }
 
@@ -1322,10 +1391,135 @@ pub(super) mod tests {
             answers: vec![Lookup::Unknown],
             ..FakeVt::default()
         };
-        let (sha, v) = scan_file(&file(None), &mut vt, 2);
+        let (sha, v) = scan_files(&[file(None)], &mut vt).remove(0);
         assert_eq!(v, Verdict::Pending);
         assert_eq!(sha.unwrap().len(), 64);
-        assert_eq!((vt.lookups, vt.downloads, vt.uploads), (3, 1, 1));
+        assert_eq!((vt.lookups, vt.downloads, vt.uploads), (1 + POLLS, 1, 1));
+    }
+
+    #[derive(Default)]
+    struct Analyses {
+        requests: Vec<String>,
+        uploaded: Vec<String>,
+        waits: usize,
+        ready_after: usize,
+        budget: Option<usize>,
+    }
+
+    impl Scanner for Analyses {
+        fn lookup(&mut self, sha256: &str) -> Result<Lookup, String> {
+            self.requests.push(format!("look up {sha256}"));
+            Ok(if !self.uploaded.iter().any(|u| u == sha256) {
+                Lookup::Unknown
+            } else if self.waits < self.ready_after {
+                Lookup::Pending
+            } else {
+                Lookup::Done(Scan {
+                    sha256: sha256.into(),
+                    ..scan(sha256 == "flagged")
+                })
+            })
+        }
+        fn download(&mut self, url: &str) -> Result<Vec<u8>, String> {
+            Ok(url.as_bytes().to_vec())
+        }
+        fn upload(&mut self, name: &str, _bytes: &[u8]) -> Result<(), String> {
+            self.requests.push(format!("upload {name}"));
+            self.uploaded.push(name.into());
+            Ok(())
+        }
+        fn wait(&mut self) {
+            self.waits += 1;
+        }
+        fn spent(&self) -> bool {
+            self.budget.is_some_and(|b| self.requests.len() >= b)
+        }
+    }
+
+    fn unknown(name: &str) -> File {
+        File {
+            name: name.into(),
+            url: format!("https://example.com/{name}"),
+            sha256: Some(name.into()),
+        }
+    }
+
+    #[test]
+    fn every_file_is_sent_before_the_first_result_is_asked_for() {
+        let files = [unknown("a"), unknown("b")];
+        let mut vt = Analyses {
+            ready_after: 1,
+            ..Analyses::default()
+        };
+        let scanned = scan_files(&files, &mut vt);
+        assert!(scanned.iter().all(|(_, v)| matches!(v, Verdict::Done(_))));
+        assert_eq!(
+            vt.requests,
+            [
+                "look up a",
+                "upload a",
+                "look up b",
+                "upload b",
+                "look up a",
+                "look up b"
+            ]
+        );
+
+        let mut vt = Analyses {
+            ready_after: 1,
+            budget: Some(5),
+            ..Analyses::default()
+        };
+        let verdicts: Vec<Verdict> = scan_files(&files, &mut vt).into_iter().map(|(_, v)| v).collect();
+        assert!(matches!(verdicts[..], [Verdict::Done(_), Verdict::Pending]));
+        assert_eq!(vt.requests.len(), 5);
+    }
+
+    #[test]
+    fn each_app_gets_the_results_of_its_own_files() {
+        let prepared = |id: &str, files: &[&str], needed: bool| Prepared {
+            review: AppReview {
+                id: id.into(),
+                added: true,
+                markdown: String::new(),
+                checks: Vec::new(),
+                notes: String::new(),
+                target: None,
+                maker: None,
+            },
+            unscanned: Some(Unscanned {
+                app: test_support::app("v1.0.0", Some(1), Some(2), &[]),
+                files: files.iter().map(|f| unknown(f)).collect(),
+                needed,
+            }),
+        };
+        let apps = || {
+            vec![
+                prepared("clean", &["a", "b"], true),
+                prepared("listed", &["c"], false),
+                prepared("packages", &[], true),
+                prepared("bad", &["d", "flagged"], true),
+            ]
+        };
+        let mut vt = Analyses::default();
+        let done = scan_all(apps(), Some(&mut vt), &[], NOW, None);
+        let outcomes: Vec<(&str, Outcome)> = done.iter().map(|a| (a.id.as_str(), a.checks[0].outcome)).collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("clean", Outcome::Pass),
+                ("listed", Outcome::Unproven),
+                ("packages", Outcome::Unproven),
+                ("bad", Outcome::Human),
+            ]
+        );
+        assert!(done[0].checks[0].detail.contains("any of its 2 files"));
+        assert!(done[3].checks[0].detail.contains("flags `flagged`"));
+        assert!(!vt.uploaded.contains(&"c".to_string()));
+
+        let without_key = scan_all(apps(), None, &[], NOW, None);
+        assert_eq!(without_key[0].checks[0].outcome, Outcome::Human);
+        assert!(without_key[0].checks[0].detail.contains("VIRUSTOTAL_API_KEY"));
     }
 
     fn manifest(repository: &str) -> Manifest {

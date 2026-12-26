@@ -39,6 +39,7 @@ GET {api}/v1/apps/ripgrep</code></pre>
 <li><code>/api/v1/apps/&lt;id&gt;.json</code>: one application with its release files and SHA-256 digests</li>
 <li><a href="{SITE}/api/v1/incumbents.json">/api/v1/incumbents.json</a>: programs Rustyard knows a replacement for</li>
 <li><a href="{SITE}/api/v1/categories.json">/api/v1/categories.json</a></li>
+<li><a href="{SITE}/api/v1/languages.json">/api/v1/languages.json</a></li>
 <li><a href="{SITE}/api/v1/features.json">/api/v1/features.json</a>: features apps can have, with how many apps are known to have each</li>
 <li><a href="{SITE}/api/v1/index.json">/api/v1/index.json</a>: the registry index Rustyard itself reads</li>
 <li><a href="{SITE}/api/v1/openapi.json">/api/v1/openapi.json</a>: OpenAPI description of all of the above</li>
