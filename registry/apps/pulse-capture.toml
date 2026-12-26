@@ -2,8 +2,8 @@ name = "Pulse Capture"
 repository = "https://github.com/YounesBDz/pulse-capture"
 category = "games"
 gui = true
-binaries = ["pulse-capture"]
-icon = "https://raw.githubusercontent.com/YounesBDz/pulse-capture/HEAD/apps/desktop/src-tauri/icons/icon.png"
+binaries = ["PulseCapture"]
+icon = "https://raw.githubusercontent.com/YounesBDz/pulse-capture/HEAD/assets/brand/icon.png"
 keywords = ["recorder", "game-capture", "nvenc", "wgc", "wasapi", "aac", "overlay", "instant-replay"]
 
 [install.windows]
