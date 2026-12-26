@@ -4,6 +4,7 @@ use crate::app_page::app_page;
 use crate::data_files::{APPS_BADGE, api_files, apps_badge, llms};
 use crate::get_page::get_page;
 use crate::home::home;
+use crate::languages::{self, language_page, languages_page};
 use crate::layout::{layout, with_script};
 use crate::people::{Faces, contributor_files, local_faces};
 use crate::pictures::{LOGO_NOTICES, local_icons, program_logos};
@@ -27,7 +28,7 @@ pub(super) fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_co
     local_icons(&mut index, out)?;
     let faces = local_faces(out);
     let mut pages = pages(&index, &faces, &Requests::read());
-    let mut not_found = not_found();
+    let mut not_found = languages::link_only_when_listed(&index, not_found());
     let scripts = match web {
         Some(dir) => Some([script(dir, out, "site")?, script(dir, out, "home")?]),
         None => None,
@@ -111,7 +112,7 @@ fn sitemap(index: &Index, pages: &[(String, String)]) -> String {
         let changed = path
             .strip_prefix("apps/")
             .and_then(|rest| rest.strip_suffix('/'))
-            .and_then(|id| index.apps.iter().find(|a| a.id() == id))
+            .and_then(|id| index.app(id))
             .and_then(app_date)
             .unwrap_or_else(|| day(&index.generated_at));
         let _ = writeln!(map, "<url><loc>{SITE}/{path}</loc><lastmod>{changed}</lastmod></url>");
@@ -175,7 +176,13 @@ pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(S
         ("why/".into(), why_page(index)),
         ("code-signing/".into(), signing_page()),
     ];
-    for app in &index.apps {
+    if !index.sections.is_empty() {
+        out.push((languages::PATH.into(), languages_page(index)));
+    }
+    for section in &index.sections {
+        out.push((languages::path(section), language_page(index, section)));
+    }
+    for app in index.every_app() {
         out.push((format!("apps/{}/", app.id()), app_page(index, app)));
     }
     for inc in &index.incumbents {
@@ -190,7 +197,9 @@ pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(S
             ));
         }
     }
-    out
+    out.into_iter()
+        .map(|(path, html)| (path, languages::link_only_when_listed(index, html)))
+        .collect()
 }
 
 #[cfg(test)]

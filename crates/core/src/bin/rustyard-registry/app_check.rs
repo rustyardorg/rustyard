@@ -1,4 +1,5 @@
 use super::json::{read_json, write_json};
+use super::validate::read_languages;
 use super::{audit, flagged, package_names, review};
 use rustyard_core::policy::{Policy, now_secs};
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
         Err(_) => Policy::default(),
     };
     let flagged = flagged::read(dir).map_err(|e| vec![format!("{}: {e}", flagged::FILE)])?;
+    let languages = read_languages(dir)?;
     let mut gh = review::GitHub::default();
     let now = now_secs();
     let prepared: Vec<review::Prepared> = files
@@ -24,6 +26,7 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
             review::prepare(
                 dir,
                 Path::new(f),
+                &languages,
                 &policy,
                 review::Services {
                     gh: &mut gh,

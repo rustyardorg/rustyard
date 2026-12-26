@@ -5,6 +5,7 @@ use super::release_files::{linux_file, offered_files};
 use super::resolve::enrich;
 use super::source_commit;
 use rustyard_core::github;
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::{Manifest, Source};
 use rustyard_core::net;
 use rustyard_core::policy::{ESTABLISHED_DAYS, Policy, rfc3339};
@@ -808,6 +809,7 @@ pub fn scan_all(
 pub fn prepare(
     dir: &Path,
     submitted: &Path,
+    languages: &Languages,
     policy: &Policy,
     services: Services<'_>,
     now: u64,
@@ -841,7 +843,7 @@ pub fn prepare(
     let added = base.is_none();
     let listed = is_listed(&manifest, base.as_ref());
     let title = format!("### `{}`\n\n", plain(&manifest.name));
-    let resolved = match enrich(manifest, policy) {
+    let resolved = match enrich(manifest, languages, policy) {
         Ok(Some(r)) => r,
         Ok(None) => return Some(failed("Every recent release is blocked.".into())),
         Err(e) => return Some(failed(e)),

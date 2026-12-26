@@ -143,6 +143,14 @@
         "responses": { "200": { "description": "All categories.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryList" } } } } }
       }
     },
+    "/api/v1/languages.json": {
+      "servers": [{ "url": "https://rustyard.store" }],
+      "get": {
+        "operationId": "listLanguages",
+        "summary": "Apps written in other languages than Rust, by language",
+        "responses": { "200": { "description": "All sections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SectionList" } } } } }
+      }
+    },
     "/api/v1/features.json": {
       "servers": [{ "url": "https://rustyard.store" }],
       "get": {
@@ -177,7 +185,7 @@
       },
       "App": {
         "type": "object",
-        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "archived", "repository", "packages", "page", "install", "keywords", "features"],
+        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "language", "language_percent", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "archived", "repository", "packages", "page", "install", "keywords", "features"],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
@@ -191,7 +199,9 @@
           "released_at": { "type": ["string", "null"], "format": "date-time" },
           "stars": { "type": "integer" },
           "license": { "type": ["string", "null"] },
-          "rust_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "language": { "type": "string", "description": "Rust, or the language of the section it is listed in." },
+          "language_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Share of the code that is in `language`." },
+          "rust_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Share of the code that is Rust. 0 for an app of another language, where it is not measured." },
           "partly_rust": { "type": "boolean", "description": "Rust is the second largest language, not the largest." },
           "unofficial": { "type": ["string", "null"], "description": "The service this is an unofficial client for." },
           "new_project": { "type": "boolean", "description": "Under 1,000 stars, and under 100 stars or under six months old. Rustyard reviewed it when it was listed and checks where each release's files come from, but does not review each release's code, and few people use it yet." },
@@ -359,14 +369,28 @@
         "required": ["id", "apps"],
         "properties": { "id": { "type": "string" }, "apps": { "type": "integer" } }
       },
+      "Section": {
+        "type": "object",
+        "description": "Apps written in one other language than Rust.",
+        "required": ["id", "language", "about", "warning", "page", "apps"],
+        "properties": {
+          "id": { "type": "string" },
+          "language": { "type": "string" },
+          "about": { "type": "string" },
+          "warning": { "type": ["string", "null"], "description": "What to know before installing its apps. null when the language is not experimental." },
+          "page": { "type": "string", "format": "uri" },
+          "apps": { "type": "array", "items": { "$ref": "#/components/schemas/App" } }
+        }
+      },
       "SearchResponse": {
         "type": "object",
-        "required": ["schema", "generated_at", "query", "items", "features"],
+        "required": ["schema", "generated_at", "query", "items", "also", "features"],
         "properties": {
           "schema": { "const": 1 },
           "generated_at": { "type": "string", "format": "date-time", "description": "When the registry was built." },
           "query": { "type": "string" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/SearchResult" } },
+          "also": { "type": "array", "description": "What the search finds in the sections for other languages, best first in each. `items` holds only Rust apps.", "items": { "$ref": "#/components/schemas/Section" } },
           "features": { "$ref": "#/components/schemas/FeaturesAsked" }
         }
       },
@@ -479,6 +503,15 @@
           "schema": { "const": 1 },
           "generated_at": { "type": "string", "format": "date-time" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/Feature" } }
+        }
+      },
+      "SectionList": {
+        "type": "object",
+        "required": ["schema", "generated_at", "items"],
+        "properties": {
+          "schema": { "const": 1 },
+          "generated_at": { "type": "string", "format": "date-time" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Section" } }
         }
       },
       "CategoryList": {
