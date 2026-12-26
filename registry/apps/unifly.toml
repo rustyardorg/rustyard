@@ -1,0 +1,8 @@
+name = "Unifly"
+repository = "https://github.com/hyperb1iss/unifly"
+description = "Manages UniFi networks from the command line or a terminal interface."
+unofficial = "UniFi"
+category = "system"
+
+[packages]
+cargo = "unifly"
