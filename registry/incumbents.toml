@@ -935,6 +935,12 @@ name = "ccache"
 commands = ["ccache"]
 
 [[incumbent]]
+id = "sccache"
+name = "sccache"
+maker = "Mozilla"
+commands = ["sccache"]
+
+[[incumbent]]
 id = "tig"
 name = "tig"
 commands = ["tig"]
