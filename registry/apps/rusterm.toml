@@ -1,0 +1,17 @@
+name = "Rusterm"
+repository = "https://github.com/Anerson-Auf/Rusterm"
+description = "SSH and SFTP client for Windows with a split view for the terminal and file browser, jump hosts and port forwarding."
+category = "terminal"
+keywords = ["powershell", "socks5", "tunneling", "openssh", "pageant", "electerm", "proxyjump"]
+alternatives_to = [
+  { name = "termius", relation = "partial",
+    notes = "Saves hosts and opens SSH sessions in tabs alongside SFTP transfers. Rusterm publishes a Windows x64 build. Keep Termius if you also connect from a phone, a Mac or Linux.",
+    compared_on = "windows",
+    checked = "2026-12-19" },
+]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "Rusterm-*-windows-x64-setup.exe"
+arches = ["x86_64"]
