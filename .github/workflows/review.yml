@@ -171,8 +171,8 @@ jobs:
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .body')
           # The answers to a request for a source review are not used on a newer
           # commit, so this check has to pick them up or ask again.
-          if grep -qF "Not run yet: " <<<"$body"; then
-            echo "::notice::Nobody has read the source yet, so this checks again."
+          if grep -qF -e "Not run yet: " -e "Did not run: " <<<"$body"; then
+            echo "::notice::The last check left something out, so this checks again."
             exit 0
           fi
           last=$(sed -n 's/^<!-- rustyard-review-input: \([0-9a-f]*\) \([a-z]*\) -->$/\1 \2/p' <<<"$body" | tail -n1)
@@ -471,7 +471,7 @@ jobs:
 
   verdict:
     needs: [review, source, inspect, sandbox]
-    if: always() && needs.review.result == 'success' && needs.review.outputs.apps != '0'
+    if: "!cancelled() && needs.review.result == 'success' && needs.review.outputs.apps != '0'"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
