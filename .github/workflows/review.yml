@@ -10,8 +10,10 @@ name: New app check
 # - review: which commit the release tag names, where its files came from
 #   (provenance) and which commit they were built from, who publishes it,
 #   whether its packages point to its repository, how old the release is and
-#   VirusTotal's verdict. VirusTotal is asked about new projects, and about
-#   files without proof of coming from the project's own CI.
+#   VirusTotal's verdict. VirusTotal is asked about every app that is not
+#   listed yet, and about a listed one that is a new project or whose files
+#   have no proof of coming from the project's own CI. Every file is sent
+#   before the first result is asked for, because its free requests are few.
 # - approve: a first-time contributor's workflow runs wait for a maintainer.
 #   This approves those of the checked commit, also when the last verdict is
 #   kept, but only for a pull request that adds manifests and at most the

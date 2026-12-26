@@ -16,22 +16,16 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
         Err(_) => Policy::default(),
     };
     let flagged = flagged::read(dir).map_err(|e| vec![format!("{}: {e}", flagged::FILE)])?;
-    let lists = review::Lists {
-        policy: &policy,
-        flagged: &flagged,
-    };
-    let mut vt = review::VirusTotal::for_a_review();
     let mut gh = review::GitHub::default();
     let now = now_secs();
-    let mut apps: Vec<audit::AppReview> = files
+    let prepared: Vec<review::Prepared> = files
         .iter()
         .filter_map(|f| {
-            review::review_one(
+            review::prepare(
                 dir,
                 Path::new(f),
-                lists,
+                &policy,
                 review::Services {
-                    vt: vt.as_mut().map(|v| v as &mut dyn review::Scanner),
                     gh: &mut gh,
                     packages: &mut package_names::Online,
                 },
@@ -40,6 +34,9 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
             )
         })
         .collect();
+    let mut vt = review::VirusTotal::for_a_review();
+    let vt = vt.as_mut().map(|v| v as &mut dyn review::Scanner);
+    let mut apps = review::scan_all(prepared, vt, &flagged, now, pr.number);
     review::ask_to_split(&mut apps);
     for a in &apps {
         for c in &a.checks {
