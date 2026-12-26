@@ -2371,6 +2371,14 @@ name = "OpenAI Dots"
 maker = "OpenAI"
 
 [[incumbent]]
+id = "trafficmonitor"
+name = "TrafficMonitor"
+maker = "zhongyang219"
+aliases = ["traffic monitor"]
+apps = ["TrafficMonitor"]
+os = ["windows"]
+
+[[incumbent]]
 id = "soundpad"
 name = "Soundpad"
 maker = "Leppsoft"

@@ -1,0 +1,11 @@
+name = "hark"
+repository = "https://github.com/junaydirfan/hark"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/junaydirfan/hark/HEAD/assets/icon.png"
+alternatives_to = [
+  { name = "pocket-casts", relation = "partial", notes = "A terminal player for public podcast feeds, with no account; it imports Pocket Casts' OPML export. Missing: phone apps, video (it plays only the audio) and syncing your place between devices. Keep Pocket Casts if you listen on your phone. Compared from both apps' documentation, not by running them.", compared_on = "linux", checked = "2026-12-24" },
+  { name = "apple-podcasts", relation = "partial", notes = "Plays any public podcast feed and imports Apple Podcasts' OPML export. Missing: syncing with your iPhone, video (it plays only the audio) and shows only Apple offers, such as paid subscriptions. Keep Apple Podcasts for those. Compared from both apps' documentation, not by running them.", compared_on = "macos", checked = "2026-12-24" },
+]
+
+[packages]
+cargo = "hark-podcasts"

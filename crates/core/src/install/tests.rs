@@ -201,6 +201,7 @@ fn plans_from_index_without_network() {
             url: None,
             asset_pattern: None,
             arches: Vec::new(),
+            emulation: true,
             sha256: None,
             package: None,
         },

@@ -51,6 +51,10 @@ pub struct Manifest {
     pub install: BTreeMap<Os, InstallOverride>,
 }
 
+fn emulation_by_default() -> bool {
+    true
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -195,6 +199,8 @@ pub struct InstallOverride {
     /// do not say (`["x86_64"]`). Empty: any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arches: Vec<Arch>,
+    #[serde(default = "emulation_by_default", skip_serializing)]
+    pub emulation: bool,
     /// Pins the SHA-256 of a `url` download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
@@ -347,6 +353,14 @@ impl Manifest {
         Manager::tools(&all)
     }
 
+    pub fn native_only(&self) -> Vec<Os> {
+        self.install
+            .iter()
+            .filter(|(_, o)| !o.emulation)
+            .map(|(os, _)| *os)
+            .collect()
+    }
+
     /// Empty means valid.
     pub fn validate(&self) -> Vec<String> {
         let mut p = Vec::new();
@@ -433,6 +447,11 @@ impl Manifest {
             {
                 p.push(format!("{at}: `sha256` must be 64 hex characters"));
             }
+            if !o.emulation && (*os == Os::Linux || !matches!(o.source(), Ok(Source::Release(_)))) {
+                p.push(format!(
+                    "{at}: `emulation` is only for release files on Windows and macOS"
+                ));
+            }
             if o.url.is_some() && o.asset_pattern.is_some() {
                 p.push(format!("{at}: use either `url` or `asset_pattern`, not both"));
             }
@@ -502,6 +521,25 @@ category = "terminal"
         assert!(Manifest::parse(&text(&thirteen), "x").is_err());
         let json = serde_json::to_value(&m).unwrap();
         assert!(json.get("keywords").is_none(), "{json}");
+    }
+
+    #[test]
+    fn emulation_is_on_unless_a_release_file_opts_out() {
+        let parse = |install: &str| {
+            Manifest::parse(
+                &format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n{install}\n"),
+                "x",
+            )
+        };
+        let usual = parse("[install.windows]\ntype = \"zip\"").unwrap();
+        assert!(usual.install[&Os::Windows].emulation);
+        assert!(usual.native_only().is_empty());
+        let native = parse("[install.windows]\ntype = \"zip\"\nemulation = false").unwrap();
+        assert_eq!(native.native_only(), [Os::Windows]);
+        let json = serde_json::to_value(&native).unwrap();
+        assert!(json["install"]["windows"].get("emulation").is_none(), "{json}");
+        assert!(parse("[install.linux]\ntype = \"zip\"\nemulation = false").is_err());
+        assert!(parse("[install.windows]\ntype = \"winget\"\npackage = \"A.X\"\nemulation = false").is_err());
     }
 
     #[test]

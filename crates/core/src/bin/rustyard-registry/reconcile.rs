@@ -2,7 +2,7 @@ use super::resolve::Resolved;
 use rustyard_core::assets;
 use rustyard_core::policy::Policy;
 use rustyard_core::registry::App;
-use rustyard_core::version;
+use rustyard_core::version::{self, Named};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Default, PartialEq)]
@@ -174,7 +174,11 @@ pub(super) fn reconcile(
         let fresh_version = r.app.meta.latest_version.as_deref();
         let older = matches!(
             (prev.meta.latest_version.as_deref(), fresh_version),
-            (Some(p), Some(f)) if version::compare(f, p) == std::cmp::Ordering::Less
+            (Some(p), Some(f)) if match (version::named(p, &id), version::named(f, &id)) {
+                (Named::Other, Named::This) => false,
+                (Named::This, Named::Other) => true,
+                _ => version::compare(f, p) == std::cmp::Ordering::Less,
+            }
         );
         if older
             && prev_ok
@@ -476,6 +480,22 @@ mod tests {
             &mut Alerts::default(),
         );
         assert!(gone[0].meta.funding.is_empty());
+    }
+
+    #[test]
+    fn the_apps_own_release_replaces_another_programs_but_never_the_other_way() {
+        let own = app("tool/v1.0.1", Some(1), Some(9), &[]);
+        let other = app("review/v1.3.0", Some(1), Some(9), &[]);
+        for (prev, fresh) in [(&other, &own), (&own, &other)] {
+            let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
+            let kept = reconcile(
+                vec![resolved(fresh.clone())],
+                &before,
+                &Policy::default(),
+                &mut Alerts::default(),
+            );
+            assert_eq!(kept[0].meta.latest_version.as_deref(), Some("tool/v1.0.1"));
+        }
     }
 
     #[test]
