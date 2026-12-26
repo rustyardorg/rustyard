@@ -365,6 +365,12 @@ commands = ["i_view64", "i_view32"]
 apps = ["IrfanView", "IrfanView 64"]
 
 [[incumbent]]
+id = "yacreader"
+name = "YACReader"
+commands = ["YACReader", "YACReaderLibrary"]
+apps = ["YACReader", "YACReaderLibrary"]
+
+[[incumbent]]
 id = "flameshot"
 name = "Flameshot"
 aliases = ["screenshot"]
