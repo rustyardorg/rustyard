@@ -49,11 +49,9 @@ pub enum Verdict {
     Failed(String),
 }
 
-/// A file's SHA-256 and what VirusTotal says about it.
 pub type Scanned = (Option<String>, Verdict);
 
-/// Looks a file up and uploads it when VirusTotal does not know it, without waiting for the analysis.
-pub fn scan_file(file: &File, vt: &mut dyn Scanner) -> Scanned {
+pub fn look_up_or_upload(file: &File, vt: &mut dyn Scanner) -> Scanned {
     if vt.spent() {
         return (file.sha256.clone(), Verdict::OutOfBudget);
     }
@@ -93,7 +91,7 @@ fn upload(file: &File, bytes: Option<Vec<u8>>, vt: &mut dyn Scanner) -> Verdict 
 }
 
 fn scan_files(files: &[File], vt: &mut dyn Scanner) -> Vec<Scanned> {
-    let mut scans: Vec<Scanned> = files.iter().map(|f| scan_file(f, vt)).collect();
+    let mut scans: Vec<Scanned> = files.iter().map(|f| look_up_or_upload(f, vt)).collect();
     for _ in 0..POLLS {
         if vt.spent() || !scans.iter().any(|(_, v)| *v == Verdict::Pending) {
             break;
@@ -742,7 +740,6 @@ pub struct Services<'a> {
     pub packages: &'a mut dyn PackageData,
 }
 
-/// An app whose checks are done, apart from what VirusTotal says about its files.
 pub struct Prepared {
     review: AppReview,
     unscanned: Option<Unscanned>,
@@ -1118,7 +1115,7 @@ pub(super) mod tests {
             answers: vec![Lookup::Done(scan(false))],
             ..FakeVt::default()
         };
-        let (sha, v) = scan_file(&file(Some(SHA)), &mut vt);
+        let (sha, v) = look_up_or_upload(&file(Some(SHA)), &mut vt);
         assert_eq!((sha.as_deref(), v), (Some(SHA), Verdict::Done(scan(false))));
         assert_eq!((vt.lookups, vt.downloads, vt.uploads), (1, 0, 0));
     }
@@ -1320,7 +1317,7 @@ pub(super) mod tests {
             budget: Some(1),
             ..FakeVt::default()
         };
-        assert_eq!(scan_file(&files[0], &mut vt).1, Verdict::OutOfBudget);
+        assert_eq!(look_up_or_upload(&files[0], &mut vt).1, Verdict::OutOfBudget);
         assert_eq!((vt.downloads, vt.uploads), (0, 0));
     }
 

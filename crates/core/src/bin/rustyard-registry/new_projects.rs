@@ -141,7 +141,7 @@ fn scan_offered(app: &App, vt: &mut dyn review::Scanner, budget: &mut u32) -> Sc
             unscanned.push(f.name);
             continue;
         }
-        let verdict = review::scan_file(&f, vt).1;
+        let verdict = review::look_up_or_upload(&f, vt).1;
         let requests = if matches!(verdict, review::Verdict::Done(_)) {
             1
         } else {
