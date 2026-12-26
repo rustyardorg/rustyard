@@ -1,0 +1,13 @@
+name = "RustFlicker"
+repository = "https://github.com/ShiroKSH/RustFlicker"
+description = "Press Alt+V to search local memes, GIFs and video clips by file or folder name. Preview a match and press Enter to copy the original file to the Windows clipboard."
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/ShiroKSH/RustFlicker/HEAD/assets/icon.png"
+binaries = ["RustFlicker"]
+keywords = ["media gallery", "hotkey", "mp4", "favorites", "keyboard shortcuts", "system tray", "gpui"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "RustFlicker.exe"
+arches = ["x86_64"]
