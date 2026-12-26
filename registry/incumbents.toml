@@ -510,6 +510,14 @@ commands = ["obs"]
 apps = ["OBS Studio", "OBS"]
 
 [[incumbent]]
+id = "screentogif"
+name = "ScreenToGif"
+aliases = ["screen to gif"]
+commands = ["ScreenToGif"]
+apps = ["ScreenToGif"]
+os = ["windows"]
+
+[[incumbent]]
 id = "nvidia-app"
 name = "NVIDIA App"
 aliases = ["GeForce Experience", "ShadowPlay", "NVIDIA Instant Replay"]
