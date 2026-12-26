@@ -1,0 +1,12 @@
+name = "rablog"
+repository = "https://github.com/nwnuyhs/rablog"
+language = "Rattle"
+description = "Builds a blog from Markdown, with tags, RSS and a sitemap."
+category = "development"
+keywords = ["static site", "blog", "hugo"]
+binaries = ["rablog"]
+
+[install.linux]
+type = "binary"
+asset_pattern = "rablog"
+arches = ["x86_64"]

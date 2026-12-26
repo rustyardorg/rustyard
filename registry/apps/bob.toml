@@ -1,0 +1,7 @@
+name = "Bob"
+repository = "https://github.com/Bndrwe/bob"
+language = "Rattle"
+description = "Models, lights and renders 3D scenes from a script."
+category = "productivity"
+keywords = ["3d", "modelling", "rendering", "blender"]
+binaries = ["bob"]

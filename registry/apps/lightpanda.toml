@@ -1,0 +1,7 @@
+name = "Lightpanda"
+repository = "https://github.com/lightpanda-io/browser"
+language = "Zig"
+description = "Headless browser for automation and AI agents, driven like Chrome over CDP."
+category = "development"
+keywords = ["headless browser", "puppeteer", "playwright", "scraping"]
+binaries = ["lightpanda"]
