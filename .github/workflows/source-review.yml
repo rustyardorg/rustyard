@@ -1,0 +1,130 @@
+name: Source review
+
+# Takes in a source review that a maintainer's computer made. When no review of
+# a release exists yet, the New app check leaves the source it wants read in a
+# `source-request` artifact. A job on that computer reads it with Claude and
+# starts this workflow with the answers (CONTRIBUTING.md#maintainers). Nothing
+# of Claude's sign-in is here: only the answers arrive.
+#
+# Only people with write access can start a workflow by hand, and a review that
+# another branch's version of this workflow made is not used. The request has
+# to come from the New app check, and every prompt in it needs an answer. This
+# workflow turns the answers into the verdict with the rules the check uses for
+# its own review, and keeps it as that review. Then it runs the check's
+# `source` job again, which finds it there, and the jobs after it.
+on:
+  workflow_dispatch:
+    inputs:
+      request:
+        description: "The number of the source-request artifact"
+        required: true
+      answers:
+        description: "The answers to its prompts: JSON, gzipped and in base64"
+        required: true
+
+run-name: "Source review for request ${{ inputs.request }}"
+
+permissions: {}
+
+concurrency:
+  group: source-review-${{ inputs.request }}
+  cancel-in-progress: false
+
+jobs:
+  accept:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      pr: ${{ steps.request.outputs.pr }}
+      run: ${{ steps.request.outputs.run }}
+      sha: ${{ steps.request.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the check
+        run: cargo build -q -p rustyard-app-check
+      - name: Fetch the request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ inputs.request }}
+        run: |
+          target/debug/rustyard-app-check request "$REQUEST" request.json > request.txt
+          tee -a "$GITHUB_OUTPUT" < request.txt
+      # The newest artifact is the only one a check reads, so this one also
+      # holds what earlier ones did.
+      - name: Fetch the source reviews of earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.request.outputs.pr }}
+        run: target/debug/rustyard-app-check kept-reviews "$PR" source-reviews
+      - name: Turn the answers into a review
+        env:
+          ANSWERS: ${{ inputs.answers }}
+        run: |
+          base64 -d <<<"$ANSWERS" | gunzip > answers.json
+          target/debug/rustyard-app-check accept request.json answers.json source-reviews
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-reviews-${{ steps.request.outputs.pr }}
+          path: source-reviews
+          retention-days: 30
+          if-no-files-found: error
+
+  check:
+    needs: accept
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      # Every check of the pull request finds the kept review, so this starts the
+      # newest one. While a newer check runs, starting any would cancel it, and
+      # that one asks for a review itself if it still needs it. A run that a
+      # label started and that has nothing to do is only seen as skipped once it
+      # ends.
+      - name: Run the source review of the check again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.accept.outputs.pr }}
+          RUN: ${{ needs.accept.outputs.run }}
+          SHA: ${{ needs.accept.outputs.sha }}
+        run: |
+          for round in $(seq 1 60); do
+            now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.state, .head.sha] | join(" ")') || now=""
+            if [ -n "$now" ] && [ "$now" != "open $SHA" ]; then
+              echo "::notice::#$PR is closed or has a newer commit: its check is left alone."
+              exit 0
+            fi
+            newest=$(gh run list -R "$GITHUB_REPOSITORY" --workflow review.yml --commit "$SHA" --limit 50 \
+              --json databaseId,status,conclusion \
+              --jq 'map(select(.conclusion != "skipped"))[0] | [.databaseId, .status] | join(" ")') || newest=""
+            read -r run status <<<"$newest" || true
+            if [ "$status" = completed ]; then
+              job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "source" and .conclusion != "skipped") | .id')
+              if [ -z "$job" ]; then
+                echo "::notice::The newest check of #$PR reviewed no source: it is left alone."
+                exit 0
+              fi
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$job/rerun" > /dev/null
+              echo "Started the source review of #$PR again in run $run."
+              exit 0
+            fi
+            if [ -n "$run" ] && [ "$run" != "$RUN" ] && [ "$round" -ge 12 ]; then
+              echo "::notice::#$PR has a newer check that is still running: it is left alone."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The check of #$PR did not end in time. Add the recheck label once it has."
+          exit 1

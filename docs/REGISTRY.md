@@ -28,15 +28,19 @@ cargo = "ripgrep"
 
 The first four lines are all most apps need: description, license, releases and download files come from GitHub. Every field is described in the [manifest reference](../CONTRIBUTING.md#manifest-reference), and [Add an app](../CONTRIBUTING.md#add-an-app) walks through a pull request.
 
+## Other languages
+
+A manifest with `language = "Zig"` goes in the section for that language instead of the Rust catalog. [`registry/languages.toml`](../registry/languages.toml) describes each section: what it says, a warning when the language is experimental, and which files count as its code. In `index.json` the sections are in `sections`, next to `apps`, which holds only Rust apps. Versions of Rustyard from before sections ignore them.
+
 ## What CI checks
 
 Manifests are data only: unknown fields are rejected and there is no field for scripts or commands. For every app, CI checks that:
 
 - the repository exists and is open source,
-- Rust is its largest or second-largest language,
+- Rust is its largest or second-largest language, or the language its manifest names in `language`,
 - each of the six target platforms resolves to exactly one file in the newest release.
 
-When a new app is submitted from a smaller or younger repository, or with files that have no proof of coming from the project's own CI, CI scans every file Rustyard would download on VirusTotal. Apps from smaller or younger repositories are labelled New project, with what is known about the file shown before installing.
+When a new app is submitted, CI scans every file Rustyard would download on VirusTotal. Apps from smaller or younger repositories are labelled New project, with what is known about the file shown before installing.
 
 The result is one compact `index.json` with a GitHub build-provenance attestation. See [What CI rejects](../CONTRIBUTING.md#what-ci-rejects) and, for what happens after an app is accepted, the [security model](HOW-IT-WORKS.md#security).
 

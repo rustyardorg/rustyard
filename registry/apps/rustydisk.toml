@@ -1,0 +1,20 @@
+name = "RustyDisk"
+repository = "https://github.com/rady96/RustyDisk"
+category = "system"
+gui = true
+icon = "https://raw.githubusercontent.com/rady96/RustyDisk/HEAD/docs/images/icon.png"
+keywords = ["partition", "format", "clone", "vhd", "bitlocker", "undelete"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "RustyDisk-*-windows-x86_64.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "zip"
+asset_pattern = "RustyDisk-*-macos-universal.zip"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "RustyDisk-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]

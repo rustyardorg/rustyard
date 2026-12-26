@@ -2,7 +2,9 @@ use super::audit::{AppReview, plain};
 use super::resolve::enrich;
 use super::review::{File, files, with_hashes};
 use super::source_commit::short;
+use super::validate::read_languages;
 use rustyard_core::github;
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::Manifest;
 use rustyard_core::net::hex;
 use rustyard_core::policy::Policy;
@@ -151,12 +153,13 @@ fn read_policy(dir: &Path) -> Result<Policy, Vec<String>> {
 pub(super) fn same_release(dir: &Path, comment: &Path, manifests: &[&str]) -> Result<(), Vec<String>> {
     let checked = read(&read_comment(comment)?).map_err(|e| vec![e])?;
     let policy = read_policy(dir)?;
+    let languages = read_languages(dir)?;
     if manifests.is_empty() {
         return Err(vec!["No manifest to compare.".into()]);
     }
     let differences: Vec<String> = manifests
         .iter()
-        .filter_map(|path| match current(Path::new(path), &policy) {
+        .filter_map(|path| match current(Path::new(path), &languages, &policy) {
             Ok(now) => difference(&checked, &now),
             Err(e) => Some(format!("{}: {}", plain(path), plain(&e))),
         })
@@ -172,7 +175,8 @@ pub(super) fn outdated(dir: &Path, comment: &Path, manifests: &[&str]) -> Result
     let comment = read_comment(comment)?;
     let checked = read(&comment).map_err(|e| vec![e])?;
     let policy = read_policy(dir)?;
-    let changed = changed(&checked, manifests, &mut |path| current(path, &policy))?;
+    let languages = read_languages(dir)?;
+    let changed = changed(&checked, manifests, &mut |path| current(path, &languages, &policy))?;
     println!("outdated={}", !changed.is_empty());
     println!("recheck={}", next_recheck(&comment, &changed).unwrap_or_default());
     Ok(())
@@ -205,10 +209,10 @@ fn changed(
     Ok(changed)
 }
 
-fn current(path: &Path, policy: &Policy) -> Result<Record, String> {
+fn current(path: &Path, languages: &Languages, policy: &Policy) -> Result<Record, String> {
     let id = path.file_stem().and_then(|s| s.to_str()).ok_or("not a manifest")?;
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let resolved = enrich(Manifest::parse(&text, id)?, policy)?.ok_or("every recent release is blocked")?;
+    let resolved = enrich(Manifest::parse(&text, id)?, languages, policy)?.ok_or("every recent release is blocked")?;
     let app = &resolved.app;
     let (owner, repo) = app.manifest.github().ok_or("not a GitHub repository")?;
     let tag = app.meta.latest_version.as_deref();

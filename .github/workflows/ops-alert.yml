@@ -20,6 +20,7 @@ on:
       - Semantic Release
       - Site
       - Site search
+      - Source review
       - Votes Worker
       - Worker
     types: [completed]

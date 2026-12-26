@@ -36,14 +36,17 @@ pub struct Manifest {
     pub gui: bool,
     /// The service this is an unofficial client for (`"Instagram"`): made
     /// without that service's approval.
-    // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this and
-    // `keywords` from `Meta`.
+    // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this,
+    // `keywords` and `language` from `Meta`.
     #[serde(default, skip_serializing)]
     pub unofficial: Option<String>,
     /// Words people search for that are not in the name or description
     /// (`"slides"`, `"pptx"`).
     #[serde(default, skip_serializing)]
     pub keywords: Vec<String>,
+    /// The language in `languages.toml` it is written in, when that is not Rust.
+    #[serde(default, skip_serializing)]
+    pub language: Option<String>,
     /// Package names in package managers, by manager key (`cargo`, `homebrew`, ...).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, String>,

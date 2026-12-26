@@ -170,6 +170,8 @@ The New app check's look at a submitted app's source, at the release tag Rustyar
 - `sandbox` runs each app's Linux programs, cut off from everything.
 - `collect` picks the files Claude reads.
 - `inspect` runs the free checks: cargo-deny, the fixed rules and the build.
-- `source` has Claude read what `collect` picked, once no other check of the pull request has failed or waits. With `SOURCE_REVIEWS` set to a folder, it keeps each review Claude finishes there and reuses it for the same release instead of paying for it again.
+- `source` makes the source review, once no other check of the pull request has failed or waits. With `SOURCE_REVIEWS` set to a folder, it reuses the review of the same release kept there. With `SOURCE_REQUEST` set to a file, it writes what Claude should read there, for a maintainer's computer. Without it, Claude reads the first three parts through the API, and the review is kept in `SOURCE_REVIEWS`.
+- `request` fetches such a file from the artifact of a New app check run, and refuses any other artifact.
+- `accept` turns the answers to a request into reviews and keeps them. The Source review workflow runs these two.
 
 All read the apps from the `review` job's `review.json` (`source` from the one `rustyard-registry before-source` adds the free checks to) and find each one's clone in `<src-root>/<id>`. `inspect` and `source` write one part per app and check for the `verdict` job. Only `sandbox` runs any of the app's code.

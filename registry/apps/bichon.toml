@@ -1,0 +1,11 @@
+name = "Bichon"
+repository = "https://github.com/rustmailer/bichon"
+category = "server"
+binaries = ["bichon-server", "bichon-cli", "bichon-admin"]
+alternatives_to = [
+  { name = "mailstore", relation = "partial",
+    notes = "Archives IMAP mailboxes and makes them searchable in a browser. Missing: MailStore also archives local Outlook and Thunderbird folders, exports archives as PST, MSG or EML, and MailStore Server adds retention policies and audit trails. Keep MailStore to read existing MailStore archives or to archive desktop mail that is not on an IMAP server. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+keywords = ["email archiving", "mail archive", "email backup", "imap", "mail search", "mailbox backup"]

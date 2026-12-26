@@ -1,0 +1,24 @@
+# Languages other than Rust. Each gets a section of its own, in this order.
+# warning     marks the section as experimental and is shown before installing.
+# github      GitHub's names for the language, when it is not `name`.
+# extensions  source files that GitHub's language statistics leave out.
+# confirmed   for a language the statistics cannot tell from another: the apps
+#             a maintainer has confirmed. Only these are listed.
+
+[[language]]
+name = "Zig"
+about = "Fast, light apps from a language with no hidden memory use."
+
+[[language]]
+name = "Blood"
+about = "Fast, light apps from a language that went public in December 2026."
+warning = "Blood is early pre-alpha and changes often. Its makers say its encryption is not ready for production, so take care with apps that handle passwords."
+extensions = ["blood"]
+
+[[language]]
+name = "Rattle"
+about = "Fast, light apps in Anthropic’s research language."
+warning = "Rattle is a research preview, and most of these apps run only on Linux. Rustyard has not checked the proofs their authors describe."
+github = ["Rust"]
+extensions = ["rt"]
+confirmed = ["aino", "bob", "rablog", "ratshade", "rattle-markdown", "rattle-plot", "rattlesql"]

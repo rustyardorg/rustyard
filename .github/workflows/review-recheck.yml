@@ -12,7 +12,7 @@ name: New app recheck
 # that was checked, so it is taken back, and so is a `merge` label. A pull
 # request whose comment does not name the release is left alone.
 #
-# The source review is paid for, so each release of an app starts at most one
+# A source review costs, so each release of an app starts at most one
 # check in a pull request. The app and release go into the comment before the
 # check starts, the New app check copies them into its next comment, and a
 # release that is there starts none. A release is its tag: files or commits
