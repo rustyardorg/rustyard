@@ -25,8 +25,13 @@ name: New app check
 #   the release tag. `collect` picks the files, so that the job with the key
 #   handles only their text. A file that matters and that nobody read goes to
 #   a maintainer.
-#   Claude is paid for, so `source` runs last, and not while another check has
-#   failed (❌) or waits (⏳). It reads each release once per pull request, and
+#   A job on a maintainer's computer has Claude read all of it: `source` leaves
+#   what to read in the `source-request` artifact, and the Source review
+#   workflow takes in the answers and runs `source` again. With the `merge`
+#   label and no such review, `source` reads the files that matter most itself,
+#   with the key.
+#   Reading costs, so `source` runs last, and not while another check has
+#   failed (❌) or waits (⏳). Each release is read once per pull request, and
 #   not when the pull request is a draft or on `hold` as the check starts.
 # - sandbox: its Linux programs run with --help, --version and no
 #   arguments, with no network and fake credentials, under strace.
@@ -126,6 +131,7 @@ jobs:
       previous: ${{ steps.same.outputs.previous }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
       claude_limit: ${{ steps.limit.outputs.claude_limit }}
+      merge_label: ${{ steps.limit.outputs.merge_label }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,9 +161,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           INPUT: ${{ steps.read.outputs.input }}
         run: |
-          last=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .body' |
-            sed -n 's/^<!-- rustyard-review-input: \([0-9a-f]*\) \([a-z]*\) -->$/\1 \2/p' | tail -n1)
+          body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .body')
+          # The answers to a request for a source review are not used on a newer
+          # commit, so this check has to pick them up or ask again.
+          if grep -qF "Not run yet: " <<<"$body"; then
+            echo "::notice::Nobody has read the source yet, so this checks again."
+            exit 0
+          fi
+          last=$(sed -n 's/^<!-- rustyard-review-input: \([0-9a-f]*\) \([a-z]*\) -->$/\1 \2/p' <<<"$body" | tail -n1)
           read -r hash outcome <<<"$last" || true
           if [ "$hash" = "$INPUT" ] && { [ "$outcome" = human ] || [ "$outcome" = fail ]; }; then
             echo "::notice::No manifest changed since the last check: its verdict ($outcome) stands."
@@ -171,8 +183,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           # A re-run replays the event that started it, so its labels can be old.
-          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.draft, any(.labels[]; .name == "hold")] | @tsv')
-          IFS=$'\t' read -r draft hold <<<"$now"
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.draft, any(.labels[]; .name == "hold"), any(.labels[]; .name == "merge")] | @tsv')
+          IFS=$'\t' read -r draft hold merge <<<"$now"
           limit=""
           if [ "$draft" = true ]; then
             limit="the pull request is a draft. It runs once that is ready for review."
@@ -180,6 +192,7 @@ jobs:
             limit="the pull request is on hold. It runs when a maintainer takes the hold label off and adds recheck."
           fi
           echo "claude_limit=$limit" >> "$GITHUB_OUTPUT"
+          echo "merge_label=$merge" >> "$GITHUB_OUTPUT"
       - name: Install Rust
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
         run: rustup toolchain install --no-self-update
@@ -202,12 +215,6 @@ jobs:
         run: |
           shopt -s nullglob
           out/rustyard-registry review registry out/review.json out/submitted/*.toml
-      - name: Fetch the source reviews of earlier runs
-        if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: out/rustyard-app-check kept-reviews "$PR" out/source-reviews
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
@@ -297,7 +304,8 @@ jobs:
       needs.review.outputs.apps != '0' && needs.review.outputs.previous == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions: {}
+    permissions:
+      actions: read
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -323,22 +331,38 @@ jobs:
         run: |
           chmod +x review/rustyard-registry
           review/rustyard-registry before-source review/review.json free checked.json
-      - name: Review the source
+      # Here and not in the review job, because the Source review workflow runs
+      # only this job and those after it again.
+      - name: Fetch the source reviews of earlier runs
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_LIMIT: ${{ needs.review.outputs.claude_limit }}
-          SOURCE_REVIEWS: review/source-reviews
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           chmod +x review/rustyard-app-check
-          mkdir -p parts "$SOURCE_REVIEWS"
+          review/rustyard-app-check kept-reviews "$PR" source-reviews
+      - name: Review the source
+        env:
+          ANTHROPIC_API_KEY: ${{ needs.review.outputs.merge_label == 'true' && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_LIMIT: ${{ needs.review.outputs.claude_limit }}
+          SOURCE_REVIEWS: source-reviews
+          SOURCE_REQUEST: ${{ needs.review.outputs.merge_label != 'true' && 'request.json' || '' }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p parts
           review/rustyard-app-check source checked.json files/source-files.json parts/source.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-request
+          path: request.json
+          retention-days: 30
+          if-no-files-found: ignore
       # An artifact, because GitHub gives pull_request_target runs a read-only
-      # cache. The next run's review job fetches it (rustyard-app-check kept-reviews).
+      # cache. The next run fetches it (rustyard-app-check kept-reviews).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.review.outputs.claude_limit == ''
         with:
           name: source-reviews-${{ github.event.pull_request.number }}
-          path: review/source-reviews
+          path: source-reviews
           retention-days: 30
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

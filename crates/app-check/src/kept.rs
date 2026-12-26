@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const REVIEW_RULES: u32 = 2;
+const REVIEW_RULES: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct Kept {
@@ -119,7 +119,7 @@ mod tests {
             &Check::new(SOURCE, Outcome::Noted, "Claude read 12 files."),
         );
         let path = file(&d, "owner/app", SHA);
-        let old = std::fs::read_to_string(&path).unwrap().replace("\"rules\":2,", "");
+        let old = std::fs::read_to_string(&path).unwrap().replace("\"rules\":3,", "");
         std::fs::write(&path, old).unwrap();
         assert!(read(&d, "owner/app", SHA).is_none());
     }

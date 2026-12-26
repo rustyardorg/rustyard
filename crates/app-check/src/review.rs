@@ -1,4 +1,4 @@
-use crate::collect::{Collected, Missed, Priority};
+use crate::collect::{Collected, Missed, PAID_PROMPTS, Priority};
 use crate::{Check, Outcome, SOURCE, plain};
 use anthropic::types::messages::{
     EffortLevel, JsonOutputFormat, MessageCountTokensParams, MessageCreateParams, MessageParam, OutputConfig,
@@ -10,7 +10,7 @@ const MODEL: &str = "claude-haiku-5-5";
 // EXTERNAL: Claude Haiku 5.5 bills a prompt over this many tokens at five times the rate, for its input and its output.
 const PRICE_LINE: i64 = 100_000;
 
-const SYSTEM: &str = "\
+pub const SYSTEM: &str = "\
 You review the source code of an application submitted to Rustyard, a catalogue that installs \
 open-source apps' release binaries on people's computers. Decide whether it could be malware: \
 code written to harm the person running the app or their computer, at build, install or run time.
@@ -65,15 +65,44 @@ pub struct Finding {
     pub what: String,
 }
 
-pub async fn review(client: &anthropic::Client, repo: &str, collected: &Collected) -> Check {
-    if collected.prompts.is_empty() {
-        return Check::new(SOURCE, Outcome::Human, "No source files to read.");
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Coverage {
+    pub files: usize,
+    pub left_out: usize,
+    pub missed: Vec<Missed>,
+}
+
+impl From<&Collected> for Coverage {
+    fn from(c: &Collected) -> Coverage {
+        Coverage {
+            files: c.files().count(),
+            left_out: c.left_out,
+            missed: c.missed.clone(),
+        }
     }
-    let prompts: Vec<String> = (0..collected.prompts.len())
+}
+
+pub fn schema() -> serde_json::Value {
+    let settings = schemars::generate::SchemaSettings::draft2020_12().with(|s| {
+        s.meta_schema = None;
+        s.inline_subschemas = true;
+    });
+    settings.into_generator().into_root_schema_for::<Review>().to_value()
+}
+
+pub fn prompts(repo: &str, collected: &Collected) -> Vec<String> {
+    (0..collected.prompts.len())
         .map(|part| prompt(repo, collected, part, &boundary()))
-        .collect();
-    match ask_all(client, &prompts).await {
-        Ok(reviews) => judge(&merge(reviews), collected),
+        .collect()
+}
+
+pub async fn review(client: &anthropic::Client, repo: &str, collected: Collected) -> Check {
+    let collected = collected.first(PAID_PROMPTS);
+    if collected.prompts.is_empty() {
+        return not_reviewed("every file is too large for one request");
+    }
+    match ask_all(client, &prompts(repo, &collected)).await {
+        Ok(reviews) => judge(&merge(reviews), &Coverage::from(&collected)),
         Err(why) => not_reviewed(&why),
     }
 }
@@ -141,8 +170,8 @@ async fn ask(client: &anthropic::Client, prompt: &str) -> Result<Review, String>
     message.parse_output::<Review>().map_err(|e| e.to_string())
 }
 
-fn merge(reviews: Vec<Review>) -> Review {
-    let verdict = reviews.iter().map(|r| r.verdict).max().unwrap_or(Verdict::Clean);
+pub fn merge(reviews: Vec<Review>) -> Review {
+    let verdict = reviews.iter().map(|r| r.verdict).max().unwrap_or(Verdict::Suspicious);
     let mut summaries: Vec<String> = Vec::new();
     let mut findings = Vec::new();
     let mut notes = Vec::new();
@@ -202,8 +231,8 @@ fn prompt(repo: &str, c: &Collected, part: usize, boundary: &str) -> String {
     p
 }
 
-fn judge(r: &Review, c: &Collected) -> Check {
-    let mut read = format!("Claude read {} files.", c.files().count());
+pub fn judge(r: &Review, c: &Coverage) -> Check {
+    let mut read = format!("Claude read {} files.", c.files);
     if c.left_out > 0 {
         read.push_str(&format!(" {} ordinary files did not fit.", c.left_out));
     }
@@ -321,6 +350,10 @@ mod tests {
         }
     }
 
+    fn read(missed: &[Missed]) -> Coverage {
+        Coverage::from(&collected(missed))
+    }
+
     fn review(verdict: Verdict) -> Review {
         Review {
             verdict,
@@ -346,27 +379,46 @@ mod tests {
     fn the_verdict_decides_the_outcome() {
         let mut clean = review(Verdict::Clean);
         clean.findings.clear();
-        let c = judge(&clean, &collected(&[]));
+        let c = judge(&clean, &read(&[]));
         assert_eq!(
             (c.outcome, c.detail.as_str()),
             (Outcome::Pass, "Claude read 1 files. A file finder.")
         );
-        let c = judge(&review(Verdict::Suspicious), &collected(&[]));
+        let c = judge(&review(Verdict::Suspicious), &read(&[]));
         assert_eq!(c.outcome, Outcome::Human);
         assert!(
             c.detail.ends_with("'build.rs:12': downloads 'x' and runs it"),
             "{}",
             c.detail
         );
-        assert_eq!(
-            judge(&review(Verdict::Malicious), &collected(&[])).outcome,
-            Outcome::Fail
-        );
+        assert_eq!(judge(&review(Verdict::Malicious), &read(&[])).outcome, Outcome::Fail);
+    }
+
+    #[test]
+    fn no_answer_at_all_is_not_clean() {
+        assert_eq!(merge(Vec::new()).verdict, Verdict::Suspicious);
+    }
+
+    #[tokio::test]
+    async fn an_app_with_only_huge_files_is_not_reviewed_by_the_paid_path() {
+        let huge = Collected {
+            prompts: vec![vec![File {
+                path: "src/main.rs".into(),
+                text: "x".repeat(crate::collect::BUDGET + 1),
+                priority: Priority::Other,
+            }]],
+            missed: Vec::new(),
+            left_out: 0,
+        };
+        let client = anthropic::Client::builder().api_key("none").build().unwrap();
+        let c = super::review(&client, "a/tool", huge).await;
+        assert_eq!((c.outcome, c.acceptable), (Outcome::Human, false));
+        assert!(c.detail.starts_with("Not reviewed"), "{}", c.detail);
     }
 
     #[test]
     fn a_clean_verdict_that_lists_a_sign_of_malware_is_not_clean() {
-        let c = judge(&review(Verdict::Clean), &collected(&[]));
+        let c = judge(&review(Verdict::Clean), &read(&[]));
         assert_eq!(c.outcome, Outcome::Human);
         assert!(
             c.detail.ends_with("'build.rs:12': downloads 'x' and runs it"),
@@ -379,7 +431,7 @@ mod tests {
     fn files_that_did_not_fit_are_counted() {
         let mut r = review(Verdict::Clean);
         r.findings.clear();
-        let mut c = collected(&[]);
+        let mut c = read(&[]);
         c.left_out = 3;
         let check = judge(&r, &c);
         assert_eq!(check.outcome, Outcome::Pass);
@@ -409,7 +461,7 @@ mod tests {
         let mut r = review(Verdict::Clean);
         r.findings.clear();
         r.notes.push(note("loads a DLL by bare name"));
-        let c = judge(&r, &collected(&[]));
+        let c = judge(&r, &read(&[]));
         assert_eq!(
             (c.outcome, c.detail.as_str()),
             (
@@ -423,7 +475,7 @@ mod tests {
     fn files_it_could_not_read_are_noted() {
         let mut r = review(Verdict::Clean);
         r.findings.clear();
-        let c = judge(&r, &collected(&[missed("src/table.rs", None)]));
+        let c = judge(&r, &read(&[missed("src/table.rs", None)]));
         assert_eq!(c.outcome, Outcome::Noted);
         assert!(
             c.detail
@@ -442,7 +494,7 @@ mod tests {
             missed("src/table.rs", None),
             missed("build.rs", Some("build file or script")),
         ];
-        let c = judge(&r, &collected(&files));
+        let c = judge(&r, &read(&files));
         assert_eq!((c.outcome, c.acceptable), (Outcome::Human, true));
         assert_eq!(
             c.detail,
@@ -452,14 +504,14 @@ mod tests {
         );
 
         let many: Vec<Missed> = (0..14).map(|i| missed(&format!("{i}.sh"), Some("script"))).collect();
-        let c = judge(&r, &collected(&many));
+        let c = judge(&r, &read(&many));
         assert!(
             c.detail.contains("14 files: ") && c.detail.contains(" and 2 more"),
             "{}",
             c.detail
         );
 
-        let suspicious = judge(&review(Verdict::Suspicious), &collected(&files));
+        let suspicious = judge(&review(Verdict::Suspicious), &read(&files));
         assert_eq!((suspicious.outcome, suspicious.acceptable), (Outcome::Human, false));
         assert!(
             suspicious.detail.contains("'build.rs' (build file or script"),
