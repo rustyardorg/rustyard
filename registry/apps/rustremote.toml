@@ -1,0 +1,22 @@
+name = "RustRemote"
+repository = "https://github.com/ahmtozdmr/rustremote"
+description = "Remote connection manager for Windows with SSH, SFTP, RDP, VNC, serial and web tabs and an encrypted password vault."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/ahmtozdmr/rustremote/HEAD/src-tauri/icons/icon.png"
+gui = true
+keywords = ["ssh", "sftp", "rdp", "vnc", "serial console", "remote desktop", "network devices", "proxmox"]
+alternatives_to = [
+  { name = "mremoteng", relation = "partial",
+    notes = "Covers SSH, RDP, VNC and web pages in tabs, with folders that pass settings on to their hosts, and imports mRemoteNG's confCons.xml with its passwords. Adds SFTP and serial consoles. Missing: Telnet, rlogin, raw sockets, PowerShell remoting and AnyDesk. Keep mRemoteNG if you use those. It is a young project, first released in December 2026. Compared from both projects' documentation, not by running them side by side.",
+    compared_on = "windows",
+    checked = "2026-12-24" },
+  { name = "putty", relation = "partial",
+    notes = "Covers SSH terminals, serial consoles and session logs, and adds tabs, saved hosts with an encrypted vault, and SFTP. Missing: Telnet, SSH port forwarding, and command-line tools such as plink and pscp. Keep PuTTY if you use those or want a single small program. Compared from both projects' documentation, not by running them side by side.",
+    compared_on = "windows",
+    checked = "2026-12-24" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "RustRemote_*_x64-setup.exe"
+arches = ["x86_64"]
