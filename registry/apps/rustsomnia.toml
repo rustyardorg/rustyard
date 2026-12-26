@@ -1,0 +1,17 @@
+name = "RustSomnia"
+repository = "https://github.com/Anerson-Auf/RustSomnia"
+description = "Windows API client for HTTP, GraphQL, gRPC, WebSockets and server-sent events."
+category = "development"
+keywords = ["rest", "openapi", "swagger", "sse", "mcp", "oauth2", "jsonpath", "xpath"]
+alternatives_to = [
+  { name = "postman", relation = "partial",
+    notes = "Imports Postman and Insomnia collections and runs requests with environments and test scripts. Keep Postman for scheduled monitors and alerts hosted in Postman Cloud.",
+    compared_on = "windows",
+    checked = "2026-12-19" },
+]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "Rustsomnia-*-windows-x64-setup.exe"
+arches = ["x86_64"]
