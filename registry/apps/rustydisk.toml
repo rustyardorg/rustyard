@@ -1,0 +1,11 @@
+name = "RustyDisk"
+repository = "https://github.com/rady96/RustyDisk"
+category = "system"
+gui = true
+icon = "https://raw.githubusercontent.com/rady96/RustyDisk/HEAD/docs/images/icon.png"
+keywords = ["partition", "format", "clone", "vhd", "bitlocker", "undelete"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "RustyDisk-*-windows-x86_64.exe"
+arches = ["x86_64"]
