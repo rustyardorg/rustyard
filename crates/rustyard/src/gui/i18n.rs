@@ -31,6 +31,7 @@ impl I18n {
         Self { locale }
     }
 
+    #[cfg(any(test, windows))]
     pub(super) const fn en() -> Self {
         Self { locale: Locale::En }
     }
@@ -615,7 +616,11 @@ mod tests {
         #[cfg(not(any(windows, target_os = "macos")))]
         {
             assert_eq!(zh.ui_font(), Font::with_name("Noto Sans CJK SC"));
+            assert_eq!(zh.medium_font().weight, font::Weight::Normal);
+            assert_eq!(zh.semibold_font().weight, font::Weight::Bold);
             assert_eq!(ja.ui_font(), Font::with_name("Noto Sans CJK JP"));
+            assert_eq!(ja.medium_font().weight, font::Weight::Normal);
+            assert_eq!(ja.semibold_font().weight, font::Weight::Bold);
         }
     }
 

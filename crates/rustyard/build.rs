@@ -41,7 +41,7 @@ fn generate_i18n() {
     let mut missing_zh = Vec::new();
     let mut missing_ja = Vec::new();
 
-    out.push_str("impl I18n {\n");
+    out.push_str("#[allow(dead_code)]\nimpl I18n {\n");
     for (key, en_val) in &en {
         if !is_valid_ident(key) {
             panic!("invalid i18n key `{key}` in en.toml");
