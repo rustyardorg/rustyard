@@ -1247,6 +1247,19 @@ mod tests {
     }
 
     #[test]
+    fn a_push_does_not_keep_a_verdict_with_a_check_that_did_not_run() {
+        let workflow = include_str!("../../../../../.github/workflows/review.yml");
+        let mut parts = passed("tool");
+        parts.retain(|p| p.check.name != SOURCE);
+        let v = verdict(vec![app("tool", &[Outcome::Pass])], parts, true).unwrap();
+        assert!(v.comment.contains("Did not run: "));
+        assert!(workflow.contains("-e \"Did not run: \" <<<\"$body\""));
+        let (_, job) = workflow.split_once("\n  verdict:\n").unwrap();
+        let condition = job.lines().find(|l| l.starts_with("    if: ")).unwrap();
+        assert!(condition.contains("!cancelled()"), "{condition}");
+    }
+
+    #[test]
     fn only_virustotal_and_the_source_review_stop_it() {
         let parts = vec![
             part("tool", DEPENDENCIES, Outcome::Human),

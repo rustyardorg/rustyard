@@ -385,7 +385,7 @@ mod tests {
         let workflow = include_str!("../../../.github/workflows/review.yml");
         let (start, _) = READ_ELSEWHERE.split_at("Not run yet: ".len());
         assert_eq!(start, "Not run yet: ");
-        assert!(workflow.contains(&format!("grep -qF \"{start}\"")));
+        assert!(workflow.contains(&format!("grep -qF -e \"{start}\"")));
     }
 
     #[test]
