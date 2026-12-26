@@ -1,0 +1,16 @@
+name = "Tayf"
+repository = "https://github.com/ivSalah/Tayf"
+category = "system"
+icon = "https://raw.githubusercontent.com/ivSalah/Tayf/HEAD/assets/icon.png"
+alternatives_to = [
+  { name = "lively-wallpaper", relation = "partial", notes = "Lightweight (~3 MB idle) Windows 10/11 wallpaper picker with 6 layouts, 7 Direct3D 11 GPU transitions, Wallhaven HD browsing, and an optional Direct2D desktop clock. Missing: live video, web page, and interactive HTML wallpapers. Keep Lively Wallpaper if you use live video or web scenes.", compared_on = "windows", checked = "2026-12-26" },
+  { name = "wallpaper-engine", relation = "partial", notes = "Lightweight (~3 MB idle) Windows 10/11 wallpaper picker with 7 Direct3D 11 GPU transitions, Wallhaven HD, an optional desktop clock, and zero-idle control over existing Wallpaper Engine scenes. Missing: Workshop scene editor and built-in video/3D scene playback without Wallpaper Engine installed. Keep Wallpaper Engine for creating or running live scenes.", compared_on = "windows", checked = "2026-12-26" },
+]
+binaries = ["tayf"]
+gui = true
+keywords = ["wallpaper", "wallpaper-switcher", "desktop", "desktop-clock", "wallhaven", "wallpaper-engine", "direct3d11", "shaders", "windows"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Tayf-*-win64.zip"
+arches = ["x86_64"]
