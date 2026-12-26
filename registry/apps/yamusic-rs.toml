@@ -1,0 +1,24 @@
+name = "yamusic-rs"
+repository = "https://github.com/SpolzerMod/yamusic-rs"
+description = "Unofficial Yandex Music desktop client for Windows and Linux with the same layout as the official app, built in Rust and using about 64 MB of memory instead of 850 MB."
+category = "productivity"
+alternatives_to = [
+  { name = "yandex-music", relation = "partial",
+    notes = "An unofficial desktop client for Yandex Music with the same pages and layout as the official app, plus a classic layout, track downloads to tagged files, a light mode and Discord status. It needs your Yandex account and Plus for full tracks, like the official app. It uses Yandex's API directly, so changes at Yandex can break playback or sign-in, and using an unofficial client may put your account at risk. There is no macOS build. Keep the official app if you need macOS or cannot risk your account. Compared from both projects' documentation, not by running them.",
+    compared_on = "linux",
+    checked = "2026-12-24" },
+]
+unofficial = "Yandex Music"
+icon = "https://raw.githubusercontent.com/SpolzerMod/yamusic-rs/HEAD/packaging/icons/256.png"
+binaries = ["yamusic-rs"]
+gui = true
+keywords = ["Яндекс Музыка", "music player", "Electron alternative"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "yamusic-rs.exe"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "yamusic-rs-*.AppImage"
