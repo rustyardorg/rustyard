@@ -2369,3 +2369,16 @@ maker = "Anthropic"
 id = "openai-dots"
 name = "OpenAI Dots"
 maker = "OpenAI"
+
+[[incumbent]]
+id = "glasswire"
+name = "GlassWire"
+apps = ["GlassWire"]
+os = ["windows"]
+
+[[incumbent]]
+id = "netlimiter"
+name = "NetLimiter"
+maker = "Locktime Software"
+apps = ["NetLimiter"]
+os = ["windows"]
