@@ -1,10 +1,6 @@
-//! Runs each submitted app's Linux programs under bubblewrap: no network, the
-//! system read-only, as an unprivileged user, in a home holding fake
-//! credentials. strace runs outside the sandbox, where the programs cannot
-//! reach its logs; `rustyard-registry sandbox` reads them.
-
 use crate::download::{self, Failed, Folder, Purpose};
-use crate::{App, File, read_json, valid_id};
+use crate::{App, File, read_json};
+use rustyard_core::manifest::is_valid_id;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -39,7 +35,7 @@ pub fn run_all(review: &str, runs: &Path, bait: &Path) -> Result<(), String> {
         owner: owner()?,
         bait,
     };
-    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| valid_id(&a.id)) {
+    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| is_valid_id(&a.id)) {
         let Some(file) = app.target.as_ref().and_then(|t| t.linux.as_ref()) else {
             continue;
         };
@@ -87,7 +83,6 @@ fn fetch(file: &File, dir: &Path) -> Result<(), &'static str> {
     })
 }
 
-/// Paths under `unpacked`, such as `/bin/tool`.
 fn programs(unpacked: &Path) -> Vec<String> {
     let arch = std::env::var("SANDBOX_ARCH").ok().filter(|a| !a.is_empty());
     let arch = arch.as_deref().unwrap_or("x86-64");
@@ -106,7 +101,6 @@ fn kind(file: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// `arch` is how `file` names the architecture.
 fn is_program(kind: &str, arch: &str) -> bool {
     kind.strip_prefix("ELF 64-bit LSB ").is_some_and(|rest| {
         ["executable", "interpreter"]
@@ -137,8 +131,6 @@ impl Sandbox<'_> {
         chown(&["-R", &self.owner], &trace)
     }
 
-    /// The first bytes the program prints. Closing the pipe then stops one
-    /// that keeps printing.
     fn output(
         &self,
         app: &Path,

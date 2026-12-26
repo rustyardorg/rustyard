@@ -1,12 +1,7 @@
-//! Lists the crate source paths the programs an app installs were built from
-//! (`/serde-1.0.219/src/`), which `build` compares with its Cargo.lock files.
-//!
-//! Writes `<out>/<app>/<n>.txt`: the file's name, then one path per line, or
-//! `unread` on the second line when nothing in the file could be unpacked.
-
 use crate::download::{self, Folder, Purpose};
-use crate::{App, File, read_json, valid_id};
+use crate::{App, File, read_json};
 use regex::bytes::Regex;
+use rustyard_core::manifest::is_valid_id;
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -16,7 +11,7 @@ const CRATE_PATH: &str = r"(?-u)(?:/cargo/registry/[0-9a-f]+)?[/\\][A-Za-z0-9_][
 pub fn list_all(review: &str, out: &Path) -> Result<(), String> {
     let crate_path = Regex::new(CRATE_PATH).map_err(|e| e.to_string())?;
     let work = Folder::new("crates")?;
-    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| valid_id(&a.id)) {
+    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| is_valid_id(&a.id)) {
         let reports = out.join(&app.id);
         std::fs::create_dir_all(&reports).map_err(|e| format!("{}: {e}", reports.display()))?;
         for (i, file) in app.target.iter().flat_map(|t| &t.files).enumerate() {
@@ -31,7 +26,6 @@ pub fn list_all(review: &str, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// None when the file could not be downloaded or unpacked.
 fn crate_paths(file: &File, dir: &Path, crate_path: &Regex) -> Option<BTreeSet<Vec<u8>>> {
     let unpacked = dir.join("unpacked");
     let archive = dir.join("download");

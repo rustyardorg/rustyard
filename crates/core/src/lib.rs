@@ -1,6 +1,3 @@
-//! Rustyard core: registry, search, release-asset resolution and the
-//! installation engine. The GUI and CLI are thin layers over this crate.
-
 pub mod api;
 pub mod archive;
 pub mod assets;
@@ -30,7 +27,6 @@ pub mod search;
 pub mod self_install;
 pub mod self_update;
 pub mod start_menu;
-pub mod store;
 pub mod suggest;
 pub mod version;
 pub mod virustotal;
@@ -40,8 +36,6 @@ pub mod wording;
 use std::fmt;
 use std::path::Path;
 
-/// Rustyard reports errors to people, not to other programs, so a message is
-/// nearly all callers need. The kind is for those that try again later.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String, ErrorKind);
 
@@ -81,7 +75,6 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// Maps an I/O error to "could not {action} {path}: {e}", for `.map_err`.
 pub(crate) fn io_at<'a>(action: &'a str, path: &'a Path) -> impl FnOnce(std::io::Error) -> Error + 'a {
     move |e| Error::new(format!("could not {action} {}: {e}", path.display()))
 }

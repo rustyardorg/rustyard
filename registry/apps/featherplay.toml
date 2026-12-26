@@ -1,0 +1,22 @@
+name = "featherplay"
+repository = "https://github.com/candygoogy/featherplay"
+description = "A small native player for YouTube Music on Windows, with an experimental Linux build."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/candygoogy/featherplay/HEAD/.github/readme/icon.png"
+gui = true
+unofficial = "YouTube Music"
+alternatives_to = [
+  { name = "youtube-music", relation = "partial",
+    notes = "Plays your YouTube Music library, playlists, search and radio, with scrobbling, media keys, SponsorBlock, Discord status and synced lyrics. It plays music only: a music video plays as the song. Windows is the main platform, the Linux build is experimental and there is no macOS download. On Windows it needs the Microsoft Visual C++ Redistributable, which most PCs already have. It is an unofficial client that uses YouTube Music's private web interface, so changes at YouTube can break playback until you update, and Google could restrict an account that uses it. Keep the official website if you cannot risk that, or if you watch the videos. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-24" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "featherplay*.exe"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "featherplay-*.AppImage"

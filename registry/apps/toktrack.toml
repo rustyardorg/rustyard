@@ -1,0 +1,4 @@
+name = "toktrack"
+repository = "https://github.com/mag123c/toktrack"
+description = "Shows how many tokens Claude Code and other coding agents use, and what they cost."
+category = "development"

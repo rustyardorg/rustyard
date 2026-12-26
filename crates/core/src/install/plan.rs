@@ -6,9 +6,6 @@ pub struct Host {
     pub platform: Platform,
     pub dpkg: bool,
     pub rpm: bool,
-    /// Looked up on first use: searching PATH for every manager costs tens of
-    /// milliseconds, and most commands only need the platform. Clones share
-    /// the answer.
     managers: Arc<OnceLock<Vec<Manager>>>,
 }
 
@@ -25,7 +22,6 @@ impl Host {
         })
     }
 
-    /// A host with these package managers and nothing else to look up.
     pub fn with_managers(platform: Platform, managers: Vec<Manager>) -> Host {
         Host {
             platform,
@@ -35,7 +31,6 @@ impl Host {
         }
     }
 
-    /// The package managers on this computer, all of them.
     pub fn managers(&self) -> &[Manager] {
         self.managers.get_or_init(|| Manager::detect(self.platform.os))
     }
@@ -56,7 +51,6 @@ pub struct Plan {
     pub action: Action,
     /// The verification the plan expects to achieve.
     pub verification: Verification,
-    /// Things the user should know before approving.
     pub notes: Vec<String>,
     /// The OS will ask for an administrator password.
     pub elevated: bool,
@@ -81,7 +75,6 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageJob {
     Install,
-    /// The manager already installed it for Rustyard; get its newest version.
     Update,
     /// The manager installed it without Rustyard. Rustyard takes it over as
     /// it is and runs nothing.
@@ -136,7 +129,6 @@ impl Plan {
             .or(check.pinned.as_deref())
     }
 
-    /// VirusTotal's page for the file to download.
     pub fn virustotal_url(&self) -> Option<String> {
         self.sha256().map(crate::virustotal::report_url)
     }
@@ -204,7 +196,6 @@ impl Plan {
         }
     }
 
-    /// Rustyard takes over what a package manager installed without it.
     pub fn adopts(&self) -> bool {
         matches!(
             self.action,
@@ -232,10 +223,8 @@ pub(crate) fn download_action(
 ) -> (Action, Verification) {
     let mut check = Check::default();
     if let Some(c) = assets::checksum_candidates(assets, &asset.name).first() {
-        // Only `<asset>.sha256` may be a bare hash. A file named after the
-        // stem (`tool-x86_64-pc-windows-msvc.sha256` for the `.zip`) can hash
-        // something else, such as the program inside, so its line must name
-        // the asset.
+        // EXTERNAL: a project can publish `tool-x86_64-pc-windows-msvc.sha256` beside the `.zip` with
+        // the hash of the program inside it, not of the zip.
         let single = c.name.to_lowercase().starts_with(&asset.name.to_lowercase());
         check.checksum_file = Some((c.url.clone(), single));
     }
@@ -302,11 +291,8 @@ pub(super) fn finish(
     }
 }
 
-/// Whether a manager on this computer can deliver a package.
 pub(super) type Offers<'a> = &'a dyn Fn(Manager, &str) -> bool;
 
-/// The receipt records the newest release Rustyard knows of, so the Updates
-/// page can tell when the manager may have a newer one.
 fn package(app: &App, manager: Manager, package: &str, update: bool, mut notes: Vec<String>) -> Plan {
     let version = app.meta.latest_version.clone().unwrap_or_default();
     if update {
@@ -328,15 +314,13 @@ fn package(app: &App, manager: Manager, package: &str, update: bool, mut notes: 
     finish(app, version, action, Verification::PackageManager, notes)
 }
 
-/// Crates can be fetched on every system, also when the program is not made
-/// for it.
+// EXTERNAL: Cargo offers a crate on every system, also when the program is not made for it.
 fn wrong_system(app: &App, host: &Host, m: Manager) -> bool {
     matches!(m, Manager::Cargo | Manager::CargoBinstall)
         && !app.meta.platforms.is_empty()
         && !app.supports(host.platform.os)
 }
 
-/// Install with the manager the user chose, or say why that cannot be done.
 fn chosen_plan(app: &App, host: &Host, choice: Manager, offers: Offers) -> std::result::Result<Plan, String> {
     let label = choice.label();
     let name = &app.manifest.name;
@@ -353,7 +337,7 @@ fn chosen_plan(app: &App, host: &Host, choice: Manager, offers: Offers) -> std::
         .into_iter()
         .filter_map(|m| Some((m, app.manifest.package(m)?)))
         .collect();
-    // Homebrew's casks are the real Mac apps, with a window and an icon.
+    // EXTERNAL: Homebrew's casks are the real Mac apps, with a window and an icon.
     listed.sort_by_key(|(m, _)| app.manifest.gui != (*m == Manager::HomebrewCask));
     if wrong_system(app, host, choice) {
         return Err(format!("{name} is not made for {}.", host.platform.os.label()));
@@ -373,8 +357,7 @@ fn package_plan(app: &App, host: &Host, offers: Offers) -> Option<Plan> {
         if !host.managers().contains(&m) || wrong_system(app, host, m) {
             continue;
         }
-        // Only ids from the registry: the crate with the name in the project's
-        // Cargo.toml can be someone else's.
+        // EXTERNAL: the crate with the name in a project's Cargo.toml can be someone else's.
         if let Some(pkg) = app.manifest.package(m).filter(|p| offers(m, p)) {
             let why = "No direct download fits this computer.".to_string();
             return Some(package(app, m, pkg, false, vec![why]));
@@ -386,6 +369,16 @@ fn package_plan(app: &App, host: &Host, offers: Offers) -> Option<Plan> {
 /// Decide how to install `app` on this machine; makes no changes. Refuses what
 /// maintainers pulled: `blocked` is the index's list.
 pub fn plan(app: &App, host: &Host, config: &Config, blocked: &[Block]) -> Result<Plan> {
+    plan_asking(app, host, config, blocked, &|m, pkg| m.has_installed(pkg))
+}
+
+/// Whether a manager has a package already, as [`Manager::has_installed`]
+/// answers it.
+pub type Asks<'a> = &'a dyn Fn(Manager, &str) -> std::result::Result<bool, TimedOut>;
+
+/// Like [`plan`], asking `ask` whether the manager it would install with has
+/// the app already, so that the caller can say that it waits.
+pub fn plan_asking(app: &App, host: &Host, config: &Config, blocked: &[Block], ask: Asks) -> Result<Plan> {
     if let Some(b) = blocked.iter().find(|b| b.app == app.id() && b.whole_app()) {
         return Err(pulled_error(&app.manifest.name, b));
     }
@@ -395,12 +388,34 @@ pub fn plan(app: &App, host: &Host, config: &Config, blocked: &[Block]) -> Resul
     {
         p.notes.push(test.note());
     }
-    let p = adopt_if_present(p, &|m, pkg| m.has_installed(pkg));
+    let p = adopting(p, ask)?;
     refuse_pulled(app, p, blocked)
 }
 
-/// Installing what the manager already has would fail, or upgrade something
-/// the user set up. Rustyard offers to take it over as it is instead.
+pub(super) fn adopting(p: Plan, ask: Asks) -> Result<Plan> {
+    let Action::Package {
+        manager,
+        package,
+        job: PackageJob::Install,
+    } = &p.action
+    else {
+        return Ok(p);
+    };
+    let manager = *manager;
+    let have = ask(manager, package).map_err(|TimedOut| Error::new(no_answer(manager, &p.name)))?;
+    Ok(adopt_if_present(p, &|_, _| have))
+}
+
+/// Why nothing was installed or managed: `manager` gave no answer in time.
+pub fn no_answer(manager: Manager, name: &str) -> String {
+    format!(
+        "{} gave no answer within {} seconds when Rustyard asked whether it has {name}, so nothing was changed. Try again.",
+        manager.label(),
+        crate::pkgmgr::QUESTION_LIMIT.as_secs()
+    )
+}
+
+// EXTERNAL: a package manager told to install what it already has fails or upgrades it.
 pub(super) fn adopt_if_present(mut p: Plan, present: Offers) -> Plan {
     if let Action::Package {
         manager,
@@ -410,6 +425,7 @@ pub(super) fn adopt_if_present(mut p: Plan, present: Offers) -> Plan {
         && present(*manager, package)
     {
         *job = PackageJob::Adopt;
+        p.elevated = false;
         let label = manager.label();
         p.notes = vec![format!(
             "{} is already installed with {label}, but not by Rustyard. From now on Rustyard updates and \
@@ -418,6 +434,13 @@ pub(super) fn adopt_if_present(mut p: Plan, present: Offers) -> Plan {
         )];
     }
     p
+}
+
+/// Take over an app a package manager installed without Rustyard, also when
+/// Rustyard itself would download the app directly.
+pub fn adopt(app: &App, found: &Present, blocked: &[Block]) -> Result<Plan> {
+    let p = package(app, found.manager, &found.package, false, Vec::new());
+    refuse_pulled(app, adopt_if_present(p, &|_, _| true), blocked)
 }
 
 fn refuse_pulled(app: &App, mut p: Plan, blocked: &[Block]) -> Result<Plan> {
@@ -448,8 +471,20 @@ pub fn plan_for(
     installed: Option<&Receipt>,
     blocked: &[Block],
 ) -> Result<Plan> {
+    plan_for_asking(app, host, config, installed, blocked, &|m, pkg| m.has_installed(pkg))
+}
+
+/// Like [`plan_for`], asking as [`plan_asking`] does.
+pub fn plan_for_asking(
+    app: &App,
+    host: &Host,
+    config: &Config,
+    installed: Option<&Receipt>,
+    blocked: &[Block],
+    ask: Asks,
+) -> Result<Plan> {
     let Some(r) = installed else {
-        return plan(app, host, config, blocked);
+        return plan_asking(app, host, config, blocked, ask);
     };
     if let Method::Package {
         manager, package: pkg, ..
@@ -462,7 +497,6 @@ pub fn plan_for(
                 manager.label()
             );
         }
-        // A pulled application is not updated through its package manager either.
         return refuse_pulled(app, package(app, *manager, pkg, true, Vec::new()), blocked);
     }
     let direct = Config {
@@ -506,7 +540,6 @@ pub(super) fn plan_with(app: &App, host: &Host, config: &Config, offers: Offers)
     Ok(p)
 }
 
-/// A direct download if one fits, else a package manager.
 fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Result<Plan> {
     let os = host.platform.os;
     let mut notes = Vec::new();
@@ -554,6 +587,7 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
             Source::Release(format) => Filter {
                 pattern: ov.asset_pattern.as_deref(),
                 arches: &ov.arches,
+                native_only: app.native_only(os),
                 format,
                 allow_deb: host.dpkg,
                 allow_rpm: host.rpm,
@@ -578,7 +612,6 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
             let (action, verification) = download_action(assets, asset, format, &mut notes);
             return Ok(finish(app, version, action, verification, notes));
         }
-        // The registry's own pattern is wrong; a maintainer has to fix it.
         Resolution::Ambiguous(c) if ov.is_some() => bail!(
             "The registry entry for {} matches {} files for {}; it needs a more specific asset_pattern.",
             app.manifest.name,
@@ -590,11 +623,7 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
             c.len(),
             host.platform
         ),
-        // A route in the registry names the source: nothing else is tried.
-        // Apps that should fall back to package managers leave the route out.
         Resolution::NoMatch(why) if ov.is_some() => bail!("{} cannot be installed here: {why}.", app.manifest.name),
-        // A release without this system's file: a package manager may still
-        // have the app.
         Resolution::NoMatch(why) => why,
     };
     if config.use_package_managers

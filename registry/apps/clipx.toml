@@ -1,0 +1,20 @@
+name = "ClipX"
+icon = "https://raw.githubusercontent.com/vegecederi/ClipX/HEAD/icon.png"
+repository = "https://github.com/vegecederi/ClipX"
+description = "Downloads video and audio from YouTube, Instagram, TikTok and other sites through yt-dlp, with a queue, playlists and a choice of format and quality."
+category = "productivity"
+gui = true
+keywords = ["video downloader", "youtube", "yt-dlp", "playlist", "mp3"]
+alternatives_to = [
+  { name = "4k-video-downloader", relation = "partial", notes = "Downloads videos, audio and playlists in the format and quality you pick, embeds subtitles, and has a queue and a proxy setting. It has no built-in browser for signing in to sites, does not download new videos from a channel automatically, and has no Mac or Android version. Keep 4K Video Downloader if you need those. Compared from both projects' documentation, not by running them.", compared_on = "windows", checked = "2026-12-23" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "ClipX-*-windows-x64-setup.exe"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "ClipX-*-linux-x86_64.AppImage"
+arches = ["x86_64"]

@@ -1,16 +1,9 @@
-//! The New app check's commands: `review`, `sandbox`, `before-source` and `verdict`.
-
 use super::json::{read_json, write_json};
-use super::validate::read_store;
-use super::{audit, flagged, review};
+use super::{audit, flagged, package_names, review};
 use rustyard_core::policy::{Policy, now_secs};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Review manifests submitted in a pull request (see `review`), writing the
-/// comment to `out`, or an empty file when none needs it. Fails when one is
-/// not ready to merge. With `RUSTYARD_RECHECK=true`, set by the workflow for
-/// a pull request with the `recheck` label, listed apps are reviewed too.
 pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(), Vec<String>> {
     let author = std::env::var("PR_AUTHOR").ok().filter(|a| !a.is_empty());
     let pr = review::PullRequest {
@@ -23,28 +16,31 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
         Err(_) => Policy::default(),
     };
     let flagged = flagged::read(dir).map_err(|e| vec![format!("{}: {e}", flagged::FILE)])?;
-    let store = read_store(dir)?;
     let lists = review::Lists {
-        store: &store,
         policy: &policy,
         flagged: &flagged,
     };
-    let mut vt = review::VirusTotal::from_env();
+    let mut vt = review::VirusTotal::for_a_review();
+    let mut gh = review::GitHub::default();
     let now = now_secs();
-    let apps: Vec<audit::AppReview> = files
+    let mut apps: Vec<audit::AppReview> = files
         .iter()
         .filter_map(|f| {
             review::review_one(
                 dir,
                 Path::new(f),
                 lists,
-                vt.as_mut().map(|v| v as &mut dyn review::Scanner),
-                &mut review::GitHub,
+                review::Services {
+                    vt: vt.as_mut().map(|v| v as &mut dyn review::Scanner),
+                    gh: &mut gh,
+                    packages: &mut package_names::Online,
+                },
                 now,
                 pr,
             )
         })
         .collect();
+    review::ask_to_split(&mut apps);
     for a in &apps {
         for c in &a.checks {
             println!("{}: {}: {:?}: {}", a.id, c.name, c.outcome, c.detail);
@@ -53,9 +49,6 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
     write_json(out, &apps)
 }
 
-/// The sandbox's check for each reviewed app, from the runs the workflow
-/// made: `<runs>/<app>/<n>/program` names what ran, and `trace/trace.<pid>`
-/// is what `strace -ff` saw.
 pub(super) fn sandbox_report(review: &Path, runs: &Path, out: &Path) -> Result<(), Vec<String>> {
     let apps: Vec<audit::AppReview> = read_json(review)?;
     let mut parts = Vec::new();
@@ -138,20 +131,31 @@ fn sandbox_check(dir: &Path) -> audit::Check {
     )
 }
 
-/// Write the review with the free jobs' parts in it to `out`, for the source
-/// review to decide whether it runs (see [`audit::before_source`]).
 pub(super) fn before_source(review: &Path, parts: &Path, out: &Path) -> Result<(), Vec<String>> {
     write_json(out, &audit::before_source(read_json(review)?, &job_parts(parts)?))
 }
 
-/// Combine the review with the other jobs' parts (every `*.json` in
-/// `parts`) into the comment. Prints `outcome=` and `until=` lines for
-/// `$GITHUB_OUTPUT`.
-pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, auto: bool) -> Result<(), Vec<String>> {
+pub(super) fn verdict(
+    review: &Path,
+    parts: &Path,
+    others: &Path,
+    out: &Path,
+    submitted: &str,
+    flags: &[&str],
+) -> Result<(), Vec<String>> {
+    let submitted = submitted
+        .parse()
+        .map_err(|e| vec![format!("{submitted:?} is not a number of apps: {e}")])?;
     let apps: Vec<audit::AppReview> = read_json(review)?;
     let others = std::fs::read_to_string(others).map_err(|e| vec![format!("{}: {e}", others.display())])?;
     let others: Vec<String> = others.lines().map(str::to_string).collect();
-    let Some(v) = audit::verdict(apps, job_parts(parts)?, auto, &others) else {
+    let pr = audit::PullRequest {
+        apps: submitted,
+        others: &others,
+        merge_label: flags.contains(&"--auto"),
+        merges_clean_apps: flags.contains(&"--merge-clean"),
+    };
+    let Some(v) = audit::verdict(apps, job_parts(parts)?, &pr) else {
         println!("outcome=none");
         return Ok(());
     };
@@ -164,6 +168,9 @@ pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, au
     };
     println!("outcome={outcome}");
     println!("until={}", v.until.unwrap_or_default());
+    println!("cleared={}", v.cleared);
+    println!("scanned={}", v.scanned);
+    println!("clean={}", v.clean);
     Ok(())
 }
 

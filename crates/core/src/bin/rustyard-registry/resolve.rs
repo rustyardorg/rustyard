@@ -1,17 +1,14 @@
-//! Looks applications up on GitHub: the repository, its license and funding,
-//! and the release to offer.
-
 use super::icon;
 use super::release_files::{Files, files};
-use super::validate::{read_store, select, validate, without_blocked};
+use super::validate::{select, validate, without_blocked};
 use rustyard_core::manifest::{Kind, Manifest, is_valid_icon};
 use rustyard_core::policy::{Policy, established, large, now_secs};
-use rustyard_core::registry::{App, Meta};
-use rustyard_core::store::{Share, Store};
+use rustyard_core::registry::{self, App, Meta, RustShare};
+use rustyard_core::version::Named;
 use rustyard_core::{funding, github, net, parallel, version, virustotal};
 use std::path::Path;
 
-pub(super) fn enrich(m: Manifest, store: &Store, policy: &Policy) -> Result<Option<Resolved>, String> {
+pub(super) fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, String> {
     let (owner, repo) = m.github().ok_or("not a GitHub repository")?;
     let at = |e: rustyard_core::Error| format!("{}: {e}", m.id);
     let info = github::repo(owner, repo)
@@ -33,26 +30,14 @@ pub(super) fn enrich(m: Manifest, store: &Store, policy: &Policy) -> Result<Opti
     }
 
     let langs = github::languages(owner, repo).map_err(at)?;
-    let language = &store.language;
-    let sources = if language.extensions.is_empty() {
-        Vec::new()
-    } else {
-        github::files(owner, repo, &info.default_branch).map_err(at)?
-    };
-    let (rust_percent, share) = language
-        .share(&m.id, &language.tally(langs, &sources))
-        .map_err(|e| format!("{}: {e}", m.id))?;
-    if share == Share::Partial {
-        report.push(format!(
-            "partly {0}: another language is larger than {0}, so Oxidize will not suggest it",
-            language.name
-        ));
+    let (rust_percent, share) = registry::rust_share(&langs).map_err(|e| format!("{}: {e}", m.id))?;
+    if share == RustShare::Partial {
+        report.push("partly Rust: Rust is the second largest language, so Oxidize will not suggest it".into());
     }
 
     let crate_name = match m.packages.get("cargo") {
         Some(c) => Some(c.clone()),
-        // Versions before this rule install an application from this crate, and
-        // it can be someone else's.
+        // EXTERNAL: Rustyard versions people already have install an application from this crate, and it can be someone else's.
         None if m.kind == Kind::Application => None,
         None => github::raw_file(owner, repo, &info.default_branch, "Cargo.toml")
             .ok()
@@ -134,7 +119,7 @@ pub(super) fn enrich(m: Manifest, store: &Store, policy: &Policy) -> Result<Opti
             rust_percent,
             crate_name,
             latest_version: release.as_ref().map(|r| r.tag_name.clone()),
-            released_at: release.and_then(|r| r.published_at),
+            released_at: release.as_ref().and_then(|r| r.published_at.clone()),
             assets: assets_kept,
             tested: Vec::new(),
             features: Vec::new(),
@@ -142,7 +127,8 @@ pub(super) fn enrich(m: Manifest, store: &Store, policy: &Policy) -> Result<Opti
             icon,
             unofficial: m.unofficial.clone(),
             keywords: m.keywords.clone(),
-            partial_rust: share == Share::Partial,
+            native_only: m.native_only(),
+            partial_rust: share == RustShare::Partial,
             repo_id: (info.id != 0).then_some(info.id),
             owner_id: Some(info.owner.id),
             created_at: info.created_at,
@@ -163,10 +149,10 @@ pub(super) fn enrich(m: Manifest, store: &Store, policy: &Policy) -> Result<Opti
         funding_unknown,
         by_actions: release_by_actions,
         default_branch,
+        release,
     }))
 }
 
-/// The sha256 of each file of `release` that a GitHub Actions bot uploaded.
 pub(super) fn by_actions(release: &github::Release) -> Vec<String> {
     release
         .assets
@@ -177,8 +163,6 @@ pub(super) fn by_actions(release: &github::Release) -> Vec<String> {
         .collect()
 }
 
-/// An icon among the repository's own files, for an application with no
-/// `icon` and no organisation avatar.
 fn repo_icon(owner: &str, repo: &str, branch: &str, m: &Manifest) -> Option<String> {
     let paths = github::file_paths(owner, repo, branch)
         .map_err(|e| eprintln!("{}: listing files for an icon: {e}", m.id))
@@ -196,15 +180,12 @@ fn repo_icon(owner: &str, repo: &str, branch: &str, m: &Manifest) -> Option<Stri
 
 pub(super) struct Resolved {
     pub(super) app: App,
-    /// What installs on each platform, for the log.
     pub(super) report: Vec<String>,
-    /// For a maintainer to look at.
     pub(super) warn: Vec<String>,
-    /// The funding file could not be read, so `app.meta.funding` says nothing.
     pub(super) funding_unknown: bool,
-    /// The name of each release file GitHub Actions uploaded.
     pub(super) by_actions: Vec<String>,
     pub(super) default_branch: String,
+    pub(super) release: Option<github::Release>,
 }
 
 #[derive(Debug, Default)]
@@ -213,13 +194,10 @@ struct Picked {
     all_blocked: bool,
 }
 
-/// The release to offer: `latest`, unless `security.toml` blocks it. Then
-/// the newest recent release that is not blocked. `recent` is called only
-/// when `latest` is blocked.
 fn pick_release(
     id: &str,
     latest: Option<github::Release>,
-    recent: impl FnOnce() -> Result<Vec<github::Release>, String>,
+    recent: impl Fn() -> Result<Vec<github::Release>, String>,
     policy: &Policy,
     report: &mut Vec<String>,
 ) -> Result<Picked, String> {
@@ -227,6 +205,21 @@ fn pick_release(
         return Ok(Picked::default());
     };
     let blocked = |r: &github::Release| policy.blocks_version(id, &r.tag_name).is_some();
+    let mut known = None;
+    let mut latest = latest;
+    if version::named(&latest.tag_name, id) == Named::Other {
+        let mut own = recent()?;
+        own.retain(|r| version::named(&r.tag_name, id) == Named::This);
+        own.sort_by(|a, b| version::compare(&b.tag_name, &a.tag_name));
+        if let Some(newest) = own.first() {
+            report.push(format!(
+                "{} names another program: following this app's own releases, {}",
+                latest.tag_name, newest.tag_name
+            ));
+            latest = newest.clone();
+            known = Some(own);
+        }
+    }
     if !blocked(&latest) {
         return Ok(Picked {
             release: Some(latest),
@@ -234,7 +227,11 @@ fn pick_release(
         });
     }
     report.push(format!("{} is blocked in security.toml", latest.tag_name));
-    match recent()?.into_iter().find(|r| !blocked(r)) {
+    let known = match known {
+        Some(own) => own,
+        None => recent()?,
+    };
+    match known.into_iter().find(|r| !blocked(r)) {
         Some(r) => {
             report.push(format!("offering {} instead", r.tag_name));
             Ok(Picked {
@@ -260,7 +257,7 @@ pub(super) fn check(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
         );
         return Ok(());
     }
-    let resolved = resolve(chosen, &read_store(dir)?, &policy)?;
+    let resolved = resolve(chosen, &policy)?;
     for r in &resolved {
         for w in &r.warn {
             println!("warning: {}: {w}", r.app.manifest.id);
@@ -270,9 +267,7 @@ pub(super) fn check(dir: &Path, ids: &[&str]) -> Result<(), Vec<String>> {
     Ok(())
 }
 
-/// The donation links in the repository's funding file, else in the
-/// owner's `.github` repository, where GitHub also looks. An error when the
-/// answer is unknown, not when there is no file.
+// EXTERNAL: GitHub also looks for the funding file in the owner's `.github` repository.
 fn funding_links(owner: &str, repo: &str, branch: &str) -> rustyard_core::Result<Vec<funding::Link>> {
     let text = funding_text(
         |repo, branch, path| github::raw_file(owner, repo, branch, path),
@@ -282,8 +277,6 @@ fn funding_links(owner: &str, repo: &str, branch: &str) -> rustyard_core::Result
     Ok(text.map(|t| funding::parse(&t)).unwrap_or_default())
 }
 
-/// The funding file `read` finds first. A file that could not be read may be
-/// the one that counts, so it stops the search rather than being skipped.
 fn funding_text(
     read: impl Fn(&str, &str, &str) -> rustyard_core::Result<Option<String>>,
     repo: &str,
@@ -303,10 +296,7 @@ fn funding_text(
     }
 }
 
-/// Rustyard lists open-source applications only. `Ok(Some(_))` is a line
-/// for the reviewer when GitHub cannot tell which license the repository
-/// has. `root` lists the repository's top level, read only when GitHub
-/// found no license, since it misses some layouts (a `LICENSES` folder).
+// EXTERNAL: GitHub finds no license in some layouts, such as a `LICENSES` folder.
 fn license_check(
     license: Option<&github::License>,
     root: impl FnOnce() -> Result<Vec<String>, String>,
@@ -327,9 +317,8 @@ fn is_license_name(name: &str) -> bool {
     ["LICENSE", "LICENCE", "COPYING"].iter().any(|p| n.starts_with(p))
 }
 
-/// Fetch and check every application, printing what each installs per platform.
-fn resolve(manifests: Vec<Manifest>, store: &Store, policy: &Policy) -> Result<Vec<Resolved>, Vec<String>> {
-    let (resolved, failed) = resolve_each(manifests, store, policy);
+fn resolve(manifests: Vec<Manifest>, policy: &Policy) -> Result<Vec<Resolved>, Vec<String>> {
+    let (resolved, failed) = resolve_each(manifests, policy);
     if failed.is_empty() {
         Ok(resolved)
     } else {
@@ -337,13 +326,8 @@ fn resolve(manifests: Vec<Manifest>, store: &Store, policy: &Policy) -> Result<V
     }
 }
 
-/// Like [`resolve`], with each application that failed apart: its id and why.
-pub(super) fn resolve_each(
-    manifests: Vec<Manifest>,
-    store: &Store,
-    policy: &Policy,
-) -> (Vec<Resolved>, Vec<(String, String)>) {
-    let results = parallel::map(&manifests, 8, |m| enrich(m.clone(), store, policy));
+pub(super) fn resolve_each(manifests: Vec<Manifest>, policy: &Policy) -> (Vec<Resolved>, Vec<(String, String)>) {
+    let results = parallel::map(&manifests, 8, |m| enrich(m.clone(), policy));
     let mut resolved = Vec::new();
     let mut failed = Vec::new();
     for (Manifest { id, .. }, r) in manifests.into_iter().zip(results) {
@@ -351,7 +335,7 @@ pub(super) fn resolve_each(
             Ok(Some(r)) => {
                 let app = &r.app;
                 println!(
-                    "{} {} ({}★, {}% {})",
+                    "{} {} ({}★, {}% Rust)",
                     app.manifest.id,
                     app.meta
                         .latest_version
@@ -359,8 +343,7 @@ pub(super) fn resolve_each(
                         .map(version::display)
                         .unwrap_or("no release"),
                     app.meta.stars,
-                    app.meta.rust_percent,
-                    store.language.name
+                    app.meta.rust_percent
                 );
                 for line in &r.report {
                     println!("    {line}");
@@ -381,11 +364,9 @@ pub(super) fn resolve_each(
     (resolved, failed)
 }
 
-/// Whether the crate `name` on crates.io is the program from this repository.
-/// Anyone can publish a name that another project only uses in its Cargo.toml,
-/// and Rustyard would install it. No answer counts as no.
+// EXTERNAL: anyone can publish a crate under a name that another project only uses in its Cargo.toml.
 fn on_crates_io(name: &str, owner: &str, repo: &str) -> bool {
-    // crates.io allows one request a second.
+    // EXTERNAL: crates.io allows one request a second.
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let turn = TURN.lock();
     let reply = net::get_text(&format!("https://crates.io/api/v1/crates/{name}"));
@@ -394,8 +375,6 @@ fn on_crates_io(name: &str, owner: &str, repo: &str) -> bool {
     reply.is_ok_and(|json| is_program_from(&json, owner, repo))
 }
 
-/// Read a crates.io reply: the crate names this repository as its own, and
-/// its default version has a program to install.
 fn is_program_from(json: &str, owner: &str, repo: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
@@ -421,7 +400,6 @@ mod tests {
 
     #[test]
     fn check_still_validates_the_whole_registry() {
-        // `two` duplicates `one`'s repository, so checking no application at all must still fail.
         let dir = registry("whole", &[("one", "a/one"), ("two", "a/one"), ("three", "a/three")]);
         let errors = check(&dir, &[]).unwrap_err();
         std::fs::remove_dir_all(dir).unwrap();
@@ -445,19 +423,19 @@ mod tests {
     }
 
     fn pick(policy: &Policy, latest: github::Release, recent: Vec<github::Release>) -> (Picked, bool) {
-        let mut asked = false;
+        let asked = std::cell::Cell::new(false);
         let picked = pick_release(
             "tool",
             Some(latest),
             || {
-                asked = true;
-                Ok(recent)
+                asked.set(true);
+                Ok(recent.clone())
             },
             policy,
             &mut Vec::new(),
         )
         .unwrap();
-        (picked, asked)
+        (picked, asked.get())
     }
 
     fn tag(p: &Picked) -> Option<&str> {
@@ -481,6 +459,27 @@ mod tests {
             vec![release("v2", OLD), release("v1", OLD)],
         );
         assert_eq!(tag(&p), Some("v1"));
+    }
+
+    #[test]
+    fn a_repository_with_several_programs_offers_the_apps_own_newest_release() {
+        let recent = || {
+            ["review/v1.3.0", "tool-kit-v3.0.0", "tool/v1.0.0", "tool/v1.0.1"]
+                .map(|tag| release(tag, NEW))
+                .to_vec()
+        };
+        let (p, asked) = pick(&Policy::default(), release("review/v1.3.0", NEW), recent());
+        assert_eq!((tag(&p), asked), (Some("tool/v1.0.1"), true));
+
+        let policy = Policy::parse(
+            "[[block]]\napp = \"tool\"\nversions = [\"tool/v1.0.1\"]\nreason = \"x\"\ndate = \"2026-12-17\"\n",
+        )
+        .unwrap();
+        let (p, _) = pick(&policy, release("review/v1.3.0", NEW), recent());
+        assert_eq!(tag(&p), Some("tool/v1.0.0"));
+
+        let (p, _) = pick(&Policy::default(), release("release-2", NEW), vec![release("v1", OLD)]);
+        assert_eq!(tag(&p), Some("release-2"));
     }
 
     #[test]
@@ -556,7 +555,6 @@ mod tests {
         assert!(!ours(r#""https://gitlab.com/owner/tool""#));
         assert!(!ours(r#""https://github.com/owner/tool-fork""#));
         assert!(!ours("null"));
-        // A library with that name has nothing to run.
         let library = reply(r#""https://github.com/owner/tool""#, "[]");
         assert!(!is_program_from(&library, "Owner", "Tool"));
         assert!(!is_program_from(

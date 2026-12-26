@@ -501,6 +501,12 @@ aliases = ["GeForce Experience", "ShadowPlay", "NVIDIA Instant Replay"]
 apps = ["NVIDIA App", "GeForce Experience"]
 
 [[incumbent]]
+id = "medal"
+name = "Medal"
+aliases = ["Medal.tv", "MedalTV"]
+apps = ["Medal"]
+
+[[incumbent]]
 id = "obsidian"
 name = "Obsidian"
 commands = ["obsidian"]
@@ -1180,6 +1186,22 @@ name = "Rhythmbox"
 commands = ["rhythmbox"]
 apps = ["Rhythmbox"]
 os = ["linux"]
+
+[[incumbent]]
+id = "mediamonkey"
+name = "MediaMonkey"
+maker = "Ventis Media"
+aliases = ["Media Monkey"]
+apps = ["MediaMonkey"]
+os = ["windows"]
+
+[[incumbent]]
+id = "windows-media-player"
+name = "Windows Media Player"
+maker = "Microsoft"
+aliases = ["WMP", "Windows Media Player Legacy"]
+apps = ["Windows Media Player", "Windows Media Player Legacy"]
+os = ["windows"]
 
 [[incumbent]]
 id = "mcp-server-memory"
@@ -2282,3 +2304,76 @@ apps = ["Komga"]
 [[incumbent]]
 id = "kavita"
 name = "Kavita"
+
+[[incumbent]]
+id = "bulk-crap-uninstaller"
+name = "Bulk Crap Uninstaller"
+aliases = ["BCUninstaller", "BCU"]
+apps = ["Bulk Crap Uninstaller", "BCUninstaller"]
+os = ["windows"]
+
+[[incumbent]]
+id = "revo-uninstaller"
+name = "Revo Uninstaller"
+maker = "VS Revo Group"
+aliases = ["Revo Uninstaller Free", "Revo Uninstaller Pro", "Revo"]
+apps = ["Revo Uninstaller", "Revo Uninstaller Pro"]
+os = ["windows"]
+
+[[incumbent]]
+id = "geek-uninstaller"
+name = "Geek Uninstaller"
+aliases = ["GeekUninstaller"]
+apps = ["Geek Uninstaller"]
+os = ["windows"]
+
+[[incumbent]]
+id = "popclip"
+name = "PopClip"
+maker = "Pilotmoon Software"
+apps = ["PopClip"]
+os = ["macos"]
+
+[[incumbent]]
+id = "nm-applet"
+name = "NetworkManager applet"
+aliases = ["network-manager-applet", "nm-connection-editor", "network-manager-gnome"]
+commands = ["nm-applet", "nm-connection-editor"]
+apps = ["Advanced Network Configuration"]
+os = ["linux"]
+
+[[incumbent]]
+id = "terraria"
+name = "Terraria"
+maker = "Re-Logic"
+apps = ["Terraria"]
+
+[[incumbent]]
+id = "craft-the-world"
+name = "Craft The World"
+maker = "Dekovir"
+apps = ["Craft The World"]
+os = ["windows", "macos"]
+
+[[incumbent]]
+id = "grok-bot"
+name = "Grok Bot"
+maker = "xAI"
+
+[[incumbent]]
+id = "claude-duet"
+name = "Claude Duet"
+maker = "Anthropic"
+
+[[incumbent]]
+id = "openai-dots"
+name = "OpenAI Dots"
+maker = "OpenAI"
+
+[[incumbent]]
+id = "trafficmonitor"
+name = "TrafficMonitor"
+maker = "zhongyang219"
+aliases = ["traffic monitor"]
+apps = ["TrafficMonitor"]
+os = ["windows"]

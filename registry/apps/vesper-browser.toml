@@ -1,0 +1,15 @@
+name = "Vesper"
+repository = "https://github.com/Anish94-dev/Vesper"
+description = "Lightweight Windows desktop web browser with a native Rust egui interface and WebView2 pages."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/Anish94-dev/Vesper/HEAD/assets/logo.jpg"
+gui = true
+keywords = ["browser", "webview2", "egui", "tabs", "adblock", "windows"]
+alternatives_to = [
+  { name = "chrome", relation = "partial", notes = "Windows x64 desktop browser with a Rust egui interface over WebView2, ad blocking, private window, and session restore. Missing: macOS/Linux builds, browser extensions, and cross-device sync. Keep Chrome, Firefox, or Edge if you need extensions, sync, or non-Windows support.", compared_on = "windows", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "vesper-windows-x64.exe"
+arches = ["x86_64"]

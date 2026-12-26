@@ -1,37 +1,33 @@
-//! `review`: for a pull request that adds an application, or points one at
-//! another repository, what it would install and the checks that need
-//! GitHub or VirusTotal: where its files came from, who publishes it, how old
-//! the release is and, for a new project, VirusTotal's verdict. The workflow
-//! adds the source review and the sandbox run (see `audit`) and posts the
-//! result as a comment, so contributors never upload anything themselves.
-
 use super::audit::{AppReview, Check, FileRef, Outcome, Target, plain};
 use super::flagged::{self, Detections, Flagged, Submission};
+use super::package_names::{self, PackageData, Upstream};
 use super::release_files::{linux_file, offered_files};
 use super::resolve::enrich;
+use super::source_commit;
 use rustyard_core::github;
 use rustyard_core::manifest::{Manifest, Source};
 use rustyard_core::net;
-use rustyard_core::policy::{Policy, rfc3339};
+use rustyard_core::policy::{ESTABLISHED_DAYS, Policy, rfc3339};
 use rustyard_core::registry::{self, App};
-use rustyard_core::store::Store;
 use rustyard_core::virustotal::{self, Lookup, MAX_OTHER_FLAGS, Scan};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The free API allows 4 requests a minute.
+// EXTERNAL: VirusTotal's free API allows 4 requests a minute.
 const PACE: Duration = Duration::from_secs(15);
-/// How long to wait between lookups of a file VirusTotal is still analysing.
 const WAIT: Duration = Duration::from_secs(30);
-/// Lookups of one file before it counts as still being analysed.
 const POLLS: u32 = 12;
 
-/// A file a platform installs.
+// EXTERNAL: VirusTotal's free API also allows 500 requests a day, which every check and the registry build share.
+const REVIEW_REQUESTS: u32 = 160;
+const REVIEW_TIME: Duration = Duration::from_secs(40 * 60);
+const RATE_LIMITED_WAIT: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct File {
     pub name: String,
     pub url: String,
-    /// Lowercase hex, when GitHub or the manifest gives it.
     pub sha256: Option<String>,
 }
 
@@ -39,20 +35,24 @@ pub trait Scanner {
     fn lookup(&mut self, sha256: &str) -> Result<Lookup, String>;
     fn download(&mut self, url: &str) -> Result<Vec<u8>, String>;
     fn upload(&mut self, name: &str, bytes: &[u8]) -> Result<(), String>;
-    /// Before asking again about a file still being analysed.
     fn wait(&mut self);
+    fn spent(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
     Done(Scan),
     Pending,
+    OutOfBudget,
     Failed(String),
 }
 
-/// Look `file` up, upload it when VirusTotal does not know it, and wait up
-/// to `polls` more lookups for the analysis.
 pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<String>, Verdict) {
+    if vt.spent() {
+        return (file.sha256.clone(), Verdict::OutOfBudget);
+    }
     let mut bytes = None;
     let sha = match &file.sha256 {
         Some(s) => s.to_ascii_lowercase(),
@@ -67,9 +67,15 @@ pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<Strin
     };
     let mut uploaded = false;
     for i in 0..=polls {
+        if uploaded && vt.spent() {
+            return (Some(sha), Verdict::Pending);
+        }
         match vt.lookup(&sha) {
             Ok(Lookup::Done(scan)) => return (Some(sha), Verdict::Done(scan)),
             Ok(Lookup::Unknown) if !uploaded => {
+                if vt.spent() {
+                    return (Some(sha), Verdict::OutOfBudget);
+                }
                 let b = match bytes.take() {
                     Some(b) => b,
                     None => match vt.download(&file.url) {
@@ -78,12 +84,12 @@ pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<Strin
                     },
                 };
                 if let Err(e) = vt.upload(&file.name, &b) {
-                    return (Some(sha), Verdict::Failed(e));
+                    return (Some(sha), failed(e, vt));
                 }
                 uploaded = true;
             }
             Ok(_) => {}
-            Err(e) => return (Some(sha), Verdict::Failed(e)),
+            Err(e) => return (Some(sha), failed(e, vt)),
         }
         if i < polls {
             vt.wait();
@@ -92,24 +98,38 @@ pub fn scan_file(file: &File, vt: &mut dyn Scanner, polls: u32) -> (Option<Strin
     (Some(sha), Verdict::Pending)
 }
 
-/// Why a submitted manifest needs a review: it is new, it now points at
-/// another repository, or a maintainer asked to check a listed app again
-/// (`recheck`). `None` for any other change.
-pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> Option<String> {
+fn failed(why: String, vt: &dyn Scanner) -> Verdict {
+    if vt.spent() {
+        Verdict::OutOfBudget
+    } else {
+        Verdict::Failed(why)
+    }
+}
+
+fn same_repository(a: &Manifest, b: &Manifest) -> bool {
     let canon = |u: &str| u.trim_end_matches('/').trim_end_matches(".git").to_lowercase();
+    canon(&a.repository) == canon(&b.repository)
+}
+
+fn is_listed(submitted: &Manifest, base: Option<&Manifest>) -> bool {
+    base.is_some_and(|b| same_repository(b, submitted))
+}
+
+pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> Option<String> {
     match base {
         None => Some("New app".into()),
-        Some(b) if canon(&b.repository) != canon(&submitted.repository) => Some(format!(
+        Some(b) if !same_repository(b, submitted) => Some(format!(
             "Repository changed from {} to {}",
             plain(&b.repository),
             plain(&submitted.repository)
         )),
+        Some(b) if b.install != submitted.install => Some("Listed app, with other download files".into()),
+        Some(b) if b.packages != submitted.packages => Some("Listed app, with other package names".into()),
         Some(_) if recheck => Some("Listed app, checked again".into()),
         Some(_) => None,
     }
 }
 
-/// The files the platforms install: release files and fixed URLs.
 pub fn files(m: &Manifest, assets: &[rustyard_core::assets::Asset]) -> Vec<File> {
     let mut out: Vec<File> = offered_files(m, assets)
         .into_iter()
@@ -137,23 +157,60 @@ pub fn files(m: &Manifest, assets: &[rustyard_core::assets::Asset]) -> Vec<File>
     out
 }
 
-/// GitHub, for where the files came from and who publishes them.
+pub fn with_hashes(files: Vec<File>, download: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> Vec<File> {
+    files
+        .into_iter()
+        .map(|f| File {
+            sha256: f.sha256.or_else(|| {
+                let bytes = download(&f.url)
+                    .map_err(|e| eprintln!("{}: not hashed: {e}", f.name))
+                    .ok()?;
+                Some(net::hex(&<sha2::Sha256 as sha2::Digest>::digest(&bytes)))
+            }),
+            ..f
+        })
+        .collect()
+}
+
 pub trait Lookups {
-    fn attested(&mut self, owner: &str, repo: &str, sha256: &str) -> Result<bool, String>;
+    fn attestation(&mut self, owner: &str, repo: &str, sha256: &str) -> Result<Option<github::Attestation>, String>;
+    fn tag_commit(&mut self, owner: &str, repo: &str, tag: &str) -> Result<Option<String>, String>;
+    fn first_release(&mut self, owner: &str, repo: &str) -> Result<Option<String>, String>;
+    fn runs(&mut self, owner: &str, repo: &str, commit: Option<&str>, until: &str) -> Result<Vec<github::Run>, String>;
+    fn jobs(&mut self, owner: &str, repo: &str, run: u64) -> Result<Vec<github::Job>, String>;
     fn release(&mut self, owner: &str, repo: &str, tag: &str) -> Result<Option<github::Release>, String>;
-    /// The tag's commit is on the repository's default branch.
     fn tag_on_default_branch(&mut self, owner: &str, repo: &str, tag: &str) -> Result<bool, String>;
     fn account(&mut self, login: &str) -> Result<Option<github::Account>, String>;
     fn owned_repos(&mut self, login: &str) -> Result<Vec<github::OwnedRepo>, String>;
-    /// The organisations `login` is a public member of.
     fn public_orgs(&mut self, login: &str) -> Result<Vec<String>, String>;
 }
 
-pub struct GitHub;
+#[derive(Default)]
+pub struct GitHub {
+    attestations: BTreeMap<String, Option<github::Attestation>>,
+}
 
 impl Lookups for GitHub {
-    fn attested(&mut self, owner: &str, repo: &str, sha256: &str) -> Result<bool, String> {
-        github::attested(owner, repo, sha256).map_err(|e| e.to_string())
+    fn attestation(&mut self, owner: &str, repo: &str, sha256: &str) -> Result<Option<github::Attestation>, String> {
+        let key = format!("{owner}/{repo}/{sha256}");
+        if let Some(known) = self.attestations.get(&key) {
+            return Ok(known.clone());
+        }
+        let found = github::attestation(owner, repo, sha256).map_err(|e| e.to_string())?;
+        self.attestations.insert(key, found.clone());
+        Ok(found)
+    }
+    fn tag_commit(&mut self, owner: &str, repo: &str, tag: &str) -> Result<Option<String>, String> {
+        github::tag_commit(owner, repo, tag).map_err(|e| e.to_string())
+    }
+    fn first_release(&mut self, owner: &str, repo: &str) -> Result<Option<String>, String> {
+        github::first_release(owner, repo).map_err(|e| e.to_string())
+    }
+    fn runs(&mut self, owner: &str, repo: &str, commit: Option<&str>, until: &str) -> Result<Vec<github::Run>, String> {
+        github::runs_until(owner, repo, commit, until).map_err(|e| e.to_string())
+    }
+    fn jobs(&mut self, owner: &str, repo: &str, run: u64) -> Result<Vec<github::Job>, String> {
+        github::run_jobs(owner, repo, run).map_err(|e| e.to_string())
     }
     fn release(&mut self, owner: &str, repo: &str, tag: &str) -> Result<Option<github::Release>, String> {
         github::release_by_tag(owner, repo, tag).map_err(|e| e.to_string())
@@ -181,9 +238,6 @@ impl Lookups for GitHub {
     }
 }
 
-/// Whether `user` makes the app in `owner/repo`: they own the repository,
-/// are a public member of the organisation that does, or uploaded a file of
-/// the release Rustyard installs.
 pub fn made_by(user: &str, owner: &str, repo: &str, tag: Option<&str>, gh: &mut dyn Lookups) -> bool {
     let same = |login: &str| login.eq_ignore_ascii_case(user);
     if same(owner) {
@@ -203,26 +257,20 @@ pub fn made_by(user: &str, owner: &str, repo: &str, tag: Option<&str>, gh: &mut 
         })
 }
 
-/// A GitHub login: what a mention may hold.
 pub fn is_login(s: &str) -> bool {
     (1..=39).contains(&s.len()) && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// A publisher's account younger than this needs a maintainer's look.
 const ACCOUNT_DAYS: u64 = 90;
-/// Followers that show an account is used, not only old.
 const FOLLOWERS: u64 = 10;
-/// A new project's release must be this old, so a bad one has time to be noticed.
-/// When VirusTotal is still analysing a file, look again after this long.
 const VT_RETRY_SECS: u64 = 3600;
+const DAY_SECS: u64 = 86_400;
 
 pub const PROVENANCE: &str = "Provenance";
 pub const PUBLISHER: &str = "Publisher";
 pub const VIRUSTOTAL: &str = "VirusTotal";
 pub const MANIFEST: &str = "Manifest";
 
-/// Whether each file was built from the repository's source: GitHub attests
-/// the build, or GitHub Actions uploaded it from a tag on the default branch.
 pub fn provenance(files: &[File], owner: &str, repo: &str, tag: Option<&str>, gh: &mut dyn Lookups) -> Check {
     if files.is_empty() {
         return Check::new(
@@ -242,8 +290,8 @@ pub fn provenance(files: &[File], owner: &str, repo: &str, tag: Option<&str>, gh
                 "not a release file of the repository, so how it was built is unknown".to_string(),
             )
         } else {
-            match f.sha256.as_deref().map(|sha| gh.attested(owner, repo, sha)) {
-                Some(Ok(true)) => (
+            match f.sha256.as_deref().map(|sha| gh.attestation(owner, repo, sha)) {
+                Some(Ok(Some(_))) => (
                     Outcome::Pass,
                     "GitHub attests that GitHub Actions built it in the repository".to_string(),
                 ),
@@ -315,10 +363,6 @@ pub fn provenance(files: &[File], owner: &str, repo: &str, tag: Option<&str>, gh
     Check::new(PROVENANCE, outcome, detail)
 }
 
-/// How long the account behind the repository has existed.
-/// An account older than [`ACCOUNT_DAYS`] with a track record: another
-/// repository of its own, not a fork, at least that old, or [`FOLLOWERS`]
-/// followers. An old account bought to look trustworthy usually has neither.
 pub fn publisher(owner: &str, repo: &str, now: u64, gh: &mut dyn Lookups) -> Check {
     let account = match gh.account(owner) {
         Ok(Some(a)) => a,
@@ -385,12 +429,9 @@ pub fn publisher(owner: &str, repo: &str, now: u64, gh: &mut dyn Lookups) -> Che
     }
 }
 
-/// What VirusTotal says about an app's files.
 struct Scanned {
     check: Check,
-    /// The table of reports for the comment.
     table: String,
-    /// Each file some engine flags, by name.
     flagged: Vec<(String, Scan)>,
     sha256: Vec<String>,
 }
@@ -410,13 +451,12 @@ impl Scanned {
     }
 }
 
-/// VirusTotal's verdict on each file.
 fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> Scanned {
     if files.is_empty() {
         return Scanned::nothing(Check::new(
             VIRUSTOTAL,
-            Outcome::Pass,
-            "Nothing to scan: it installs only through package managers.",
+            Outcome::Unproven,
+            "Not scanned: there is no file to scan, because it installs only through package managers.",
         ));
     }
     let Some(vt) = vt else {
@@ -430,16 +470,21 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
     let mut outcome = Outcome::Pass;
     let mut flagged = Vec::new();
     let mut only_defender = Vec::new();
-    let mut some_flags = false;
+    let mut most_flags = 0;
+    let mut waits = false;
+    let mut out_of_budget = Vec::new();
+    let mut engines = Engines::default();
     let mut scans = Vec::new();
     let mut sha256 = Vec::new();
     for f in files {
         let (sha, verdict) = scan_file(f, vt, POLLS);
         sha256.extend(sha.clone());
-        if let Verdict::Done(s) = &verdict
-            && s.flagged > 0
-        {
-            scans.push((f.name.clone(), s.clone()));
+        if let Verdict::Done(s) = &verdict {
+            engines.add(s.engines);
+            most_flags = most_flags.max(s.flagged);
+            if s.flagged > 0 {
+                scans.push((f.name.clone(), s.clone()));
+            }
         }
         let link = sha
             .as_deref()
@@ -448,55 +493,82 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
         let name = format!("`{}`", plain(&f.name));
         let (o, result) = match &verdict {
             Verdict::Done(s) if s.only_defender() => {
-                only_defender.push(name.clone());
-                (Outcome::Human, "👀 Only Microsoft Defender flags it".to_string())
+                let found = format!("{}, 1 of {} engines", defender_name(s), s.engines);
+                only_defender.push(format!("{name} ({found})"));
+                (Outcome::Human, format!("👀 Only Microsoft Defender flags it: {found}"))
             }
             Verdict::Done(s) if !s.clean() => {
                 let by = engine_list(s.flagged_by.keys());
-                flagged.push(format!("{by} flag {name}"));
+                let defender = if s.defender {
+                    format!(", Defender as {}", defender_name(s))
+                } else {
+                    String::new()
+                };
+                flagged.push(format!(
+                    "{by} flag {name} ({} of {} engines{defender})",
+                    s.flagged, s.engines
+                ));
                 (
                     Outcome::Fail,
                     format!("❌ {} of {} engines flag it: {by}", s.flagged, s.engines),
                 )
             }
-            Verdict::Done(s) if s.flagged > 0 => {
-                some_flags = true;
-                (
-                    Outcome::Pass,
-                    format!(
-                        "✅ {} of {} engines flag it: {}",
-                        s.flagged,
-                        s.engines,
-                        engine_list(s.flagged_by.keys())
-                    ),
-                )
-            }
+            Verdict::Done(s) if s.flagged > 0 => (
+                Outcome::Pass,
+                format!(
+                    "✅ {} of {} engines flag it: {}",
+                    s.flagged,
+                    s.engines,
+                    engine_list(s.flagged_by.keys())
+                ),
+            ),
             Verdict::Done(s) => (Outcome::Pass, format!("✅ 0 of {} engines flag it", s.engines)),
             Verdict::Pending => (Outcome::Wait, "⏳ VirusTotal is still analysing it".into()),
+            Verdict::OutOfBudget => {
+                out_of_budget.push(name.clone());
+                (Outcome::Wait, "⏳ Not scanned yet".into())
+            }
             Verdict::Failed(e) => (Outcome::Human, format!("👀 Not scanned: {}", plain(e))),
         };
         outcome = outcome.max(o);
+        waits |= o == Outcome::Wait;
         table.push_str(&format!("| {name} | {result}{link} |\n"));
+    }
+    if waits && outcome == Outcome::Human {
+        outcome = Outcome::Wait;
     }
     let n = files.len();
     let detail = match outcome {
-        Outcome::Pass | Outcome::Noted | Outcome::Unproven if some_flags => format!(
-            "No more than {MAX_OTHER_FLAGS} engines flag any of its {n} files, and Microsoft Defender is not one of them."
+        Outcome::Pass | Outcome::Noted | Outcome::Unproven if most_flags > 0 => format!(
+            "No more than {MAX_OTHER_FLAGS} of {engines} engines flag any of its {n} files, and Microsoft Defender is \
+             not one of them."
         ),
-        Outcome::Pass | Outcome::Noted | Outcome::Unproven => format!("No engine flags any of its {n} files."),
+        Outcome::Pass | Outcome::Noted | Outcome::Unproven => {
+            format!("0 of {engines} engines flag any of its {n} files.")
+        }
         Outcome::Fail => format!("{}.", flagged.join("; ")),
+        Outcome::Wait if !out_of_budget.is_empty() => format!(
+            "Not scanned yet: {} of its {n} files. VirusTotal's free requests for this check are used up, and there are \
+             more after midnight UTC. A pull request with fewer apps needs fewer.",
+            out_of_budget.len()
+        ),
         Outcome::Wait => "Still analysing: see the table below.".to_string(),
         Outcome::Human if !only_defender.is_empty() => format!(
-            "Only Microsoft Defender flags {} ({} of {n} files). One engine alone is often wrong, \
+            "Only Microsoft Defender flags {}: {} of its {n} files. One engine alone is often wrong, \
              so a maintainer decides.",
             only_defender.join(", "),
             only_defender.len()
         ),
-        Outcome::Human => "Some files were not scanned: see the table below.".to_string(),
+        Outcome::Human => "Not scanned in full: see the table below.".to_string(),
     };
     let mut check = Check::new(VIRUSTOTAL, outcome, detail);
     if outcome == Outcome::Wait {
-        check.until = Some(rfc3339(now + VT_RETRY_SECS));
+        let next_day = (now / DAY_SECS + 1) * DAY_SECS;
+        check.until = Some(rfc3339(if out_of_budget.is_empty() {
+            now + VT_RETRY_SECS
+        } else {
+            next_day
+        }));
     }
     Scanned {
         check,
@@ -506,7 +578,95 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
     }
 }
 
-/// "A, B and C", or the first five and how many more.
+pub fn ask_to_split(apps: &mut [AppReview]) {
+    let scans = |c: &Check| c.name == VIRUSTOTAL && c.outcome != Outcome::Unproven;
+    let files: usize = apps
+        .iter()
+        .filter(|a| a.checks.iter().any(scans))
+        .filter_map(|a| Some(a.target.as_ref()?.files.len()))
+        .sum();
+    if files <= REVIEW_REQUESTS as usize {
+        return;
+    }
+    let checks = apps.iter_mut().flat_map(|a| &mut a.checks);
+    for c in checks.filter(|c| c.name == VIRUSTOTAL && c.outcome == Outcome::Wait) {
+        c.until = None;
+        c.detail = format!(
+            "Not scanned in full: the pull request has {files} files to scan, and one check can ask VirusTotal about \
+             {REVIEW_REQUESTS}. Split it into smaller pull requests."
+        );
+    }
+}
+
+#[derive(Default)]
+struct Engines(Option<(u32, u32)>);
+
+impl Engines {
+    fn add(&mut self, count: u32) {
+        let (least, most) = self.0.unwrap_or((count, count));
+        self.0 = Some((least.min(count), most.max(count)));
+    }
+}
+
+impl std::fmt::Display for Engines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            None => write!(f, "0"),
+            Some((least, most)) if least == most => write!(f, "{least}"),
+            Some((least, most)) => write!(f, "{least} to {most}"),
+        }
+    }
+}
+
+fn defender_name(s: &Scan) -> String {
+    s.flagged_by
+        .get("Microsoft Defender")
+        .map_or("unnamed".to_string(), |n| format!("`{}`", plain(n)))
+}
+
+fn younger_than_established(date: Option<&str>, now: u64) -> bool {
+    let cutoff = rfc3339(now.saturating_sub(ESTABLISHED_DAYS * DAY_SECS));
+    date.is_none_or(|d| d > cutoff.as_str())
+}
+
+fn is_young(
+    created: Option<&str>,
+    now: u64,
+    first_release: &mut dyn FnMut() -> Result<Option<String>, String>,
+) -> bool {
+    younger_than_established(created, now) || younger_than_established(first_release().ok().flatten().as_deref(), now)
+}
+
+fn why_scan(
+    new_project: bool,
+    listed: bool,
+    young: bool,
+    provenance: Outcome,
+    commit: Option<Outcome>,
+) -> Option<&'static str> {
+    if new_project {
+        Some("it is a new project")
+    } else if !listed {
+        Some("Rustyard does not list it yet")
+    } else if young {
+        Some("the repository or its first release is younger than 183 days")
+    } else if provenance != Outcome::Pass {
+        Some("its files have no proof of coming from the project's own CI")
+    } else if commit.is_some_and(|o| o != Outcome::Pass) {
+        Some("its files are not known to be built from the reviewed commit")
+    } else {
+        None
+    }
+}
+
+fn not_needed() -> Scanned {
+    Scanned::nothing(Check::new(
+        VIRUSTOTAL,
+        Outcome::Unproven,
+        "Not scanned: Rustyard lists it already, and GitHub Actions made its files.",
+    ))
+}
+
 fn engine_list<'a>(names: impl ExactSizeIterator<Item = &'a String>) -> String {
     const SHOWN: usize = 5;
     let more = names.len().saturating_sub(SHOWN);
@@ -521,26 +681,19 @@ fn engine_list<'a>(names: impl ExactSizeIterator<Item = &'a String>) -> String {
     }
 }
 
-/// What the pull request that submits a manifest tells the review.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PullRequest<'a> {
-    /// A maintainer added the `recheck` label: review listed apps too.
     pub recheck: bool,
-    /// The login of whoever opened it.
     pub author: Option<&'a str>,
     pub number: Option<u64>,
 }
 
-/// What maintainers have written down about releases and files.
 #[derive(Clone, Copy)]
 pub struct Lists<'a> {
-    pub store: &'a Store,
     pub policy: &'a Policy,
     pub flagged: &'a [Flagged],
 }
 
-/// Entries for `registry/flagged.toml` for the files that fail the check and
-/// are not in it, folded, ready for a maintainer to add.
 fn new_entries(scanned: &Scanned, app: &App, list: &[Flagged], now: u64, number: Option<u64>) -> Option<String> {
     let entries: Vec<Flagged> = scanned
         .flagged
@@ -573,15 +726,21 @@ fn new_entries(scanned: &Scanned, app: &App, list: &[Flagged], now: u64, number:
     ))
 }
 
+pub struct Services<'a> {
+    pub vt: Option<&'a mut dyn Scanner>,
+    pub gh: &'a mut dyn Lookups,
+    pub packages: &'a mut dyn PackageData,
+}
+
 pub fn review_one(
     dir: &Path,
     submitted: &Path,
     lists: Lists<'_>,
-    vt: Option<&mut dyn Scanner>,
-    gh: &mut dyn Lookups,
+    services: Services<'_>,
     now: u64,
     pr: PullRequest<'_>,
 ) -> Option<AppReview> {
+    let Services { vt, gh, packages } = services;
     let stem = submitted.file_stem()?.to_str()?;
     let failed = |what: String| AppReview {
         id: stem.to_string(),
@@ -604,8 +763,9 @@ pub fn review_one(
         .and_then(|t| Manifest::parse(&t, stem).ok());
     let why = reason(&manifest, base.as_ref(), pr.recheck)?;
     let added = base.is_none();
+    let listed = is_listed(&manifest, base.as_ref());
     let title = format!("### `{}`\n\n", plain(&manifest.name));
-    let resolved = match enrich(manifest, lists.store, lists.policy) {
+    let resolved = match enrich(manifest, lists.policy) {
         Ok(Some(r)) => r,
         Ok(None) => return Some(failed("Every recent release is blocked.".into())),
         Err(e) => return Some(failed(e)),
@@ -619,12 +779,51 @@ pub fn review_one(
         .and_then(registry::month_year)
         .map(|m| format!(" · on GitHub since {m}"))
         .unwrap_or_default();
-    md.push_str(&format!("{why} · {}{since}", registry::stars(app.meta.stars)));
-    md.push_str(if app.new_project() {
-        " · **New project**\n\n"
-    } else {
-        " · established\n\n"
+    let (owner, repo) = app.manifest.github()?;
+    let tag = app.meta.latest_version.as_deref();
+    let commit = tag.and_then(|t| {
+        gh.tag_commit(owner, repo, t)
+            .unwrap_or_else(|e| {
+                println!("{stem}: the commit of {t}: {e}");
+                None
+            })
+            .map(|c| c.to_ascii_lowercase())
     });
+    let files = with_hashes(files(&app.manifest, &app.meta.assets), &mut |url| {
+        virustotal::download(url).map_err(|e| e.to_string())
+    });
+    let provenance = provenance(&files, owner, repo, tag, gh);
+    let built = commit
+        .as_deref()
+        .and_then(|c| source_commit::check(&files, resolved.release.as_ref(), owner, repo, c, gh));
+    let young = is_young(app.meta.created_at.as_deref(), now, &mut || {
+        gh.first_release(owner, repo)
+    });
+    let scan = why_scan(
+        app.new_project(),
+        listed,
+        young,
+        provenance.outcome,
+        built.as_ref().map(|c| c.outcome),
+    );
+
+    md.push_str(&format!("{why} · {}{since}", registry::stars(app.meta.stars)));
+    md.push_str(&match scan {
+        _ if app.new_project() => " · **New project**\n\n".to_string(),
+        Some(why) => format!(" · established, but scanned because {why}\n\n"),
+        None => " · established\n\n".to_string(),
+    });
+    if let Some(tag) = tag {
+        let at = commit
+            .as_deref()
+            .map_or("a commit GitHub did not name".to_string(), |c| {
+                format!(
+                    "commit [`{}`](https://github.com/{owner}/{repo}/commit/{c})",
+                    source_commit::short(c)
+                )
+            });
+        md.push_str(&format!("Checked: release `{}` at {at}.\n\n", plain(tag)));
+    }
     md.push_str("<details><summary>What installs on each platform</summary>\n\n```text\n");
     let status = |l: &&String| !matches!(l.as_str(), "new project" | "established");
     for line in resolved.report.iter().filter(status).chain(&resolved.warn) {
@@ -633,19 +832,25 @@ pub fn review_one(
     }
     md.push_str("```\n\n</details>\n\n");
 
-    let files = files(&app.manifest, &app.meta.assets);
-    let (owner, repo) = app.manifest.github()?;
-    let tag = app.meta.latest_version.as_deref();
-    let mut checks = vec![provenance(&files, owner, repo, tag, gh)];
-    let scanned = if app.new_project() {
+    let mut checks = vec![provenance];
+    checks.extend(built);
+    if app.new_project() || young {
         checks.push(publisher(owner, repo, now, gh));
+    }
+    checks.extend(package_names::check(
+        &app.manifest,
+        &Upstream {
+            owner,
+            repo,
+            repo_id: app.meta.repo_id,
+            homepage: app.meta.homepage.as_deref(),
+        },
+        packages,
+    ));
+    let scanned = if scan.is_some() || files.is_empty() {
         virustotal_check(&files, vt, now)
     } else {
-        Scanned::nothing(Check::new(
-            VIRUSTOTAL,
-            Outcome::Pass,
-            "Enough people use it to notice a bad release: no scan needed.",
-        ))
+        not_needed()
     };
     let mut notes = scanned.table.clone();
     notes.push_str(&new_entries(&scanned, app, lists.flagged, now, pr.number).unwrap_or_default());
@@ -661,11 +866,7 @@ pub fn review_one(
     let detections = scanned.detections();
     checks.push(flagged::compare(scanned.check, lists.flagged, &submission, &detections));
     let linux = linux_file(&app.manifest, &app.meta.assets).map(|a| FileRef {
-        sha256: a
-            .digest
-            .as_deref()
-            .and_then(virustotal::sha256_of)
-            .map(str::to_ascii_lowercase),
+        sha256: files.iter().find(|f| f.url == a.url).and_then(|f| f.sha256.clone()),
         name: a.name,
         url: a.url,
     });
@@ -684,6 +885,7 @@ pub fn review_one(
             owner: owner.to_string(),
             repo: repo.to_string(),
             tag: tag.map(str::to_string),
+            commit,
             downloads: !files.is_empty(),
             linux,
             files: files
@@ -699,10 +901,11 @@ pub fn review_one(
     })
 }
 
-/// VirusTotal's API, paced to its free limit.
 pub struct VirusTotal {
     key: String,
     last: Option<Instant>,
+    requests_left: Option<u32>,
+    until: Option<Instant>,
 }
 
 impl VirusTotal {
@@ -710,10 +913,39 @@ impl VirusTotal {
         std::env::var("VIRUSTOTAL_API_KEY")
             .ok()
             .filter(|k| !k.is_empty())
-            .map(|key| VirusTotal { key, last: None })
+            .map(|key| VirusTotal {
+                key,
+                last: None,
+                requests_left: None,
+                until: None,
+            })
+    }
+
+    pub fn for_a_review() -> Option<VirusTotal> {
+        VirusTotal::from_env().map(|vt| VirusTotal {
+            requests_left: Some(REVIEW_REQUESTS),
+            until: Some(Instant::now() + REVIEW_TIME),
+            ..vt
+        })
+    }
+
+    fn ask<T>(&mut self, request: impl Fn(&str) -> rustyard_core::Result<T>) -> Result<T, String> {
+        self.pace();
+        let answer = request(&self.key).map_err(|e| e.to_string());
+        if !answer.as_ref().is_err_and(|e| rate_limited(e)) {
+            return answer;
+        }
+        std::thread::sleep(RATE_LIMITED_WAIT);
+        self.pace();
+        let answer = request(&self.key).map_err(|e| e.to_string());
+        if answer.as_ref().is_err_and(|e| rate_limited(e)) {
+            self.requests_left = Some(0);
+        }
+        answer
     }
 
     fn pace(&mut self) {
+        self.requests_left = self.requests_left.map(|n| n.saturating_sub(1));
         if let Some(wait) = self.last.and_then(|t| PACE.checked_sub(t.elapsed())) {
             std::thread::sleep(wait);
         }
@@ -723,23 +955,28 @@ impl VirusTotal {
 
 impl Scanner for VirusTotal {
     fn lookup(&mut self, sha256: &str) -> Result<Lookup, String> {
-        self.pace();
-        virustotal::lookup(&self.key, sha256).map_err(|e| e.to_string())
+        self.ask(|key| virustotal::lookup(key, sha256))
     }
     fn download(&mut self, url: &str) -> Result<Vec<u8>, String> {
         virustotal::download(url).map_err(|e| e.to_string())
     }
     fn upload(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
-        self.pace();
-        virustotal::upload(&self.key, name, bytes).map_err(|e| e.to_string())
+        self.ask(|key| virustotal::upload(key, name, bytes))
     }
     fn wait(&mut self) {
         std::thread::sleep(WAIT);
     }
+    fn spent(&self) -> bool {
+        self.requests_left == Some(0) || self.until.is_some_and(|t| Instant::now() >= t)
+    }
+}
+
+fn rate_limited(error: &str) -> bool {
+    error.contains("HTTP 429")
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::test_support;
     use super::*;
 
@@ -751,6 +988,7 @@ mod tests {
         lookups: u32,
         uploads: u32,
         downloads: u32,
+        budget: Option<u32>,
     }
 
     impl Scanner for FakeVt {
@@ -771,6 +1009,9 @@ mod tests {
             Ok(())
         }
         fn wait(&mut self) {}
+        fn spent(&self) -> bool {
+            self.budget.is_some_and(|b| self.lookups + self.uploads >= b)
+        }
     }
 
     fn named(engines: &[&str]) -> Detections {
@@ -845,15 +1086,18 @@ mod tests {
         let (alone, _) = run(flagged(true, &["Microsoft Defender"]));
         assert_eq!(alone.outcome, Outcome::Human);
         assert!(
-            alone
-                .detail
-                .starts_with("Only Microsoft Defender flags `tool.zip` (1 of 1 files)"),
+            alone.detail.starts_with(
+                "Only Microsoft Defender flags `tool.zip` (`Generic.ml`, 1 of 60 engines): 1 of its 1 files."
+            ),
             "{}",
             alone.detail
         );
         let (both, table) = run(flagged(true, &["Kaspersky", "Microsoft Defender"]));
         assert_eq!(both.outcome, Outcome::Fail);
-        assert_eq!(both.detail, "Kaspersky and Microsoft Defender flag `tool.zip`.");
+        assert_eq!(
+            both.detail,
+            "Kaspersky and Microsoft Defender flag `tool.zip` (2 of 60 engines, Defender as `Generic.ml`)."
+        );
         assert!(
             table.contains("❌ 2 of 60 engines flag it: Kaspersky and Microsoft Defender"),
             "{table}"
@@ -861,9 +1105,13 @@ mod tests {
         assert_eq!(run(flagged(false, &["A", "B", "C"])).0.outcome, Outcome::Fail);
         let (few, _) = run(flagged(false, &["A", "B"]));
         assert_eq!(few.outcome, Outcome::Pass);
-        assert!(few.detail.starts_with("No more than 2 engines flag"), "{}", few.detail);
+        assert!(
+            few.detail.starts_with("No more than 2 of 60 engines flag"),
+            "{}",
+            few.detail
+        );
         let (none, _) = run(flagged(false, &[]));
-        assert_eq!(none.detail, "No engine flags any of its 1 files.");
+        assert_eq!(none.detail, "0 of 60 engines flag any of its 1 files.");
     }
 
     #[test]
@@ -900,6 +1148,165 @@ mod tests {
             None
         );
         assert_eq!(new_entries(&scanned(&["A", "B"], false), &app, &[], NOW, Some(7)), None);
+    }
+
+    #[test]
+    fn a_skipped_scan_is_not_green() {
+        use super::super::audit::{Part, PullRequest, SOURCE, verdict};
+        for scanned in [not_needed(), virustotal_check(&[], None, NOW)] {
+            assert_eq!(scanned.check.outcome, Outcome::Unproven);
+            assert!(
+                scanned.check.detail.starts_with("Not scanned: "),
+                "{}",
+                scanned.check.detail
+            );
+            let app = AppReview {
+                id: "tool".into(),
+                added: true,
+                markdown: String::new(),
+                checks: vec![scanned.check],
+                notes: String::new(),
+                target: None,
+                maker: None,
+            };
+            let source = Part {
+                app: "tool".into(),
+                check: Check::new(SOURCE, Outcome::Pass, "Claude read 3 files."),
+            };
+            let pr = PullRequest {
+                apps: 1,
+                others: &[],
+                merge_label: false,
+                merges_clean_apps: false,
+            };
+            let v = verdict(vec![app], vec![source], &pr).unwrap();
+            assert!(!v.scanned);
+            assert!(v.comment.contains("| VirusTotal | ➖ Not scanned: "), "{}", v.comment);
+            assert!(
+                v.comment.contains("VirusTotal was not asked about `tool`"),
+                "{}",
+                v.comment
+            );
+        }
+
+        use Outcome::{Human, Pass, Unproven};
+        assert_eq!(why_scan(false, true, false, Pass, None), None);
+        assert_eq!(why_scan(false, true, false, Pass, Some(Pass)), None);
+        for (new_project, listed, young, provenance, commit) in [
+            (true, true, false, Pass, None),
+            (false, false, false, Pass, Some(Pass)),
+            (false, true, true, Pass, None),
+            (false, true, false, Human, None),
+            (false, true, false, Pass, Some(Human)),
+            (false, true, false, Pass, Some(Unproven)),
+        ] {
+            assert!(why_scan(new_project, listed, young, provenance, commit).is_some());
+        }
+    }
+
+    #[test]
+    fn an_app_counts_as_listed_only_under_its_own_repository() {
+        let submitted = manifest("https://github.com/a/tool");
+        assert!(!is_listed(&submitted, None));
+        assert!(!is_listed(&submitted, Some(&manifest("https://github.com/b/tool"))));
+        assert!(is_listed(&submitted, Some(&manifest("https://github.com/A/Tool"))));
+    }
+
+    #[test]
+    fn a_repository_is_as_young_as_its_first_release() {
+        let old = "2020-01-01T00:00:00Z";
+        let fresh = "2026-12-01T00:00:00Z";
+        let young = |created, first: Result<Option<&str>, String>| {
+            is_young(created, NOW, &mut || first.clone().map(|d| d.map(str::to_string)))
+        };
+        assert!(!young(Some(old), Ok(Some(old))));
+        assert!(young(Some(fresh), Ok(Some(old))));
+        assert!(young(Some(old), Ok(Some(fresh))));
+        assert!(young(None, Ok(Some(old))));
+        assert!(young(Some(old), Ok(None)));
+        assert!(young(Some(old), Err("HTTP 502".into())));
+    }
+
+    #[test]
+    fn a_file_past_the_budget_waits_even_beside_one_a_maintainer_decides_on() {
+        let files = [file(Some(SHA)), file(Some(SHA))];
+        let mut vt = FakeVt {
+            answers: vec![Lookup::Done(scan(true))],
+            budget: Some(1),
+            ..FakeVt::default()
+        };
+        let c = virustotal_check(&files, Some(&mut vt), NOW).check;
+        assert_eq!(c.outcome, Outcome::Wait);
+        assert!(
+            c.detail.starts_with("Not scanned yet: 1 of its 2 files."),
+            "{}",
+            c.detail
+        );
+        assert_eq!(c.until.as_deref(), Some("2026-12-20T00:00:00Z"));
+        assert_eq!(vt.lookups, 1);
+
+        let mut vt = FakeVt {
+            answers: vec![Lookup::Unknown],
+            budget: Some(1),
+            ..FakeVt::default()
+        };
+        assert_eq!(scan_file(&files[0], &mut vt, 3).1, Verdict::OutOfBudget);
+        assert_eq!((vt.downloads, vt.uploads), (0, 0));
+    }
+
+    #[test]
+    fn a_pull_request_with_more_files_than_one_check_scans_is_to_be_split() {
+        use super::super::audit::{PullRequest, verdict};
+        let app = |id: &str, files: usize, outcome: Outcome| {
+            let mut check = Check::new(VIRUSTOTAL, outcome, "x");
+            check.until = (outcome == Outcome::Wait).then(|| "2026-12-20T00:00:00Z".to_string());
+            let file = FileRef {
+                name: "a.zip".into(),
+                url: "https://example.com/a.zip".into(),
+                sha256: None,
+            };
+            AppReview {
+                id: id.into(),
+                added: true,
+                markdown: String::new(),
+                checks: vec![check],
+                notes: String::new(),
+                maker: None,
+                target: Some(Target {
+                    owner: "a".into(),
+                    repo: id.into(),
+                    tag: None,
+                    commit: None,
+                    downloads: true,
+                    linux: None,
+                    files: vec![file; files],
+                }),
+            }
+        };
+        let most = REVIEW_REQUESTS as usize;
+        let mut fits = vec![
+            app("a", most - 1, Outcome::Pass),
+            app("b", 1, Outcome::Wait),
+            app("c", 9, Outcome::Unproven),
+        ];
+        let before = fits.clone();
+        ask_to_split(&mut fits);
+        assert_eq!(fits, before);
+
+        let mut many = vec![app("a", most, Outcome::Pass), app("b", 1, Outcome::Wait)];
+        ask_to_split(&mut many);
+        assert_eq!(many[0].checks[0].detail, "x");
+        assert_eq!(many[1].checks[0].until, None);
+        let pr = PullRequest {
+            apps: many.len(),
+            others: &[],
+            merge_label: true,
+            merges_clean_apps: false,
+        };
+        let v = verdict(many, Vec::new(), &pr).unwrap();
+        assert!(!v.cleared && v.until.is_none());
+        assert!(v.comment.contains("161 files to scan"), "{}", v.comment);
+        assert!(v.comment.contains("Split it into smaller"), "{}", v.comment);
     }
 
     #[test]
@@ -942,6 +1349,34 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_app_is_reviewed_when_its_download_files_change() {
+        let with = |extra: &str| {
+            let text = format!(
+                "name = \"tool\"\nrepository = \"https://github.com/a/tool\"\n\
+                 alternatives_to = [\"grep\"]\ncategory = \"terminal\"\n{extra}"
+            );
+            Manifest::parse(&text, "tool").unwrap()
+        };
+        let listed = with("[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n");
+        for changed in [
+            "",
+            "[install.windows]\ntype = \"zip\"\nasset_pattern = \"other-*.zip\"\n",
+            "[install.windows]\ntype = \"exe\"\nasset_pattern = \"tool-*.exe\"\n",
+            "[install.windows]\ntype = \"zip\"\nurl = \"https://example.com/tool.zip\"\n",
+            "[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n[install.linux]\ntype = \"deb\"\n",
+        ] {
+            assert_eq!(
+                reason(&with(changed), Some(&listed), false).as_deref(),
+                Some("Listed app, with other download files"),
+                "{changed}"
+            );
+        }
+        let described =
+            with("description = \"Finds text.\"\n[install.windows]\ntype = \"zip\"\nasset_pattern = \"tool-*.zip\"\n");
+        assert_eq!(reason(&described, Some(&listed), false), None);
+    }
+
+    #[test]
     fn a_recheck_reviews_a_listed_app_again() {
         let a = manifest("https://github.com/a/tool");
         assert_eq!(
@@ -952,21 +1387,36 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct FakeGitHub {
-        attested: bool,
-        uploader: Option<(&'static str, &'static str)>,
-        on_default: bool,
-        account_created: Option<&'static str>,
-        followers: u64,
-        orgs: Vec<&'static str>,
-        other_repo: Option<(&'static str, &'static str)>,
-        releases: u32,
-        compares: u32,
+    pub(in super::super) struct FakeGitHub {
+        pub(in super::super) attestation: Option<github::Attestation>,
+        pub(in super::super) runs: Vec<github::Run>,
+        pub(in super::super) jobs: Vec<github::Job>,
+        pub(in super::super) uploader: Option<(&'static str, &'static str)>,
+        pub(in super::super) on_default: bool,
+        pub(in super::super) account_created: Option<&'static str>,
+        pub(in super::super) followers: u64,
+        pub(in super::super) orgs: Vec<&'static str>,
+        pub(in super::super) other_repo: Option<(&'static str, &'static str)>,
+        pub(in super::super) releases: u32,
+        pub(in super::super) compares: u32,
     }
 
     impl Lookups for FakeGitHub {
-        fn attested(&mut self, _: &str, _: &str, _: &str) -> Result<bool, String> {
-            Ok(self.attested)
+        fn attestation(&mut self, _: &str, _: &str, _: &str) -> Result<Option<github::Attestation>, String> {
+            Ok(self.attestation.clone())
+        }
+        fn tag_commit(&mut self, _: &str, _: &str, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn first_release(&mut self, _: &str, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn runs(&mut self, _: &str, _: &str, commit: Option<&str>, _: &str) -> Result<Vec<github::Run>, String> {
+            let wanted = |r: &&github::Run| commit.is_none_or(|c| r.head_sha == c);
+            Ok(self.runs.iter().filter(wanted).cloned().collect())
+        }
+        fn jobs(&mut self, _: &str, _: &str, _: u64) -> Result<Vec<github::Job>, String> {
+            Ok(self.jobs.clone())
         }
         fn release(&mut self, _: &str, _: &str, tag: &str) -> Result<Option<github::Release>, String> {
             self.releases += 1;
@@ -990,6 +1440,7 @@ mod tests {
                         size: 1,
                         digest: None,
                         uploader: uploader.clone(),
+                        updated_at: None,
                     })
                     .collect(),
             }))
@@ -1025,7 +1476,7 @@ mod tests {
         }
     }
 
-    fn release_file(name: &str) -> File {
+    pub(in super::super) fn release_file(name: &str) -> File {
         File {
             name: name.into(),
             url: format!("https://github.com/a/tool/releases/download/v1/{name}"),
@@ -1036,7 +1487,7 @@ mod tests {
     #[test]
     fn an_attested_file_passes_provenance() {
         let mut gh = FakeGitHub {
-            attested: true,
+            attestation: Some(github::Attestation::default()),
             ..FakeGitHub::default()
         };
         let c = provenance(&[release_file("tool.tar.gz")], "a", "tool", Some("v1"), &mut gh);
@@ -1098,7 +1549,6 @@ mod tests {
         assert!(provenance(&[], "a", "tool", None, &mut gh).outcome == Outcome::Pass);
     }
 
-    /// 2026-12-19T12:00:00Z.
     const NOW: u64 = 1_797_681_600;
 
     #[test]

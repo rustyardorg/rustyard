@@ -1,13 +1,9 @@
-//! The registry's own files, read and checked offline: manifests,
-//! `incumbents.toml`, `security.toml`, `flagged.toml`, `features.toml` and `claims/`.
-
 use super::flagged;
 use rustyard_core::features::{Claim, Feature};
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, now_secs, rfc3339};
 use rustyard_core::registry::{Incumbent, normalize};
 use rustyard_core::self_update;
-use rustyard_core::store::Store;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -30,10 +26,6 @@ pub(super) fn print_valid(dir: &Path) -> Result<(), Vec<String>> {
         claims.len()
     );
     Ok(())
-}
-
-pub(super) fn read_store(dir: &Path) -> Result<Store, Vec<String>> {
-    Store::read(dir).map_err(|e| vec![e.to_string()])
 }
 
 pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Policy), Vec<String>> {
@@ -62,16 +54,6 @@ pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Pol
             Ok(m) => manifests.push(m),
             Err(e) => errors.push(format!("apps/{stem}.toml: {e}")),
         }
-    }
-
-    match Store::read(dir) {
-        Ok(store) => {
-            let listed_in = store.language.confirmed_in.as_deref().unwrap_or_default();
-            for m in manifests.iter().filter(|m| store.language.unconfirmed(&m.id)) {
-                errors.push(format!("apps/{}.toml: not confirmed in {listed_in}", m.id));
-            }
-        }
-        Err(e) => errors.push(e.to_string()),
     }
 
     let mut repos: BTreeMap<String, &str> = BTreeMap::new();
@@ -133,7 +115,6 @@ pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Pol
             }
         }
     }
-    // Missing means nothing is blocked; the file is optional so test registries need none.
     let policy = match std::fs::read_to_string(dir.join("security.toml")) {
         Ok(t) => Policy::parse(&t).unwrap_or_else(|e| {
             errors.push(format!("security.toml: {e}"));
@@ -161,8 +142,6 @@ pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Pol
 
 pub(super) type Claims = BTreeMap<String, Vec<Claim>>;
 
-/// `features.toml` and the claims in `claims/`, checked against the
-/// manifests. Both are optional, so test registries need neither.
 pub(super) fn features(
     dir: &Path,
     manifests: &[Manifest],
@@ -195,7 +174,7 @@ pub(super) fn features(
         let parsed = std::fs::read_to_string(&path)
             .map_err(|e| vec![e.to_string()])
             .and_then(|t| rustyard_core::features::parse_claims(&t, app, &features));
-        let today = &rfc3339(now_secs())[..10];
+        let today = &latest_today(now_secs())[..];
         match parsed {
             Ok(c) if c.is_empty() => errors.push(format!("claims/{name}: no claims")),
             Ok(c) if c.iter().any(|c| c.checked.as_deref().is_some_and(|d| d > today)) => {
@@ -214,7 +193,6 @@ pub(super) fn features(
     }
 }
 
-/// The manifests named by `ids`, each once. An id without a manifest is an error.
 pub(super) fn select(manifests: Vec<Manifest>, ids: &[&str]) -> Result<Vec<Manifest>, Vec<String>> {
     let missing: Vec<String> = ids
         .iter()
@@ -227,9 +205,13 @@ pub(super) fn select(manifests: Vec<Manifest>, ids: &[&str]) -> Result<Vec<Manif
     Ok(manifests.into_iter().filter(|m| ids.contains(&m.id.as_str())).collect())
 }
 
-/// Partial alternatives that the named manifests in `dir` add or change
-/// compared with `base` must say what differs, the system they were compared
-/// on and when (`today` or earlier). The ones already there are left alone.
+// EXTERNAL: a new day starts first at UTC+14, in Kiribati.
+const FIRST_TO_A_NEW_DAY: u64 = 14 * 60 * 60;
+
+pub(super) fn latest_today(now: u64) -> String {
+    rfc3339(now + FIRST_TO_A_NEW_DAY)[..10].to_string()
+}
+
 pub(super) fn partials(base: &Path, dir: &Path, ids: &[&str], today: &str) -> Result<(), Vec<String>> {
     let read = |root: &Path, id: &str| -> Option<Manifest> {
         let text = std::fs::read_to_string(root.join("apps").join(format!("{id}.toml"))).ok()?;
@@ -267,7 +249,6 @@ pub(super) fn partials(base: &Path, dir: &Path, ids: &[&str], today: &str) -> Re
     }
 }
 
-/// Leave out applications that are blocked as a whole.
 pub(super) fn without_blocked(manifests: Vec<Manifest>, policy: &Policy) -> Vec<Manifest> {
     manifests
         .into_iter()
@@ -344,6 +325,14 @@ mod tests {
                 "apps/edited.toml: the partial alternative `grep` needs `compared_on`, `checked`",
             ]
         );
+    }
+
+    #[test]
+    fn today_is_the_date_where_the_day_starts_first() {
+        let at = |t: &str| latest_today(rustyard_core::policy::unix_time(t).unwrap() as u64);
+        assert_eq!(at("2026-12-25T09:59:59Z"), "2026-12-25");
+        assert_eq!(at("2026-12-25T10:00:00Z"), "2026-12-26");
+        assert_eq!(at("2026-12-25T23:59:59Z"), "2026-12-26");
     }
 
     #[test]

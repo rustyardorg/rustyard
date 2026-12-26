@@ -1,6 +1,3 @@
-//! What every page does: the visitor's system, the floating header, dates
-//! as "8 days ago" and the download for this computer.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -14,10 +11,20 @@ use web_sys::{
 
 use crate::dom::{data, elements, first, js_round, on};
 
-/// The visitor's system, as Rustyard names it; "" on phones and tablets.
-pub fn system(user_agent: &str) -> &'static str {
+pub fn system_of(navigator: &Navigator) -> &'static str {
+    system(
+        &navigator.user_agent().unwrap_or_default(),
+        navigator.max_touch_points(),
+    )
+}
+
+fn system(user_agent: &str, touch_points: i32) -> &'static str {
     let has = |s: &str| user_agent.contains(s);
-    if has("Android") || has("iPhone") || has("iPad") {
+    // EXTERNAL: Browsers on iPad run WebKit, can send the user agent of a Mac and report 5 touch points.
+    // EXTERNAL: On a Mac with a touch screen Chrome and Firefox report touch points too, and WebKit reports 0.
+    let mac_only_browser = has("Chrome/") || has("Firefox/");
+    let ipad_as_mac = has("Macintosh") && touch_points > 1 && !mac_only_browser;
+    if has("Android") || has("iPhone") || has("iPad") || ipad_as_mac {
         ""
     } else if has("Windows") {
         "windows"
@@ -28,7 +35,6 @@ pub fn system(user_agent: &str) -> &'static str {
     }
 }
 
-/// Selects the visitor's system in the hero's macOS/Windows/Linux switch.
 pub fn pick_system(document: &Document, system: &str) {
     if let Some(input) = document
         .get_element_by_id(&format!("get-{system}"))
@@ -38,8 +44,6 @@ pub fn pick_system(document: &Document, system: &str) {
     }
 }
 
-/// How far the header has eased into its floating pill: 0 at the top of the
-/// page, 1 after 120px of scroll, set at most once a frame.
 pub fn lift_header(window: &Window, document: &Document) {
     let Some(header) = first::<HtmlElement>(document.query_selector(".top")) else {
         return;
@@ -75,7 +79,6 @@ pub fn lift_header(window: &Window, document: &Document) {
     on_scroll.forget();
 }
 
-/// "Dec 10, 2026" as "8 days ago", in the visitor's own time.
 pub fn relative_dates(document: &Document) {
     let times: Vec<HtmlTimeElement> = elements(document.query_selector_all("time[data-rel]"));
     if times.is_empty() {
@@ -95,7 +98,6 @@ pub fn relative_dates(document: &Document) {
     }
 }
 
-/// The value and unit to say `days` (zero or less) in.
 fn ago(days: f64) -> (f64, &'static str) {
     if days > -30.0 {
         (days, "day")
@@ -106,8 +108,6 @@ fn ago(days: f64) -> (f64, &'static str) {
     }
 }
 
-/// Where a page offers downloads: the one for this computer as the big button,
-/// the others in a line under it, and the steps for this system.
 pub fn downloads(window: &Window, document: &Document, system: &'static str) {
     let all: Vec<HtmlElement> = elements(document.query_selector_all(".downloads [data-os]"));
     let Some(holder) = first::<Element>(document.query_selector(".downloads")) else {
@@ -118,7 +118,7 @@ pub fn downloads(window: &Window, document: &Document, system: &'static str) {
     }
     let (navigator, document) = (window.navigator(), document.clone());
     spawn_local(async move {
-        // Macs do not say which kind they are, and most sold since 2020 are ARM.
+        // EXTERNAL: Safari and Firefox do not tell a page which processor a Mac has, and most Macs sold since 2020 are ARM.
         let usual = if system == "macos" { "arm" } else { "x86" };
         let arch = architecture(&navigator).await.unwrap_or_else(|| usual.to_owned());
         show_download(&document, &holder, &all, system, &arch);
@@ -198,7 +198,6 @@ fn show_download(document: &Document, holder: &Element, all: &[HtmlElement], sys
     }
 }
 
-/// The thank-you note, once a download link that starts a file is pressed.
 pub fn thanks(document: &Document) {
     let Some(thanks) = document
         .get_element_by_id("thanks")
@@ -214,7 +213,6 @@ pub fn thanks(document: &Document) {
             .target()
             .and_then(|t| t.dyn_into::<Element>().ok())
             .and_then(|t| t.closest(".downloads a, .others a, .portable a").ok().flatten());
-        // Without a direct file the link opens a list to choose from instead.
         let href = link.and_then(|l| Reflect::get(&l, &"href".into()).ok()?.as_string());
         if href.is_some_and(|h| h.contains("/releases/download/")) {
             thanks.set_hidden(false);
@@ -233,11 +231,33 @@ mod tests {
         let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)";
         let android = "Mozilla/5.0 (Linux; Android 14; Pixel 8)";
         let linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
-        assert_eq!(system(mac), "macos");
-        assert_eq!(system(windows), "windows");
-        assert_eq!(system(iphone), "");
-        assert_eq!(system(android), "");
-        assert_eq!(system(linux), "linux");
+        assert_eq!(system(mac, 0), "macos");
+        assert_eq!(system(mac, 5), "", "an iPad");
+        assert_eq!(system(windows, 10), "windows");
+        assert_eq!(system(iphone, 5), "");
+        assert_eq!(system(android, 5), "");
+        assert_eq!(system(linux, 0), "linux");
+    }
+
+    #[test]
+    fn an_ipad_that_says_it_is_a_mac_gets_no_mac_download() {
+        let webkit = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        let safari = format!("{webkit} Version/26.4 Safari/605.1.15");
+        let chrome = format!("{webkit} CriOS/145 Version/11.1.1 Safari/605.1.15");
+        let firefox = format!("{webkit} FxiOS/162.0 Version/18.6 Safari/605.1.15");
+        assert_eq!(system(&safari, 5), "");
+        assert_eq!(system(&chrome, 5), "");
+        assert_eq!(system(&firefox, 5), "");
+    }
+
+    #[test]
+    fn a_mac_with_a_touch_screen_keeps_its_download() {
+        let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15";
+        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
+        let firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:164.0) Gecko/20100101 Firefox/164.0";
+        assert_eq!(system(safari, 0), "macos");
+        assert_eq!(system(chrome, 16), "macos");
+        assert_eq!(system(firefox, 5), "macos");
     }
 
     #[test]

@@ -1,8 +1,4 @@
-//! The window frame. On Windows and Linux Rustyard draws its own title bar
-//! (drag area, minimise, maximise, close) and resize edges, so the window
-//! reads as one surface. macOS keeps its native traffic lights over a
-//! transparent title bar, which is what users there expect.
-
+use super::place::WindowPlace;
 use iced::widget::{button, center, column, container, mouse_area, row, stack, text};
 use iced::window::{self, Direction};
 use iced::{Color, Element, Length, Size, Task, Theme, border, color, mouse};
@@ -10,6 +6,8 @@ use iced::{Color, Element, Length, Size, Task, Theme, border, color, mouse};
 pub const DRAWS_OWN_FRAME: bool = !cfg!(target_os = "macos");
 pub const TITLE_BAR_HEIGHT: f32 = if DRAWS_OWN_FRAME { 36.0 } else { 28.0 };
 const EDGE: f32 = 5.0;
+pub const SIZE: Size = Size::new(1180.0, 780.0);
+pub const MIN_SIZE: Size = Size::new(860.0, 560.0);
 
 #[derive(Debug, Clone, Copy)]
 pub enum Op {
@@ -30,11 +28,14 @@ pub fn apply<M: Send + 'static>(op: Op) -> Task<M> {
     })
 }
 
-pub fn settings() -> window::Settings {
+pub fn settings(saved: Option<WindowPlace>) -> window::Settings {
     #[allow(unused_mut)]
     let mut s = window::Settings {
-        size: Size::new(1180.0, 780.0),
-        min_size: Some(Size::new(860.0, 560.0)),
+        size: saved.map_or(SIZE, |s| s.normal_size),
+        min_size: Some(MIN_SIZE),
+        maximized: !cfg!(windows) && saved.is_some_and(|s| s.maximized),
+        visible: !cfg!(windows),
+        exit_on_close_request: false,
         decorations: !DRAWS_OWN_FRAME,
         icon: icon(),
         ..window::Settings::default()
@@ -45,9 +46,12 @@ pub fn settings() -> window::Settings {
         s.platform_specific.titlebar_transparent = true;
         s.platform_specific.fullsize_content_view = true;
     }
-    // Wayland's app id and X11's WM_CLASS. Desktops match the window to the
-    // launcher the Linux packages install, packaging/linux/<APP_ID>.desktop,
-    // by this name; without it the dock shows a generic icon.
+    #[cfg(windows)]
+    {
+        s.platform_specific.undecorated_shadow = true;
+        s.platform_specific.corner_preference = window::settings::platform::CornerPreference::Round;
+    }
+    // EXTERNAL: Linux desktops match a window to its .desktop file by the Wayland app id or X11 WM_CLASS; without a match the dock shows a generic icon.
     #[cfg(target_os = "linux")]
     {
         s.platform_specific.application_id = APP_ID.to_string();
@@ -55,7 +59,6 @@ pub fn settings() -> window::Settings {
     s
 }
 
-/// Same as the macOS bundle id and the Linux launcher's file name.
 #[cfg(target_os = "linux")]
 const APP_ID: &str = "io.github.rustyardorg.rustyard";
 
@@ -67,9 +70,7 @@ pub fn icon() -> Option<window::Icon> {
     window::icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
-/// One of the three window buttons. Built from plain boxes and a character:
-/// a canvas would make the renderer smooth the whole window's edges, at the
-/// cost of two window-sized textures, for three small icons.
+// EXTERNAL: any canvas in a window makes iced_wgpu keep two window-sized textures for antialiasing.
 pub fn window_button<'a, M: Clone + From<Op> + 'a>(op: Op) -> Element<'a, M> {
     let ink = |theme: &Theme| Color {
         a: 0.85,
@@ -86,7 +87,6 @@ pub fn window_button<'a, M: Clone + From<Op> + 'a>(op: Op) -> Element<'a, M> {
             .height(11)
             .style(move |t| container::Style::default().border(border::color(ink(t)).width(1)))
             .into(),
-        // The character sits below the middle of its line.
         _ => container(text("\u{d7}").size(25).line_height(1.0).font(iced::Font {
             weight: iced::font::Weight::Light,
             ..super::style::UI
@@ -119,8 +119,6 @@ pub fn window_button<'a, M: Clone + From<Op> + 'a>(op: Op) -> Element<'a, M> {
         .into()
 }
 
-/// A strip that moves the window when dragged and maximises it on a
-/// double click. `trailing` holds the window buttons, if this strip has them.
 pub fn strip<'a, M: Clone + From<Op> + 'a>(trailing: bool) -> Element<'a, M> {
     let drag = mouse_area(container(row![]).width(Length::Fill).height(TITLE_BAR_HEIGHT))
         .on_press(M::from(Op::Drag))
@@ -137,7 +135,6 @@ pub fn strip<'a, M: Clone + From<Op> + 'a>(trailing: bool) -> Element<'a, M> {
     .into()
 }
 
-/// Wraps the whole window in invisible edges that resize it.
 pub fn frame<'a, M: Clone + From<Op> + 'a>(content: Element<'a, M>) -> Element<'a, M> {
     if !DRAWS_OWN_FRAME {
         return content;
@@ -171,4 +168,19 @@ pub fn frame<'a, M: Clone + From<Op> + 'a>(content: Element<'a, M>) -> Element<'
         ],
     ];
     stack![content, edges].into()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_shows_where_it_ends() {
+        let window = settings(None).platform_specific;
+        assert!(window.undecorated_shadow);
+        assert_eq!(
+            window.corner_preference,
+            window::settings::platform::CornerPreference::Round
+        );
+    }
 }

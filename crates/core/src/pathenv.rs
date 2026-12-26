@@ -1,7 +1,3 @@
-//! Putting Rustyard's bin directory on the user's PATH, only when the user
-//! asks. Windows: the per-user `Path` registry value (kept as REG_EXPAND_SZ).
-//! Unix: one marked line appended to the login shell profile.
-
 use crate::paths::Paths;
 use crate::{Result, bail};
 use std::path::Path;
@@ -40,7 +36,7 @@ fn add_dir(bin: &str) -> Result<String> {
     let home = dirs::home_dir().ok_or_else(|| crate::Error::new("no home directory"))?;
     let mut files = vec![home.join(".profile")];
     if cfg!(target_os = "macos") || std::env::var("SHELL").is_ok_and(|s| s.ends_with("zsh")) {
-        files.push(home.join(".zprofile"));
+        files.push(zsh_dir(&home).join(".zprofile"));
     }
     if std::env::var("SHELL").is_ok_and(|s| s.ends_with("bash")) && home.join(".bash_profile").exists() {
         files.push(home.join(".bash_profile"));
@@ -52,6 +48,9 @@ fn add_dir(bin: &str) -> Result<String> {
         let existing = std::fs::read_to_string(&f).unwrap_or_default();
         if existing.contains(MARKER) {
             continue;
+        }
+        if let Some(dir) = f.parent() {
+            std::fs::create_dir_all(dir)?;
         }
         use std::io::Write;
         std::fs::OpenOptions::new()
@@ -71,7 +70,16 @@ fn add_dir(bin: &str) -> Result<String> {
     })
 }
 
-/// The same Windows PATH entry: case and a trailing `\` do not matter.
+// EXTERNAL: zsh reads its startup files from the folder in ZDOTDIR instead of the home folder.
+#[cfg(not(windows))]
+fn zsh_dir(home: &Path) -> std::path::PathBuf {
+    std::env::var_os("ZDOTDIR")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .unwrap_or_else(|| home.to_path_buf())
+}
+
+// EXTERNAL: Windows ignores case and a trailing `\` in PATH entries.
 fn same_entry(entry: &str, dir: &str) -> bool {
     let norm = |s: &str| s.trim_end_matches(['\\', '/']).to_lowercase();
     !entry.is_empty() && norm(entry) == norm(dir)
@@ -119,8 +127,7 @@ pub fn without_dir_expanded(path: &str, dir: &str, expand: &dyn Fn(&str) -> Stri
     Some(kept.join(";"))
 }
 
-/// The per-user `Path` in `HKCU\<key>`, read and written unexpanded and
-/// kept as REG_EXPAND_SZ so entries like `%USERPROFILE%\bin` keep working.
+// EXTERNAL: Windows expands entries such as `%USERPROFILE%\bin` only in a REG_EXPAND_SZ value.
 #[cfg(windows)]
 pub(crate) mod user_path {
     use crate::{Error, Result};
@@ -134,7 +141,6 @@ pub(crate) mod user_path {
     };
     use windows::core::PCWSTR;
 
-    /// The real per-user environment.
     pub const ENVIRONMENT: &str = "Environment";
 
     fn wide(s: &str) -> Vec<u16> {
@@ -231,8 +237,7 @@ pub(crate) mod user_path {
         check(code, "update")
     }
 
-    /// Tells Explorer, and through it terminals opened later, that the
-    /// environment changed.
+    // EXTERNAL: Explorer, and terminals opened from it, take over a changed environment only after this broadcast.
     pub fn announce() {
         let area = wide(ENVIRONMENT);
         // SAFETY: `area` is NUL-terminated and outlives the call, which

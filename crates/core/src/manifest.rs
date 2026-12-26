@@ -1,10 +1,3 @@
-//! Community application manifests (`registry/apps/*.toml`).
-//!
-//! Manifests are declarative data. Nothing in a manifest is ever executed:
-//! package names are passed as single arguments to fixed command templates
-//! and URLs must be HTTPS. Validation here is shared by the registry CI and
-//! the client, so a manifest that passes CI is one the client accepts.
-
 use crate::assets::Format;
 use crate::pkgmgr::Manager;
 use crate::platform::{Arch, Os};
@@ -42,23 +35,24 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "is_default")]
     pub gui: bool,
     /// The service this is an unofficial client for (`"Instagram"`): made
-    /// without that service's approval. Clients read it from
-    /// [`Meta::unofficial`](crate::registry::Meta::unofficial): Rustyard 0.4
-    /// rejects an index whose manifests have fields it does not know, so it
-    /// is never written into the index's copy of the manifest.
+    /// without that service's approval.
+    // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this and
+    // `keywords` from `Meta`.
     #[serde(default, skip_serializing)]
     pub unofficial: Option<String>,
     /// Words people search for that are not in the name or description
-    /// (`"slides"`, `"pptx"`). Like `unofficial`, clients read them from
-    /// [`Meta::keywords`](crate::registry::Meta::keywords).
+    /// (`"slides"`, `"pptx"`).
     #[serde(default, skip_serializing)]
     pub keywords: Vec<String>,
     /// Package names in package managers, by manager key (`cargo`, `homebrew`, ...).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, String>,
-    /// Platform-specific overrides, keyed by `windows`, `macos`, `linux`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub install: BTreeMap<Os, InstallOverride>,
+}
+
+fn emulation_by_default() -> bool {
+    true
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -103,11 +97,7 @@ impl Relation {
     }
 }
 
-/// `"grep"` or `{ name = "git", relation = "partial", notes = "...",
-/// compared_on = "linux", checked = "2026-12-18" }`.
-///
-/// `compared_on` and `checked` are written into the index: Rustyard 0.4
-/// ignores fields it does not know inside an alternative.
+// EXTERNAL: Rustyard 0.4 ignores fields it does not know inside an alternative, so the index can carry new ones here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Alternative {
@@ -157,7 +147,6 @@ impl Alternative {
             Alternative::Detailed { checked, .. } => checked.as_deref(),
         }
     }
-    /// "Compared on Linux, checked 2026-12-18.", from what the manifest says.
     pub fn checked_note(&self) -> Option<String> {
         match (self.compared_on(), self.checked()) {
             (Some(os), Some(date)) => Some(format!("Compared on {}, checked {date}.", os.label())),
@@ -166,7 +155,6 @@ impl Alternative {
             (None, None) => None,
         }
     }
-    /// The notes followed by [`checked_note`](Self::checked_note).
     pub fn notes_with_check(&self) -> Option<String> {
         let parts: Vec<String> = self
             .notes()
@@ -211,6 +199,8 @@ pub struct InstallOverride {
     /// do not say (`["x86_64"]`). Empty: any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arches: Vec<Arch>,
+    #[serde(default = "emulation_by_default", skip_serializing)]
+    pub emulation: bool,
     /// Pins the SHA-256 of a `url` download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
@@ -255,8 +245,7 @@ pub fn url_file_name(url: &str) -> &str {
 }
 
 /// Control characters, and the marks that reorder or hide text (bidi
-/// overrides, isolates, zero-width marks). Registry text with them could
-/// look different to a person than to a program.
+/// overrides, isolates, zero-width marks).
 pub fn hides_text(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}')
@@ -271,8 +260,8 @@ pub fn is_valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '.')
 }
 
-/// Package names become a single process argument; still, refuse anything
-/// that could be read as an option or that contains shell metacharacters.
+/// Refuses anything that could be read as an option or that contains shell
+/// metacharacters.
 pub fn is_valid_package(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -364,14 +353,20 @@ impl Manifest {
         Manager::tools(&all)
     }
 
-    /// Every rule a manifest must satisfy. Empty means valid.
+    pub fn native_only(&self) -> Vec<Os> {
+        self.install
+            .iter()
+            .filter(|(_, o)| !o.emulation)
+            .map(|(os, _)| *os)
+            .collect()
+    }
+
+    /// Empty means valid.
     pub fn validate(&self) -> Vec<String> {
         let mut p = Vec::new();
         if self.name.trim().is_empty() {
             p.push("`name` is empty".into());
         }
-        // Names reach people and AI agents as plain text: keep them short and
-        // free of characters that hide or reorder text.
         if self.name.chars().count() > 64 {
             p.push("`name` is longer than 64 characters".into());
         }
@@ -452,6 +447,11 @@ impl Manifest {
             {
                 p.push(format!("{at}: `sha256` must be 64 hex characters"));
             }
+            if !o.emulation && (*os == Os::Linux || !matches!(o.source(), Ok(Source::Release(_)))) {
+                p.push(format!(
+                    "{at}: `emulation` is only for release files on Windows and macOS"
+                ));
+            }
             if o.url.is_some() && o.asset_pattern.is_some() {
                 p.push(format!("{at}: use either `url` or `asset_pattern`, not both"));
             }
@@ -524,14 +524,32 @@ category = "terminal"
     }
 
     #[test]
+    fn emulation_is_on_unless_a_release_file_opts_out() {
+        let parse = |install: &str| {
+            Manifest::parse(
+                &format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n{install}\n"),
+                "x",
+            )
+        };
+        let usual = parse("[install.windows]\ntype = \"zip\"").unwrap();
+        assert!(usual.install[&Os::Windows].emulation);
+        assert!(usual.native_only().is_empty());
+        let native = parse("[install.windows]\ntype = \"zip\"\nemulation = false").unwrap();
+        assert_eq!(native.native_only(), [Os::Windows]);
+        let json = serde_json::to_value(&native).unwrap();
+        assert!(json["install"]["windows"].get("emulation").is_none(), "{json}");
+        assert!(parse("[install.linux]\ntype = \"zip\"\nemulation = false").is_err());
+        assert!(parse("[install.windows]\ntype = \"winget\"\npackage = \"A.X\"\nemulation = false").is_err());
+    }
+
+    #[test]
     fn unofficial_clients_name_the_service() {
         let text = |u: &str| format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\nunofficial = \"{u}\"\n");
         let m = Manifest::parse(&text("Instagram"), "x").unwrap();
         assert_eq!(m.unofficial.as_deref(), Some("Instagram"));
         assert!(Manifest::parse(&text(" "), "x").is_err());
         assert!(Manifest::parse(&text(&"a".repeat(65)), "x").is_err());
-        // Never in the index's copy of the manifest: Rustyard 0.4 rejects
-        // manifests with fields it does not know.
+        // EXTERNAL: Rustyard 0.4 rejects manifests with fields it does not know.
         let json = serde_json::to_value(&m).unwrap();
         assert!(json.get("unofficial").is_none(), "{json}");
     }

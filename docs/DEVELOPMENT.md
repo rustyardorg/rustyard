@@ -19,14 +19,35 @@ Details for working on Rustyard's code. Start with [CONTRIBUTING.md](../CONTRIBU
 | `site` | rustyard.store's stylesheet, pictures, fonts, the OpenAPI file and `theme.js`, which sets a picked theme before the page is drawn |
 | `packaging` | The AUR package and the `.deb` and `.rpm` builds ([packaging/README.md](../packaging/README.md)) |
 
+The commands of `rustyard-registry`, `rustyard-compat` and `app-check`: [CI-TOOLS.md](CI-TOOLS.md).
+
 `cargo xtask` tasks:
 
 - `set-version <version>`: semantic-release runs it for each release.
+- `comments [<path>...]`: finds [comments](#comments) that the code should replace, in the whole repository or in the paths you name.
 - `packages`: builds the `.deb` and `.rpm` ([packaging/README.md](../packaging/README.md#linux-packages)).
 - `e2e <path-to-rustyard>`: installs, updates and removes real apps with a built Rustyard. Set `RUSTYARD_HOME` to keep it away from your own installs.
 - `macos-app`: builds the macOS app bundle, below.
 - `merge-thanks <number>`: prints the comment that thanks a merged pull request's author with their [crew level and stamps](../CONTRIBUTING.md#crew-levels-and-stamps). The Thanks workflow posts it.
 - `site-web`: builds the website's browser code as WebAssembly: `site` for every page, and `home`, with the search, for the front page.
+
+## Comments
+
+Rust and CSS files have no comments, with the exceptions below. Agents and people copy what a codebase already does, so one comment that excuses a workaround becomes many, and nobody updates them when the code changes. When code needs explaining, change the code: a better name, a smaller function, a type or a test.
+
+`cargo xtask comments` finds the rest, and the Comments workflow runs it on every pull request. It allows:
+
+- `// EXTERNAL: <fact>`, for what something outside this repository forces on the code: an operating system, a browser, a crate, a protocol, a service, or a version of Rustyard that people already have. Say what forces it, not what the code does.
+
+  ```rust
+  // EXTERNAL: Windows refuses to rename a folder while a file in it is open.
+  ```
+
+- `// SAFETY: <reason>`, for why an `unsafe` block is sound.
+- `///` on public items of the library crates, for a contract the name and types do not show.
+- `///` on types that derive `Parser`, `Args`, `Subcommand`, `ValueEnum` or `JsonSchema`: they become the `--help` text or a schema.
+
+The check cannot tell whether an `EXTERNAL` comment is true. In review, ask whether we could change the thing it describes. If we could, change it and delete the comment.
 
 ## The API and WebAssembly
 
@@ -73,7 +94,9 @@ The Release workflow takes these from the `MACOS_CERTIFICATE_P12` (base64), `MAC
 
 ## Releases
 
-Every merge to `main` runs semantic-release on the squash-merged pull request titles ([CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-titles)). It commits the new version to `Cargo.toml`, `Cargo.lock` and `server.json`, tags it, builds, signs and publishes the binaries, attaches the `.deb` and `.rpm`, updates the Homebrew cask, publishes `rustyard-bin` to the AUR, submits the version to WinGet and publishes `server.json` to the official MCP Registry.
+Once a day the Semantic Release workflow runs semantic-release on the titles of the pull requests merged since the last release ([CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-titles)). To release an urgent fix at once, start the workflow by hand: Actions, Semantic Release, Run workflow. It releases nothing while the newest CI run that finished on `main` is red, and its summary then links that run; the `ignore_ci` option releases anyway. That run can be older than the commit being released: the workflow does not wait for a newer CI run, but its summary links one that has no result. When something is merged while it runs, it starts again from the new `main`.
+
+It commits the new version to `Cargo.toml`, `server.json`, `Cargo.lock` and the lock files of `worker` and `votes-worker`, tags it, builds, signs and publishes the binaries, attaches the `.deb` and `.rpm`, updates the Homebrew cask, publishes `rustyard-bin` to the AUR, submits the version to WinGet and publishes `server.json` to the official MCP Registry.
 
 ### The embedded index
 

@@ -1,23 +1,3 @@
-//! The New app check's look at a submitted app's source, at the release tag
-//! Rustyard would install. Each command is its own job, so that the one with
-//! the Anthropic key touches nothing of the app but text already collected:
-//!
-//! - `kept-reviews` fetches the source reviews earlier runs kept.
-//! - `clone` fetches each app's source and `crates` lists the crates its
-//!   programs were built with.
-//! - `sandbox` runs each app's Linux programs, cut off from everything.
-//! - `collect` picks the files Claude reads.
-//! - `inspect` runs the free checks: cargo-deny, the fixed rules and the build.
-//! - `source` has Claude read what `collect` picked, once every other check of
-//!   the pull request is clear. With `SOURCE_REVIEWS` set to a folder, it keeps
-//!   each review Claude finishes there and reuses it for the same release
-//!   instead of paying for it again.
-//!
-//! All read the apps from the `review` job's `review.json` (`source` from the
-//! one `rustyard-registry before-source` adds the free checks to) and find each one's
-//! clone in `<src-root>/<id>`. `inspect` and `source` write one part per app
-//! and check for the `verdict` job. Only `sandbox` runs any of the app's code.
-
 mod build;
 mod clone;
 mod collect;
@@ -25,18 +5,20 @@ mod crates;
 mod deny;
 mod download;
 mod flags;
+mod included;
 mod kept;
 mod kept_reviews;
 mod patches;
+mod request;
 mod review;
 mod sandbox;
 
 use collect::Collected;
+use request::{Request, Wanted};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::ExitCode;
 
-/// The fields of the `review` job's `AppReview` this needs.
 #[derive(Deserialize)]
 struct App {
     id: String,
@@ -45,7 +27,6 @@ struct App {
     checks: Vec<Prior>,
 }
 
-/// A check another job already ran.
 #[derive(Deserialize)]
 struct Prior {
     outcome: String,
@@ -56,6 +37,7 @@ struct Target {
     owner: String,
     repo: String,
     tag: Option<String>,
+    commit: Option<String>,
     linux: Option<File>,
     #[serde(default)]
     files: Vec<File>,
@@ -68,13 +50,6 @@ pub struct File {
     sha256: Option<String>,
 }
 
-/// An id names folders, so only one that stays inside them is used.
-fn valid_id(id: &str) -> bool {
-    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-    !id.is_empty() && !id.starts_with('-') && id.bytes().all(plain)
-}
-
-/// The `verdict` job's `Part`.
 #[derive(Serialize)]
 struct Part {
     app: String,
@@ -86,16 +61,15 @@ pub struct Check {
     name: &'static str,
     outcome: Outcome,
     detail: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    acceptable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Pass,
-    /// Told to people who install the app, such as a crate with a known
-    /// vulnerability. It does not stop the listing.
     Noted,
-    /// Runs again with the check it waits for.
     Wait,
     Human,
     Fail,
@@ -106,13 +80,18 @@ pub const DEPENDENCIES: &str = "Dependencies";
 pub const BUILD: &str = "Build match";
 pub const FLAGS: &str = "Red flags";
 
+const READ_ELSEWHERE: &str = "Not run yet: Claude reads the source on a maintainer's computer, \
+within minutes while that is on. Adding `merge` has it read here instead, but not all of a large app.";
+
 const USAGE: &str = "usage: rustyard-app-check kept-reviews <pull-request> <out-dir> \
 | clone <review.json> <src-root> \
 | crates <review.json> <out-dir> \
 | sandbox <review.json> <runs-dir> <bait-list> \
 | collect <review.json> <src-root> <files.json> \
 | inspect <review.json> <src-root> <crates-dir> <deny.toml> <out.json> \
-| source <review.json> <files.json> <out.json>";
+| source <review.json> <files.json> <out.json> \
+| request <artifact> <request.json> \
+| accept <request.json> <answers.json> <out-dir>";
 
 #[derive(Serialize, Deserialize)]
 struct Material {
@@ -135,6 +114,8 @@ async fn main() -> ExitCode {
             inspect_all(review, Path::new(root), Path::new(crates), Path::new(deny_toml), out).await
         }
         ["source", review, files, out] => review_all(review, files, out).await,
+        ["request", artifact, out] => kept_reviews::fetch_request(artifact, Path::new(out)),
+        ["accept", request, answers, out] => accept(request, answers, Path::new(out)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -172,7 +153,7 @@ fn add(parts: &mut Vec<Part>, app: &str, checks: Vec<Check>) {
 fn no_source(target: &Target) -> &'static str {
     match target.tag {
         None => "No release tag to read the source at.",
-        Some(_) => "The source at the release tag could not be fetched.",
+        Some(_) => "The source could not be read at the commit the release tag named when the check began.",
     }
 }
 
@@ -218,32 +199,53 @@ async fn inspect_all(review: &str, root: &Path, crates: &Path, deny_toml: &Path,
     write_json(out, &parts)
 }
 
+fn accept(request: &str, answers: &str, out: &Path) -> Result<(), String> {
+    request::accept(read_json(request)?, read_json(answers)?, out)
+}
+
+fn setting(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
 async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> {
-    let found: Vec<Material> = read_json(files)?;
-    let client = std::env::var("ANTHROPIC_API_KEY")
-        .is_ok_and(|k| !k.is_empty())
-        .then(anthropic::Client::from_env)
-        .and_then(Result::ok);
-    let limit = std::env::var("CLAUDE_LIMIT").ok().filter(|l| !l.is_empty());
-    let accepted = std::env::var("MAINTAINER_ACCEPTS").is_ok_and(|v| v == "true");
-    let reviews = std::env::var_os("SOURCE_REVIEWS")
-        .filter(|d| !d.is_empty())
-        .map(std::path::PathBuf::from);
+    let mut found: Vec<Material> = read_json(files)?;
+    let client = setting("ANTHROPIC_API_KEY").and_then(|_| anthropic::Client::from_env().ok());
+    let limit = setting("CLAUDE_LIMIT");
+    let reviews = setting("SOURCE_REVIEWS").map(std::path::PathBuf::from);
+    let request = setting("SOURCE_REQUEST");
+    let mut wanted = Vec::new();
     let mut parts = Vec::new();
     let apps = read_json::<Vec<App>>(review)?;
-    let held = held(apps.iter().flat_map(|a| &a.checks), accepted);
+    let held = held(apps.iter().flat_map(|a| &a.checks));
     for app in apps {
-        let Some(target) = app.target else { continue };
-        let check = match found.iter().find(|m| m.app == app.id) {
-            None => Check::new(SOURCE, Outcome::Human, no_source(&target)),
+        let Some(target) = &app.target else { continue };
+        let check = match found
+            .iter()
+            .position(|m| m.app == app.id)
+            .map(|at| found.swap_remove(at))
+        {
+            None => Check::new(SOURCE, Outcome::Human, no_source(target)),
+            Some(m) if m.commit.is_none() || m.commit != target.commit => Check::new(
+                SOURCE,
+                Outcome::Human,
+                "Not run: the source fetched is not the commit under review.",
+            ),
             Some(m) => {
                 let repo = format!("{}/{}", target.owner, target.repo);
                 let release = reviews.as_deref().zip(m.commit.as_deref());
                 let earlier = release.and_then(|(dir, commit)| kept::read(dir, &repo, commit));
                 match (gate(held, limit.as_deref(), earlier), &client) {
                     (Some(held), _) => held,
+                    (None, _) if m.collected.prompts.is_empty() => {
+                        Check::new(SOURCE, Outcome::Human, "No source files to read.")
+                    }
+                    (None, _) if request.is_some() => {
+                        let commit = m.commit.as_deref().unwrap_or_default();
+                        wanted.push(Wanted::new(&app, &repo, commit, &m.collected));
+                        Check::new(SOURCE, Outcome::Human, READ_ELSEWHERE)
+                    }
                     (None, Some(c)) => {
-                        let check = review::review(c, &repo, &m.collected).await;
+                        let check = review::review(c, &repo, m.collected).await;
                         if let Some((dir, commit)) = release {
                             kept::write(dir, &repo, commit, &check);
                         }
@@ -255,45 +257,38 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
         };
         add(&mut parts, &app.id, vec![check]);
     }
+    if let Some(path) = request.filter(|_| !wanted.is_empty()) {
+        let pr = setting("PR")
+            .and_then(|pr| pr.parse().ok())
+            .ok_or("PR is not a number")?;
+        write_json(&path, &Request::new(pr, wanted))?;
+    }
     write_json(out, &parts)
 }
 
-/// What another check of the pull request holds the source review back for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
     Failed,
     Waiting,
-    Undecided,
 }
 
-/// Claude is paid for, and a pull request merges as a whole, so Claude reads
-/// none of its apps until every other check of them all is clear. A maintainer
-/// who `accepted` what needs one, with the `merge` label, lets it through.
-fn held<'a>(checks: impl Iterator<Item = &'a Prior> + Clone, accepted: bool) -> Option<Held> {
+fn held<'a>(checks: impl Iterator<Item = &'a Prior> + Clone) -> Option<Held> {
     let any = |o: &str| checks.clone().any(|c| c.outcome == o);
     if any("fail") {
         Some(Held::Failed)
     } else if any("wait") {
         Some(Held::Waiting)
-    } else if any("human") && !accepted {
-        Some(Held::Undecided)
     } else {
         None
     }
 }
 
-/// The check for an app Claude does not read now, if it does not: another
-/// check holds it back, an `earlier` review of the same release stands in for
-/// it, or the workflow says why not (`limit`).
 fn gate(held: Option<Held>, limit: Option<&str>, earlier: Option<Check>) -> Option<Check> {
     let not_run = |why: &str| Some(Check::new(SOURCE, Outcome::Human, format!("Not run: {why}")));
     match held {
         Some(Held::Failed) => not_run("another check failed."),
         Some(Held::Waiting) => Some(Check::new(SOURCE, Outcome::Wait, "Runs once the other checks pass.")),
-        _ if earlier.is_some() => earlier,
-        Some(Held::Undecided) => {
-            not_run("another check needs a maintainer first. Adding the `merge` label accepts it and runs this review.")
-        }
+        None if earlier.is_some() => earlier,
         None => limit.and_then(|why| not_run(&plain(why))),
     }
 }
@@ -304,12 +299,11 @@ impl Check {
             name,
             outcome,
             detail: detail.into(),
+            acceptable: false,
         }
     }
 }
 
-/// Text from the source or a tool, safe in a comment: no markup, links or
-/// mentions of its own.
 pub fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -331,6 +325,7 @@ pub fn plain(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustyard_core::manifest::is_valid_id;
 
     fn prior(outcomes: &[&str]) -> Vec<Prior> {
         outcomes.iter().map(|o| Prior { outcome: o.to_string() }).collect()
@@ -342,32 +337,25 @@ mod tests {
 
     #[test]
     fn an_id_cannot_leave_its_folder() {
-        assert!(valid_id("ripgrep-2"));
-        for id in ["", "-x", "..", "a/b", "A"] {
-            assert!(!valid_id(id), "{id}");
+        for id in ["ripgrep-2", "amdgpu_top", "a.b"] {
+            assert!(is_valid_id(id), "{id}");
+        }
+        for id in ["", "-x", "..", ".x", "a/b", "A"] {
+            assert!(!is_valid_id(id), "{id}");
         }
     }
 
     #[test]
-    fn claude_reads_only_once_every_other_check_is_clear() {
-        let held = |outcomes: &[&str]| held(prior(outcomes).iter(), false);
+    fn only_a_failed_or_waiting_check_holds_the_source_review_back() {
+        let held = |outcomes: &[&str]| held(prior(outcomes).iter());
         assert_eq!(held(&["pass", "noted", "unproven"]), None);
-        assert_eq!(held(&["pass", "human"]), Some(Held::Undecided));
+        assert_eq!(held(&["pass", "human"]), None);
         assert_eq!(held(&["human", "wait"]), Some(Held::Waiting));
         assert_eq!(held(&["wait", "fail"]), Some(Held::Failed));
 
         assert_eq!(outcome(None, None), None);
-        assert_eq!(outcome(Some(Held::Undecided), None), Some(Outcome::Human));
         assert_eq!(outcome(Some(Held::Waiting), None), Some(Outcome::Wait));
         assert_eq!(outcome(Some(Held::Failed), None), Some(Outcome::Human));
-    }
-
-    #[test]
-    fn a_maintainer_accepts_what_needs_one_but_not_a_failed_or_waiting_check() {
-        let held = |outcomes: &[&str]| held(prior(outcomes).iter(), true);
-        assert_eq!(held(&["pass", "human"]), None);
-        assert_eq!(held(&["human", "wait"]), Some(Held::Waiting));
-        assert_eq!(held(&["human", "fail"]), Some(Held::Failed));
     }
 
     #[test]
@@ -377,6 +365,14 @@ mod tests {
             (held.outcome, held.detail.as_str()),
             (Outcome::Human, "Not run: the pull request is a draft.")
         );
+    }
+
+    #[test]
+    fn a_push_does_not_keep_a_verdict_without_a_source_review() {
+        let workflow = include_str!("../../../.github/workflows/review.yml");
+        let (start, _) = READ_ELSEWHERE.split_at("Not run yet: ".len());
+        assert_eq!(start, "Not run yet: ");
+        assert!(workflow.contains(&format!("grep -qF \"{start}\"")));
     }
 
     #[test]
@@ -391,7 +387,6 @@ mod tests {
         let draft = gate(None, Some("the pull request is a draft."), earlier()).unwrap();
         assert_eq!(draft.outcome, Outcome::Pass);
         assert_eq!(outcome(None, earlier()), Some(Outcome::Pass));
-        assert_eq!(outcome(Some(Held::Undecided), earlier()), Some(Outcome::Pass));
         assert_eq!(outcome(Some(Held::Failed), earlier()), Some(Outcome::Human));
         assert_eq!(outcome(Some(Held::Waiting), earlier()), Some(Outcome::Wait));
     }

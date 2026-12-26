@@ -1,8 +1,3 @@
-//! The few GitHub REST calls Rustyard makes. Clients normally need none of
-//! them: the registry index already carries release data. They are used by
-//! the registry builder in CI. `GITHUB_TOKEN` / `GH_TOKEN` raise the rate limit
-//! but are never required.
-
 use crate::assets::Asset;
 use crate::{Result, net};
 use serde::Deserialize;
@@ -36,6 +31,8 @@ pub struct ReleaseAsset {
     pub digest: Option<String>,
     #[serde(default)]
     pub uploader: Option<Account>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
 
 impl ReleaseAsset {
@@ -46,7 +43,6 @@ impl ReleaseAsset {
     }
 }
 
-/// A user, organisation or bot account.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Account {
     pub login: String,
@@ -61,18 +57,15 @@ pub struct Account {
     pub followers: Option<u64>,
 }
 
-/// An organisation an account shows publicly as a member of.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Org {
     pub login: String,
 }
 
-/// The organisations `login` is a public member of.
 pub fn public_orgs(login: &str) -> Result<Vec<Org>> {
     Ok(api(&format!("/users/{}/orgs?per_page=100", path_segment(login)))?.unwrap_or_default())
 }
 
-/// One of an account's own public repositories.
 #[derive(Debug, Clone, Deserialize)]
 pub struct OwnedRepo {
     pub name: String,
@@ -140,7 +133,6 @@ pub struct License {
     pub spdx_id: Option<String>,
 }
 
-/// The token to send, and the variable it came from.
 #[cfg(feature = "net")]
 fn token() -> Option<(&'static str, String)> {
     ["GITHUB_TOKEN", "GH_TOKEN"]
@@ -148,8 +140,6 @@ fn token() -> Option<(&'static str, String)> {
         .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (k, v)))
 }
 
-/// Which hourly limit ran out: the token's own, or the shared one for
-/// unauthenticated requests from this address.
 #[cfg(feature = "net")]
 fn rate_limit_message(token_var: Option<&str>) -> String {
     match token_var {
@@ -158,13 +148,11 @@ fn rate_limit_message(token_var: Option<&str>) -> String {
     }
 }
 
-/// `Ok(None)` for 404.
 #[cfg(not(feature = "net"))]
 fn api<T: DeserializeOwned>(path: &str) -> Result<Option<T>> {
     net::get_text(&format!("{API}{path}")).map(|_| None)
 }
 
-/// `Ok(None)` for 404.
 #[cfg(feature = "net")]
 fn api<T: DeserializeOwned>(path: &str) -> Result<Option<T>> {
     let mut req = net::client()?
@@ -228,8 +216,66 @@ struct Attestations {
 /// GitHub has a build attestation for the file with this SHA-256 (hex) in
 /// the repository: GitHub Actions built it there.
 pub fn attested(owner: &str, name: &str, sha256: &str) -> Result<bool> {
+    Ok(attestation(owner, name, sha256)?.is_some())
+}
+
+/// What GitHub's build attestations of one file say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attestation {
+    /// The commits the attestations name, lowercase. Empty when they name none.
+    pub commits: Vec<String>,
+}
+
+/// The build attestations of the file with this SHA-256 (hex), or `None`
+/// when the repository has none for it.
+pub fn attestation(owner: &str, name: &str, sha256: &str) -> Result<Option<Attestation>> {
     let found: Option<Attestations> = api(&format!("/repos/{owner}/{name}/attestations/sha256:{sha256}"))?;
-    Ok(found.is_some_and(|a| !a.attestations.is_empty()))
+    Ok(found.map(|a| a.attestations).filter(|a| !a.is_empty()).map(|all| {
+        let mut commits: Vec<String> = all.iter().flat_map(attested_commits).collect();
+        commits.sort();
+        commits.dedup();
+        Attestation { commits }
+    }))
+}
+
+// EXTERNAL: the payload is an in-toto statement in base64, and GitHub's SLSA provenance names the commit the workflow
+// ran for in `resolvedDependencies`.
+fn attested_commits(attestation: &serde_json::Value) -> Vec<String> {
+    let payload = &attestation["bundle"]["dsseEnvelope"]["payload"];
+    let statement = payload
+        .as_str()
+        .and_then(base64_bytes)
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_default();
+    statement["predicate"]["buildDefinition"]["resolvedDependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["digest"]["gitCommit"].as_str())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+fn base64_bytes(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0);
+    for b in text.trim_end_matches('=').bytes() {
+        let value = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    Some(out)
 }
 
 #[derive(Deserialize)]
@@ -239,7 +285,17 @@ struct Entry {
 
 /// Names of the files and folders at the top of the default branch.
 pub fn root_names(owner: &str, name: &str) -> Result<Vec<String>> {
-    let entries: Option<Vec<Entry>> = api(&format!("/repos/{owner}/{name}/contents"))?;
+    names_in(owner, name, "")
+}
+
+/// The names of the files and folders in `folder`, or none when it is not there.
+pub fn names_in(owner: &str, name: &str, folder: &str) -> Result<Vec<String>> {
+    let path: String = folder
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("/{}", path_segment(p)))
+        .collect();
+    let entries: Option<Vec<Entry>> = api(&format!("/repos/{owner}/{name}/contents{path}"))?;
     Ok(entries.unwrap_or_default().into_iter().map(|e| e.name).collect())
 }
 
@@ -254,25 +310,18 @@ struct TreeEntry {
     path: String,
     #[serde(rename = "type")]
     kind: String,
-    #[serde(default)]
-    size: u64,
 }
 
 /// Paths of the files on `branch`, as many as GitHub lists in one answer
 /// (it stops at 100,000).
 pub fn file_paths(owner: &str, name: &str, branch: &str) -> Result<Vec<String>> {
-    Ok(files(owner, name, branch)?.into_iter().map(|(path, _)| path).collect())
-}
-
-/// [`file_paths`], each with its size in bytes.
-pub fn files(owner: &str, name: &str, branch: &str) -> Result<Vec<(String, u64)>> {
     let tree: Option<Tree> = api(&format!("/repos/{owner}/{name}/git/trees/{branch}?recursive=1"))?;
     Ok(tree
         .map(|t| t.tree)
         .unwrap_or_default()
         .into_iter()
         .filter(|e| e.kind == "blob")
-        .map(|e| (e.path, e.size))
+        .map(|e| e.path)
         .collect())
 }
 
@@ -291,7 +340,6 @@ pub fn latest_release(owner: &str, name: &str) -> Result<Option<Release>> {
     Ok(recent_releases(owner, name)?.into_iter().next().or(latest))
 }
 
-/// The release GitHub marks as the latest, without its files' details.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LatestRelease {
     pub tag: String,
@@ -383,7 +431,6 @@ struct Commit {
     sha: String,
 }
 
-/// The commit `branch` points at.
 pub fn head_commit(owner: &str, name: &str, branch: &str) -> Result<Option<String>> {
     let commit: Option<Commit> = api(&format!("/repos/{owner}/{name}/commits/{}", path_segment(branch)))?;
     Ok(commit.map(|c| c.sha))
@@ -403,7 +450,7 @@ pub fn readme_path(owner: &str, name: &str, reference: &str) -> Result<Option<St
 
 /// The newest stable releases that have files, newest first.
 pub fn recent_releases(owner: &str, name: &str) -> Result<Vec<Release>> {
-    let recent: Vec<Release> = api(&format!("/repos/{owner}/{name}/releases?per_page=20"))?.unwrap_or_default();
+    let recent: Vec<Release> = api(&format!("/repos/{owner}/{name}/releases?per_page=100"))?.unwrap_or_default();
     Ok(stable_with_files(recent))
 }
 
@@ -437,16 +484,150 @@ struct Comparison {
 }
 
 /// The commit `tag` points at is on `branch`: the branch has it, or is it.
+/// A branch named like the tag, or a tag named like the branch, does not count.
 pub fn tag_on_branch(owner: &str, name: &str, branch: &str, tag: &str) -> Result<bool> {
+    match tag_commit(owner, name, tag)? {
+        Some(commit) => commit_on_branch(owner, name, branch, &commit),
+        None => Ok(false),
+    }
+}
+
+#[derive(Deserialize)]
+struct Ref {
+    object: Object,
+}
+
+#[derive(Deserialize)]
+struct Object {
+    sha: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// The commit `tag` points at, also when a branch has the same name.
+pub fn tag_commit(owner: &str, name: &str, tag: &str) -> Result<Option<String>> {
+    peel(&mut |path| api(&format!("/repos/{owner}/{name}/git/{path}")), tag)
+}
+
+fn peel(get: &mut dyn FnMut(&str) -> Result<Option<Ref>>, tag: &str) -> Result<Option<String>> {
+    const NESTED: usize = 5;
+    let mut path = format!("ref/tags/{}", path_segment(tag));
+    for _ in 0..NESTED {
+        let Some(Ref { object }) = get(&path)? else {
+            return Ok(None);
+        };
+        match object.kind.as_str() {
+            "commit" => return Ok(Some(object.sha)),
+            "tag" => path = format!("tags/{}", path_segment(&object.sha)),
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// `branch` has `commit`, or is it. A tag named like the branch does not count.
+pub fn commit_on_branch(owner: &str, name: &str, branch: &str, commit: &str) -> Result<bool> {
     let found: Option<Comparison> = api(&format!(
         "/repos/{owner}/{name}/compare/{}...{}",
-        path_segment(branch),
-        path_segment(tag)
+        path_segment(&format!("heads/{branch}")),
+        path_segment(commit)
     ))?;
     Ok(found.is_some_and(|c| matches!(c.status.as_str(), "behind" | "identical")))
 }
 
-/// `s` as one segment of an API path.
+/// When the repository's first release was published. Needs a token.
+pub fn first_release(owner: &str, name: &str) -> Result<Option<String>> {
+    let quoted = |s: &str| serde_json::Value::from(s).to_string();
+    let reply = graphql(&format!(
+        "{{ repository(owner: {}, name: {}) {{ releases(first: 1, orderBy: {{ field: CREATED_AT, direction: ASC }}) \
+         {{ nodes {{ publishedAt }} }} }} }}",
+        quoted(owner),
+        quoted(name)
+    ))?;
+    read_first_release(&reply)
+}
+
+fn read_first_release(reply: &str) -> Result<Option<String>> {
+    let reply: serde_json::Value = serde_json::from_str(reply)?;
+    let releases = &reply["data"]["repository"]["releases"]["nodes"];
+    let Some(releases) = releases.as_array() else {
+        return Err(crate::Error::new(format!(
+            "GitHub did not list the releases: {}",
+            reply["errors"][0]["message"].as_str().unwrap_or("no reason given")
+        )));
+    };
+    Ok(releases
+        .first()
+        .and_then(|r| r["publishedAt"].as_str())
+        .map(str::to_string))
+}
+
+/// One run of a GitHub Actions workflow.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Run {
+    pub id: u64,
+    /// The workflow's file, such as `.github/workflows/release.yml`.
+    pub path: String,
+    pub event: String,
+    #[serde(default)]
+    pub head_branch: Option<String>,
+    pub head_sha: String,
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Runs {
+    workflow_runs: Vec<Run>,
+}
+
+/// The successful runs that a push of `commit` started.
+pub fn push_runs(owner: &str, name: &str, commit: &str) -> Result<Vec<Run>> {
+    let runs: Option<Runs> = api(&format!(
+        "/repos/{owner}/{name}/actions/runs?head_sha={}&event=push&status=success&per_page=100",
+        path_segment(commit)
+    ))?;
+    Ok(runs.map(|r| r.workflow_runs).unwrap_or_default())
+}
+
+/// The newest 100 runs, of any commit, that `commit` started, when given, and
+/// that started at or before `until` (RFC 3339).
+pub fn runs_until(owner: &str, name: &str, commit: Option<&str>, until: &str) -> Result<Vec<Run>> {
+    let of = commit
+        .map(|c| format!("&head_sha={}", path_segment(c)))
+        .unwrap_or_default();
+    let runs: Option<Runs> = api(&format!(
+        "/repos/{owner}/{name}/actions/runs?created={}&per_page=100{of}",
+        path_segment(&format!("<={until}"))
+    ))?;
+    Ok(runs.map(|r| r.workflow_runs).unwrap_or_default())
+}
+
+/// One job of a [`Run`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Job {
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Jobs {
+    jobs: Vec<Job>,
+}
+
+pub fn run_jobs(owner: &str, name: &str, run: u64) -> Result<Vec<Job>> {
+    let jobs: Option<Jobs> = api(&format!("/repos/{owner}/{name}/actions/runs/{run}/jobs?per_page=100"))?;
+    Ok(jobs.map(|j| j.jobs).unwrap_or_default())
+}
+
 fn path_segment(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -553,6 +734,56 @@ mod tests {
                 release("v3", "2026-12-21T10:00:00Z")
             ]
         );
+    }
+
+    #[test]
+    fn a_tag_is_followed_to_its_commit_and_never_to_a_branch() {
+        let answer = |sha: &str, kind: &str| {
+            let object = Object {
+                sha: sha.into(),
+                kind: kind.into(),
+            };
+            Ok(Some(Ref { object }))
+        };
+        let mut asked = Vec::new();
+        let found = peel(
+            &mut |path| {
+                asked.push(path.to_string());
+                if path == "ref/tags/v1%2Fx" {
+                    answer("a1", "tag")
+                } else {
+                    answer("c1", "commit")
+                }
+            },
+            "v1/x",
+        );
+        assert_eq!(found.unwrap().as_deref(), Some("c1"));
+        assert_eq!(asked, ["ref/tags/v1%2Fx", "tags/a1"]);
+        assert_eq!(peel(&mut |_| Ok(None), "v1").unwrap(), None);
+        assert_eq!(peel(&mut |_| answer("t", "tree"), "v1").unwrap(), None);
+        assert_eq!(peel(&mut |_| answer("t", "tag"), "v1").unwrap(), None);
+    }
+
+    #[test]
+    fn an_attestation_names_the_commit_it_was_made_for() {
+        let bundle = |payload: &str| serde_json::json!({ "bundle": { "dsseEnvelope": { "payload": payload } } });
+        // EXTERNAL: base64 of {"predicate":{"buildDefinition":{"resolvedDependencies":[{"digest":{"gitCommit":"ABC123"}}]}}}
+        let made = "eyJwcmVkaWNhdGUiOnsiYnVpbGREZWZpbml0aW9uIjp7InJlc29sdmVkRGVwZW5kZW5jaWVzIjpbeyJkaWdlc3QiOnsiZ2l0Q29tbWl0IjoiQUJDMTIzIn19XX19fQ==";
+        assert_eq!(attested_commits(&bundle(made)), ["abc123"]);
+        assert!(attested_commits(&bundle("e30=")).is_empty());
+        assert!(attested_commits(&bundle("not base64!")).is_empty());
+        assert!(attested_commits(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn the_first_release_is_read_and_a_missing_answer_is_an_error() {
+        let reply = |nodes: &str| format!(r#"{{"data":{{"repository":{{"releases":{{"nodes":{nodes}}}}}}}}}"#);
+        assert_eq!(
+            read_first_release(&reply(r#"[{"publishedAt":"2026-12-01T00:00:00Z"}]"#)).unwrap(),
+            Some("2026-12-01T00:00:00Z".into())
+        );
+        assert_eq!(read_first_release(&reply("[]")).unwrap(), None);
+        assert!(read_first_release(r#"{"data":{"repository":null}}"#).is_err());
     }
 
     #[test]

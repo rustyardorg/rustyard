@@ -1,0 +1,6 @@
+[auto-update]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Biraj2004/yt-rust-downloader/blob/f8b9de99a5d5f02892cae421299daf0d55506229/README.md"
+quote = "The app checks GitHub Releases at startup and offers updates from About or the update banner."
+checked = "2026-12-23"

@@ -1,0 +1,5 @@
+name = "aus-accounting-mcp"
+repository = "https://github.com/ryanduguid/australian-accounting"
+category = "productivity"
+binaries = ["aus-accounting-mcp"]
+keywords = ["ato", "gst", "bas", "superannuation", "payday-super", "division-7a", "lodgment", "accounting", "australia", "tax-prep", "ato-benchmarks"]

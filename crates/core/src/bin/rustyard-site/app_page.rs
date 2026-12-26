@@ -1,5 +1,3 @@
-//! An application's own page.
-
 use crate::cards::{Place, card, flags, relation_badge, tile};
 use crate::downloads::{buttons, sources};
 use crate::get_page::get_panel;
@@ -19,8 +17,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-/// Questions people type into a search engine, answered from the registry.
-/// Answers are plain text.
 fn questions(index: &Index, app: &App) -> Vec<(String, String)> {
     let m = &app.manifest;
     let name = &m.name;
@@ -96,8 +92,6 @@ fn questions(index: &Index, app: &App) -> Vec<(String, String)> {
     qa
 }
 
-/// What the app is known to have, one row per claim in the project's own
-/// words. Features without a claim are unknown and left out.
 fn feature_claims(index: &Index, app: &App) -> String {
     if app.meta.features.is_empty() {
         return String::new();
@@ -150,8 +144,6 @@ fn feature_row(index: &Index, claim: &Claim) -> String {
     row
 }
 
-/// A link to the repository, where the visitor stars it. Outside
-/// `.downloads`, which crates/site-web empties down to one button.
 fn star(app: &App) -> String {
     let count = match app.meta.stars {
         0 => String::new(),
@@ -176,8 +168,6 @@ fn star_rustyard(app: &App) -> String {
     )
 }
 
-/// Where to give money to the project, from its funding file: the first
-/// link as a button, the others beside it. Empty when it lists none.
 fn donate(app: &App) -> String {
     let mut links = app.funding();
     let Some(first) = links.next() else {
@@ -195,13 +185,12 @@ fn donate(app: &App) -> String {
         .map(|l| format!(r#"<a href="{}" rel="noopener">{}</a>"#, esc(&l.url), esc(&l.label)))
         .collect();
     if !rest.is_empty() {
-        let _ = write!(out, "<p class=\"more\">Also on {}</p>", rest.join(" · "));
+        let _ = write!(out, "<p class=\"also\">Also on {}</p>", rest.join(" · "));
     }
     out.push_str("</section>\n");
     out
 }
 
-/// The badge snippet, for the people who make the app.
 fn listed_on(app: &App) -> String {
     if app.manifest.repository.trim_end_matches('/').eq_ignore_ascii_case(REPO) {
         return String::new();
@@ -223,7 +212,6 @@ fn listed_markdown(app: &App) -> String {
     format!("[![Listed on Rustyard]({SITE}/{BADGE})]({SITE}/apps/{}/)", app.id())
 }
 
-/// Said before the download buttons, so it is read before installing.
 pub(super) fn callouts(app: &App) -> String {
     let mut out = String::new();
     if let Some(note) = app.partial_rust_note() {
@@ -248,8 +236,6 @@ pub(super) fn callouts(app: &App) -> String {
     out
 }
 
-/// Whose project it is, when that is not plain from its name, and whether
-/// anyone still works on it.
 pub(super) fn standing(app: &App) -> String {
     let mut out = String::new();
     if let Some(note) = app.unofficial_note() {
@@ -398,7 +384,6 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
     body.push_str(&aside);
     body.push_str("</div>\n");
 
-    // Other answers to the same need, so nobody ends up on a dead end.
     let mut seen = BTreeSet::from([app.id()]);
     let mut similar = String::new();
     for alt in &m.alternatives_to {
@@ -467,7 +452,6 @@ pub(super) fn app_page(index: &Index, app: &App) -> String {
         breadcrumbs(&[("Rustyard", ""), (&m.name, &path)]),
     ]));
 
-    // The closest match names the page: "Zed: VS Code alternative written in Rust".
     let best = m
         .alternatives_to
         .iter()
@@ -621,10 +605,9 @@ mod tests {
         assert!(html.contains(r#"<a class="button quiet" href="https://github.com/sponsors/maker" rel="noopener">"#));
         assert!(html.contains("</svg>Donate on GitHub Sponsors</a>"));
         assert!(html.contains(
-            r#"Also on <a href="https://liberapay.com/maker" rel="noopener">Liberapay</a> · <a href="https://paypal.me/maker" rel="noopener">PayPal</a>"#
+            r#"<p class="also">Also on <a href="https://liberapay.com/maker" rel="noopener">Liberapay</a> · <a href="https://paypal.me/maker" rel="noopener">PayPal</a>"#
         ));
         assert!(!html.contains("Sneaky") && !html.contains("javascript:"));
-        // Not on the catalogue cards.
         let (_, home) = pages(&index, &Faces::default(), &Requests::default())
             .into_iter()
             .find(|(p, _)| p.is_empty())

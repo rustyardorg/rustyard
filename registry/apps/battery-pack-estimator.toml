@@ -1,0 +1,7 @@
+id = "battery-pack-estimator"
+name = "battery-pack-estimator"
+repository = "https://github.com/boyanpp-sudo/battery-pack-estimator"
+description = "2D battery pack layout and wiring visualizer built with Rust and egui."
+kind = "application"
+gui = true
+binaries = ["pack-estimator"]

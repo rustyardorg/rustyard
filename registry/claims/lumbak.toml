@@ -1,0 +1,41 @@
+[themes]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "six looks (Liquid Glass, Clear, Frosted, Midnight, Black, White) with your accent colour, tint, blur and opacity."
+
+[localization]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "English, Español, Deutsch, Français, Italiano, Português, Nederlands, Polski, Türkçe, Русский, Українська, 日本語, 中文 and 한국어."
+
+[full-text-search]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "Search finds apps, Settings pages, files and folders, and the text inside files."
+
+[no-account]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "MIT licensed, no accounts, no telemetry, every release built in the open."
+
+[no-telemetry]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "No accounts, no telemetry."
+
+[auto-update]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "lumbak tells you when a new version is out and updates itself in one click."
+
+[single-binary]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+quote = "One exe in Rust + Slint: no web view, ~26 MB of memory, 0 % CPU when nothing moves."

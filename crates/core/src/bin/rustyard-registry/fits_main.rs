@@ -1,14 +1,12 @@
-//! Whether a pull request that changes only files under `registry/` still
-//! fits the current main, which other merges may have changed since its CI ran.
-
-use super::validate::{partials, print_valid};
-use rustyard_core::policy::{now_secs, rfc3339};
+use super::submitted::{manifest_id, pull_request_files};
+use super::validate::{latest_today, partials, print_valid};
+use rustyard_core::policy::now_secs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const REPO: &str = "rustyardorg/rustyard";
+pub(super) const MAIN: &str = "main";
 
-/// Run it in a clone of the repository whose `origin` is that repository.
 pub(super) fn fits_main(pr: &str) -> Result<(), Vec<String>> {
     let work = Folder::new().map_err(|e| vec![e])?;
     let laid = lay_over_main(pr, &work.0).map_err(|e| vec![e])?;
@@ -19,7 +17,7 @@ pub(super) fn fits_main(pr: &str) -> Result<(), Vec<String>> {
     let merged = work.0.join("merged/registry");
     print_valid(&merged)?;
     let ids: Vec<&str> = laid.ids.iter().map(String::as_str).collect();
-    partials(&work.0.join("main/registry"), &merged, &ids, &rfc3339(now_secs())[..10])
+    partials(&work.0.join("main/registry"), &merged, &ids, &latest_today(now_secs()))
 }
 
 #[derive(Default)]
@@ -29,39 +27,17 @@ struct Laid {
 }
 
 fn lay_over_main(pr: &str, work: &Path) -> Result<Laid, String> {
-    let repo = std::env::var("GITHUB_REPOSITORY")
-        .ok()
-        .filter(|r| !r.is_empty())
-        .unwrap_or_else(|| REPO.to_string());
+    let repo = repository();
     let shallow = line("git", &["rev-parse", "--is-shallow-repository"])? == "true";
     let head = line("gh", &["api", &format!("repos/{repo}/pulls/{pr}"), "--jq", ".head.sha"])?;
-    fetch("main", shallow)?;
+    fetch(MAIN, shallow)?;
     let main = line("git", &["rev-parse", "FETCH_HEAD"])?;
     fetch(&head, shallow)?;
     let compare = format!("repos/{repo}/compare/{main}...{head}");
     let base = line("gh", &["api", &compare, "--jq", ".merge_base_commit.sha"])?;
     fetch(&base, shallow)?;
 
-    let files = format!("repos/{repo}/pulls/{pr}/files");
-    let files = output(
-        "gh",
-        &[
-            "api",
-            &files,
-            "--paginate",
-            "--jq",
-            ".[] | [.status, .filename] | @json",
-        ],
-    )?;
-    let files = files
-        .split(|b| *b == b'\n')
-        .filter(|l| !l.is_empty())
-        .map(serde_json::from_slice)
-        .collect::<Result<Vec<(String, String)>, _>>()
-        .map_err(|e| format!("the pull request's files: {e}"))?;
-    if files.is_empty() {
-        return Err("Could not list the pull request's files.".into());
-    }
+    let files = pull_request_files(&repo, pr, &head, MAIN)?;
 
     let registry = output("git", &["archive", &main, "registry"])?;
     let merged = work.join("merged");
@@ -72,16 +48,17 @@ fn lay_over_main(pr: &str, work: &Path) -> Result<Laid, String> {
     }
 
     let mut laid = Laid::default();
-    for (status, file) in &files {
+    for f in &files {
+        let file = &f.filename;
         let target = merged.join(file);
-        match status.as_str() {
+        match f.status.as_str() {
             "added" if file.starts_with("registry/") => {
                 if exists(&format!("{main}:{file}")) {
                     laid.problems.push(format!("{file} is already on main."));
                     continue;
                 }
                 write(&target, &output("git", &["show", &format!("{head}:{file}")])?)?;
-                laid.ids.extend(app_id(file).map(str::to_string));
+                laid.ids.extend(manifest_id(file).map(str::to_string));
             }
             "modified" if file.starts_with("registry/") => {
                 let before = work.join("base.toml");
@@ -106,14 +83,15 @@ fn lay_over_main(pr: &str, work: &Path) -> Result<Laid, String> {
     Ok(laid)
 }
 
-fn app_id(file: &str) -> Option<&str> {
-    let id = file.strip_prefix("registry/apps/")?.strip_suffix(".toml")?;
-    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-    (!id.is_empty() && id.bytes().all(plain)).then_some(id)
+pub(super) fn repository() -> String {
+    std::env::var("GITHUB_REPOSITORY")
+        .ok()
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| REPO.to_string())
 }
 
-/// `--depth` would turn a full local clone into a shallow one.
-fn fetch(what: &str, shallow: bool) -> Result<(), String> {
+// EXTERNAL: `git fetch --depth` turns a full local clone into a shallow one.
+pub(super) fn fetch(what: &str, shallow: bool) -> Result<(), String> {
     let mut args = vec!["fetch", "-q"];
     args.extend(shallow.then_some("--depth=1"));
     args.extend(["origin", what]);
@@ -135,12 +113,12 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn line(program: &str, args: &[&str]) -> Result<String, String> {
+pub(super) fn line(program: &str, args: &[&str]) -> Result<String, String> {
     let out = output(program, args)?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-fn output(program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(super) fn output(program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new(program)
         .args(args)
         .stderr(Stdio::inherit())
@@ -171,18 +149,19 @@ impl Drop for Folder {
 
 #[cfg(test)]
 mod tests {
-    use super::app_id;
+    use super::manifest_id;
 
     #[test]
     fn only_a_manifest_names_an_app() {
-        assert_eq!(app_id("registry/apps/ripgrep.toml"), Some("ripgrep"));
+        assert_eq!(manifest_id("registry/apps/ripgrep.toml"), Some("ripgrep"));
+        assert_eq!(manifest_id("registry/apps/amdgpu_top.toml"), Some("amdgpu_top"));
         for file in [
             "registry/apps/.toml",
             "registry/apps/a/b.toml",
             "registry/apps/A.toml",
             "registry/claims/a.toml",
         ] {
-            assert_eq!(app_id(file), None, "{file}");
+            assert_eq!(manifest_id(file), None, "{file}");
         }
     }
 }

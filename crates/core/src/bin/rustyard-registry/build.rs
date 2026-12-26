@@ -1,14 +1,11 @@
-//! Writes the index: reuses unchanged entries, looks up the rest and applies
-//! the holds.
-
 use super::BuildOptions;
 use super::json::write_json;
 use super::new_projects::{SCAN_BUDGET, check_attestations, hold_weaker_releases, leave_out_unscanned_listings};
 use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
 use super::resolve::resolve_each;
-use super::validate::{features, read_store, validate, without_blocked};
-use super::{advisories, review, verified};
+use super::validate::{features, validate, without_blocked};
+use super::{advisories, review, rolling, verified};
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
@@ -16,8 +13,6 @@ use rustyard_core::{assets, compat, github, self_update};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Split off the applications that `previous` already has with the same
-/// manifest and a release that is not blocked. The rest must be looked up.
 fn reuse(manifests: Vec<Manifest>, previous: Vec<App>, policy: &Policy) -> (Vec<App>, Vec<Manifest>) {
     let mut known: BTreeMap<String, App> = previous.into_iter().map(|a| (a.manifest.id.clone(), a)).collect();
     let (mut same, mut changed) = (Vec::new(), Vec::new());
@@ -33,16 +28,16 @@ fn reuse(manifests: Vec<Manifest>, previous: Vec<App>, policy: &Policy) -> (Vec<
     (same, changed)
 }
 
-/// The index's copy of a manifest leaves out what it carries in `meta`.
 pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
     let mut known = previous.manifest.clone();
     known.unofficial.clone_from(&previous.meta.unofficial);
     known.keywords.clone_from(&previous.meta.keywords);
+    for (os, o) in &mut known.install {
+        o.emulation = !previous.meta.native_only.contains(os);
+    }
     known == *m
 }
 
-/// A reused entry gets its New project and Large repo labels from what it
-/// already knows, so they change without a full build when a project comes of age.
 fn relabel(app: &mut App, now: u64) {
     if let Some(created) = app.meta.created_at.as_deref() {
         app.meta.new_project = !established(app.meta.stars, Some(created), now);
@@ -50,8 +45,6 @@ fn relabel(app: &mut App, now: u64) {
     }
 }
 
-/// `n` application ids spread evenly over the registry, the same ones for
-/// the same registry.
 fn sample(manifests: &[Manifest], n: usize) -> BTreeSet<String> {
     let mut ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
     ids.sort_unstable();
@@ -62,8 +55,6 @@ fn sample(manifests: &[Manifest], n: usize) -> BTreeSet<String> {
     ids.into_iter().step_by(step).take(n).map(str::to_string).collect()
 }
 
-/// `index` with the features and claims of the registry in `dir` in place
-/// of its own, offline. CI uses it to test feature search on a real index.
 pub(super) fn attach(dir: &Path, index: &Path, out: &Path) -> Result<(), Vec<String>> {
     let (manifests, incumbents, _) = validate(dir)?;
     let (features, mut claims) = features(dir, &manifests, &incumbents)?;
@@ -87,7 +78,6 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         compat,
     } = *options;
     let (manifests, incumbents, policy) = validate(dir)?;
-    let store = read_store(dir)?;
     let (features, mut claims) = features(dir, &manifests, &incumbents)?;
     let compat = match compat {
         Some(p) => {
@@ -122,7 +112,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
     };
     println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
     let mut alerts = Alerts::default();
-    let (mut resolved, failed) = resolve_each(changed, &store, &policy);
+    let (mut resolved, failed) = resolve_each(changed, &policy);
     apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
     let mut budget = verified::BUDGET;
     verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
@@ -140,7 +130,8 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         &mut advisories::GitHub,
         &mut advisories::CratesIo::default(),
     );
-    apps.extend(reconcile(resolved, &before, &policy, &mut alerts));
+    let followed = rolling::accept_rebuilds(&policy, &resolved, &before, &mut rolling::GitHub, &mut alerts);
+    apps.extend(reconcile(resolved, &before, &followed, &mut alerts));
     if let Some(a) = apps.iter().find(|a| release_blocked(a, &policy)) {
         return Err(vec![format!("{}: the index would offer a blocked release", a.id())]);
     }
@@ -155,17 +146,12 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         }
         None => println!("VIRUSTOTAL_API_KEY is not set: new listings are offered without a scan"),
     }
-    let rustyard = if store.is_rustyard() {
-        github::latest_release(self_update::OWNER, self_update::REPO)
-            .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
-            .map(|r| self_update::Release {
-                version: r.tag_name.clone(),
-                assets: r.assets(),
-            })
-    } else {
-        None
-    };
-    // After `reconcile`, so changes are compared with every file of the fresh release.
+    let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
+        .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
+        .map(|r| self_update::Release {
+            version: r.tag_name.clone(),
+            assets: r.assets(),
+        });
     for a in &mut apps {
         assets::prune(&a.manifest, &mut a.meta.assets);
         a.meta.tested = tests_of(a, compat.as_ref());
@@ -199,8 +185,6 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
     Ok(())
 }
 
-/// The compatibility tests that describe what `app` offers: from `compat`
-/// when the build has the results file, else those it already carries.
 fn tests_of(app: &App, compat: Option<&compat::Results>) -> Vec<compat::Report> {
     match compat {
         Some(results) => results.current(app),
@@ -237,6 +221,23 @@ mod tests {
         assert!(same_manifest(&prev, &m));
         m.keywords.push("voice".into());
         assert!(!same_manifest(&prev, &m));
+    }
+
+    #[test]
+    fn an_entry_is_built_again_when_emulation_changes() {
+        let install = |emulation: &str| {
+            Manifest::parse(
+                &format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n[install.windows]\ntype = \"zip\"\n{emulation}"),
+                "x",
+            )
+            .unwrap()
+        };
+        let (usual, native) = (install(""), install("emulation = false"));
+        let mut prev = app("v1", Some(1), Some(9), &[]);
+        prev.manifest = serde_json::from_value(serde_json::to_value(&native).unwrap()).unwrap();
+        prev.meta.native_only = native.native_only();
+        assert!(same_manifest(&prev, &native));
+        assert!(!same_manifest(&prev, &usual));
     }
 
     #[test]

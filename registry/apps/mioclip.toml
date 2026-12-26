@@ -1,0 +1,18 @@
+name = "MioClip"
+repository = "https://github.com/mioclip/mioclip"
+description = "Native Windows selection toolbar bringing the PopClip workflow with QuickJS extensions and declarative capture rules."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/mioclip/mioclip/HEAD/icon.png"
+gui = true
+alternatives_to = [
+  { name = "popclip", relation = "partial",
+    notes = "Brings the PopClip selection toolbar and .popclipextz extension workflow natively to Windows. Missing: macOS support and AppleScript/macOS-only extensions. Keep PopClip on macOS.",
+    compared_on = "windows",
+    checked = "2026-12-23" },
+]
+keywords = ["snipdo", "context-menu", "translate", "search", "snippets", "text-actions", "direct2d"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "MioClip-*-windows-x86_64.zip"
+arches = ["x86_64"]

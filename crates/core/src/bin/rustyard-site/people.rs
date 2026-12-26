@@ -1,5 +1,3 @@
-//! The team and the contributors, with their pictures.
-
 use crate::pictures::{ICON_SIZE, Picture, local_pictures};
 use crate::static_files::FILES;
 use crate::text::esc;
@@ -9,15 +7,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
 
-/// GitHub logins of Rustyard's contributors: the authors of merged pull
-/// requests, most first, then anyone else GitHub counts commits for. The Site
-/// workflow saves them to the file `RUSTYARD_CONTRIBUTORS` names, one a line.
 fn own_contributors() -> String {
     file_named_by("RUSTYARD_CONTRIBUTORS")
 }
 
-/// The apps people added to the registry, newest first, as `<app id> <login>`
-/// a line. The Site workflow saves them to the file `RUSTYARD_CONTRIBUTED` names.
 pub(super) fn own_contributed() -> String {
     file_named_by("RUSTYARD_CONTRIBUTED")
 }
@@ -28,8 +21,7 @@ fn file_named_by(var: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Someone outside the team, not a bot, with a login GitHub could have
-/// given, so it is safe in a link.
+// EXTERNAL: A GitHub login holds only ASCII letters, digits and hyphens.
 fn outside_login(login: &str) -> bool {
     !login.is_empty()
         && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -37,16 +29,19 @@ fn outside_login(login: &str) -> bool {
         && !PEOPLE.iter().any(|p| p.login.eq_ignore_ascii_case(login))
 }
 
-/// The people outside the team to thank, each once.
-fn contributors(list: &str) -> Vec<&str> {
+fn people_to_thank<'a>(list: &'a str, merged: &'a [Merged]) -> Vec<&'a str> {
+    let ideas = merged.iter().flat_map(|p| &p.ideas).map(String::as_str);
+    outsiders(list.lines().chain(ideas))
+}
+
+fn outsiders<'a>(logins: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     let mut seen = BTreeSet::new();
-    list.lines()
+    logins
         .map(str::trim)
         .filter(|l| outside_login(l) && seen.insert(l.to_ascii_lowercase()))
         .collect()
 }
 
-/// The apps people outside the team added, newest first, with who added each.
 pub(super) fn contributed(list: &str) -> Vec<(&str, &str)> {
     list.lines()
         .filter_map(|l| l.trim().split_once(' '))
@@ -55,8 +50,6 @@ pub(super) fn contributed(list: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// Someone on the team or outside it, with the site's copy of their GitHub
-/// picture when it could be fetched.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Contributor {
     pub(super) login: String,
@@ -64,24 +57,21 @@ pub(super) struct Contributor {
     pub(super) work: Work,
 }
 
-/// What someone's merged pull requests did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Work {
     pub(super) merged: usize,
     pub(super) apps: usize,
-    /// Changes to listed apps.
     pub(super) updates: usize,
-    /// Bugs fixed in Rustyard itself.
     pub(super) fixes: usize,
     pub(super) improvements: usize,
-    /// How many changed Rustyard itself.
+    pub(super) ideas: usize,
     pub(super) on_rustyard: usize,
     pub(super) stamps: Vec<&'static Stamp>,
 }
 
 impl Work {
     fn of(login: &str, merged: &[Merged], contributed: &str) -> Work {
-        let theirs: Vec<&Merged> = merged.iter().filter(|p| p.login.eq_ignore_ascii_case(login)).collect();
+        let theirs: Vec<&Merged> = merged.iter().filter(|p| p.is_by(login)).collect();
         Work {
             merged: theirs.len(),
             apps: contributed
@@ -98,10 +88,11 @@ impl Work {
                 .iter()
                 .filter(|p| p.changes_rustyard() && !p.has_label("bug"))
                 .count(),
+            ideas: merged.iter().filter(|p| p.is_idea_of(login)).count(),
             on_rustyard: theirs.iter().filter(|p| p.changes_rustyard()).count(),
             stamps: STAMPS
                 .iter()
-                .filter(|stamp| theirs.iter().any(|p| stamp.is_on(p)))
+                .filter(|stamp| merged.iter().any(|p| stamp.is_earned_by(login, p)))
                 .collect(),
         }
     }
@@ -114,13 +105,13 @@ impl Work {
         self.stamps.iter().map(|s| s.icon).collect()
     }
 
-    /// "2 apps, 1 fix".
     pub(super) fn summary(&self) -> String {
         [
             (self.apps, "app", "apps"),
             (self.updates, "update", "updates"),
             (self.fixes, "fix", "fixes"),
             (self.improvements, "improvement", "improvements"),
+            (self.ideas, "idea", "ideas"),
         ]
         .into_iter()
         .filter(|(n, _, _)| *n > 0)
@@ -130,26 +121,23 @@ impl Work {
     }
 }
 
-/// The people the About page shows: the team, and the contributors to thank.
 #[derive(Debug, Default)]
 pub(super) struct Faces {
     pub(super) team: Vec<Contributor>,
     pub(super) thanks: Vec<Contributor>,
 }
 
-/// The team and the people to thank, with the site's own copies of their
-/// GitHub pictures, so visitors never load one from GitHub.
 pub(super) fn local_faces(out: &Path) -> Faces {
     let list = own_contributors();
     let team: Vec<&str> = PEOPLE.iter().map(|p| p.login).collect();
-    let thanks = contributors(&list);
-    let urls: Vec<String> = team.iter().chain(&thanks).map(|l| avatar_url(l)).collect();
-    let avatars = local_pictures(&urls, out, "avatars");
-    println!("fetched {} of {} pictures of people", avatars.len(), urls.len());
     let merged: Vec<Merged> = file_named_by("RUSTYARD_MERGED")
         .lines()
         .filter_map(Merged::parse)
         .collect();
+    let thanks = people_to_thank(&list, &merged);
+    let urls: Vec<String> = team.iter().chain(&thanks).map(|l| avatar_url(l)).collect();
+    let avatars = local_pictures(&urls, out, "avatars");
+    println!("fetched {} of {} pictures of people", avatars.len(), urls.len());
     let contributed = own_contributed();
     let with_pictures = |logins: Vec<&str>| {
         logins
@@ -171,7 +159,6 @@ fn avatar_url(login: &str) -> String {
     format!("https://avatars.githubusercontent.com/{login}?size={ICON_SIZE}")
 }
 
-/// A contributor's picture, or the first letter of their login.
 pub(super) fn avatar(c: &Contributor) -> String {
     match &c.avatar {
         Some(p) => format!(
@@ -193,9 +180,7 @@ const THANKS_W: usize = 720;
 const THANKS_COLUMNS: usize = 8;
 const THANKS_CELL_H: usize = 132;
 const THANKS_PICTURE: usize = 56;
-/// Longer logins are cut short to fit under their picture.
 const THANKS_LOGIN_CHARS: usize = 13;
-/// Half the size of the badge people put on their profiles.
 const LEVEL_BADGE: (usize, usize) = (162, 45);
 const LEVEL_H: usize = 61;
 const MVP_HEADING_H: usize = 32;
@@ -207,9 +192,7 @@ struct Colours {
     edge: &'static str,
 }
 
-/// The contributors as pictures with their logins, light and dark, for the
-/// README. GitHub shows a README's SVG as an image, which loads nothing from
-/// elsewhere, so the pictures are inside it.
+// EXTERNAL: GitHub shows an SVG in a README as an image, and browsers load nothing from elsewhere for one.
 pub(super) fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, String)> {
     if thanks.is_empty() {
         return Vec::new();
@@ -237,15 +220,10 @@ pub(super) fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, St
     .collect()
 }
 
-/// As many as fit on one row.
 const MVPS: usize = 5;
 
-/// The contributors in the order they are shown.
 pub(super) struct Crew<'a> {
-    /// The [`MVPS`] with the most changes to Rustyard itself, most first.
     pub(super) mvps: Vec<&'a Contributor>,
-    /// Everyone else by level, highest first. Levels nobody has are left out.
-    /// Someone with only commits is on the lowest.
     pub(super) levels: Vec<(&'static Level, Vec<&'a Contributor>)>,
 }
 
@@ -312,7 +290,6 @@ fn embedded(svg: &[u8], x: usize, y: usize, (w, h): (usize, usize)) -> String {
     )
 }
 
-/// Pictures with logins and work under them. Returns the height it took.
 fn grid(body: &mut String, people: &[&Contributor], top: usize, colours: &Colours) -> usize {
     let cell_w = THANKS_W / THANKS_COLUMNS;
     for (row, people) in people.chunks(THANKS_COLUMNS).enumerate() {
@@ -379,7 +356,7 @@ mod tests {
     #[test]
     fn contributors_leave_out_the_team_and_bots() {
         let list = "byggmesterPRO\nMSKRE\nsemantic-release-bot\ndependabot[bot]\nDamienDrash\n\nerkamyaman\n<script>\ndamiendrash\n";
-        assert_eq!(contributors(list), ["DamienDrash", "erkamyaman"]);
+        assert_eq!(people_to_thank(list, &[]), ["DamienDrash", "erkamyaman"]);
     }
 
     #[test]
@@ -413,19 +390,26 @@ mod tests {
     #[test]
     fn work_counts_a_listing_change_as_an_update_and_not_a_fix() {
         let merged: Vec<Merged> = [
-            "1\tAnn\tUser\t2026-12-20T00:00:01Z\tnew app\tAdd a and b",
-            "2\tann\tUser\t2026-12-20T00:00:02Z\tbug,registry\tfix(registry): use the icon",
-            "3\tann\tUser\t2026-12-20T00:00:03Z\tbug\tfix: compare versions",
-            "4\tbob\tUser\t2026-12-20T00:00:04Z\tbug\tfix: stop",
+            "1\tAnn\tUser\t2026-12-20T00:00:01Z\tnew app\t\tAdd a and b",
+            "2\tann\tUser\t2026-12-20T00:00:02Z\tbug,registry\t\tfix(registry): use the icon",
+            "3\tann\tUser\t2026-12-20T00:00:03Z\tbug\tEve\tfix: compare versions",
+            "4\tbob\tUser\t2026-12-20T00:00:04Z\tbug\tann\tfix: stop",
         ]
         .iter()
         .filter_map(|l| Merged::parse(l))
         .collect();
         let work = Work::of("ann", &merged, "a ann\nb Ann\nc bob\n");
-        assert_eq!((work.merged, work.summary().as_str()), (3, "2 apps, 1 update, 1 fix"));
+        assert_eq!(
+            (work.merged, work.summary().as_str()),
+            (3, "2 apps, 1 update, 1 fix, 1 idea")
+        );
         assert_eq!(work.on_rustyard, 1);
-        assert_eq!(work.stamp_icons(), "📦📋🔧");
-        assert_eq!(Work::of("eve", &merged, "").summary(), "");
+        assert_eq!(work.stamp_icons(), "📦📋🔧💡");
+        let only_an_idea = Work::of("eve", &merged, "");
+        assert_eq!((only_an_idea.merged, only_an_idea.on_rustyard), (0, 0));
+        assert_eq!(only_an_idea.summary(), "1 idea");
+        assert_eq!(Work::of("dan", &merged, "").summary(), "");
+        assert_eq!(people_to_thank("ann\nbob\n", &merged), ["ann", "bob", "Eve"]);
     }
 
     #[test]

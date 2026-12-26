@@ -1,7 +1,3 @@
-//! What rustyard.store runs in the browser, but for site/theme.js. Every page loads the
-//! `site` build; the front page loads `home`, built with the `search`
-//! feature, which adds the catalog and rustyard-core's own search.
-
 mod copy;
 mod dom;
 mod page;
@@ -16,14 +12,14 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
 pub fn start() {
-    // Node has no window: crates/site-web/tests/search.mjs loads the search there.
+    // EXTERNAL: Node has no window.
     let Some(window) = web_sys::window() else {
         return;
     };
     let Some(document) = window.document() else {
         return;
     };
-    let system = page::system(&window.navigator().user_agent().unwrap_or_default());
+    let system = page::system_of(&window.navigator());
     theme::start(&window, &document);
     page::pick_system(&document, system);
     #[cfg(feature = "search")]

@@ -1,9 +1,3 @@
-//! Every asset name is classified into OS, architecture, libc and file
-//! format using common naming conventions (Rust target triples, `amd64`,
-//! `arm64`, `darwin`, `win64`, ...). Selection is deterministic: it either
-//! picks exactly one best asset or reports why it cannot. It never guesses
-//! an architecture or OS that the asset name does not state.
-
 use crate::manifest::{Manifest, Source};
 use crate::platform::{Arch, Os, Platform};
 use crate::wildcard;
@@ -27,7 +21,6 @@ pub enum Format {
     Zip,
     TarGz,
     TarXz,
-    /// A bare executable.
     Binary,
     AppImage,
     Dmg,
@@ -85,8 +78,6 @@ impl Format {
             let installer = tokens(&n).any(|t| matches!(t, "setup" | "installer" | "install"));
             return Some(if installer { Format::Installer } else { Format::Binary });
         }
-        // No recognised extension: a bare binary if the part after the last
-        // dot is clearly not an extension (`tool-1.2.3-x86_64-linux`).
         match n.rsplit_once('.') {
             None => Some(Format::Binary),
             Some((_, ext)) if ext.contains(['-', '_']) || ext.chars().all(|c| c.is_ascii_digit()) => {
@@ -134,12 +125,10 @@ impl Format {
         }
     }
 
-    /// Preference among compatible assets: portable, fully managed formats
-    /// first, then OS installers, then distro packages.
     fn preference(self) -> i32 {
         match self {
             Format::TarGz | Format::Zip => 30,
-            // The same build is often published twice; gzip is faster to unpack.
+            // EXTERNAL: gzip unpacks faster than xz.
             Format::TarXz => 29,
             Format::Binary => 25,
             Format::AppImage => 22,
@@ -173,23 +162,18 @@ fn tokens(n: &str) -> impl Iterator<Item = &str> {
     n.split(|c: char| !c.is_ascii_alphanumeric()).filter(|t| !t.is_empty())
 }
 
-/// `aarch64-linux-android` names Linux, but needs Android's libc. Only the
-/// triple counts: a program about Android is still a Linux build.
+// EXTERNAL: `aarch64-linux-android` names Linux, but needs Android's libc.
 fn is_android(lowercase_name: &str) -> bool {
     lowercase_name.contains("linux-android")
 }
 
-/// A build for an architecture Rustyard never runs on (`riscv64`, `ppc64le`,
-/// `s390x`, ...). It has no architecture Rustyard knows, so under an
-/// `asset_pattern` it would otherwise tie with the build for the platform.
 fn is_unsupported_arch(lowercase_name: &str) -> bool {
     const PREFIXES: [&str; 7] = ["riscv", "ppc", "powerpc", "s390", "loongarch", "mips", "sparc"];
     tokens(lowercase_name).any(|t| PREFIXES.iter().any(|p| t.starts_with(p)))
 }
 
-/// Velopack's update feed (`RELEASES-<channel>`, `releases.<channel>.json`,
-/// `assets.<channel>.json`) and update packages (`.nupkg`): the app's own
-/// updater reads them, and none of them installs the app.
+// EXTERNAL: Velopack publishes its update feed (`RELEASES-<channel>`, `releases.<channel>.json`,
+// `assets.<channel>.json`) and update packages (`.nupkg`) beside the installers.
 fn is_update_feed(lowercase_name: &str) -> bool {
     let n = lowercase_name;
     n == "releases"
@@ -202,8 +186,7 @@ pub fn classify(name: &str) -> Traits {
     let n = name.to_lowercase();
     let toks: Vec<&str> = tokens(&n).collect();
     let has = |t: &str| toks.contains(&t);
-    // `AppleSilicon` and `appleM1` are glued names, while `pineapple` is a
-    // project name that happens to end in apple.
+    // EXTERNAL: projects glue names, as in `AppleSilicon` and `appleM1`, while `pineapple` is a project.
     let apple = toks.iter().any(|t| t.starts_with("apple"));
     let format = Format::detect(&n);
 
@@ -240,7 +223,7 @@ pub fn classify(name: &str) -> Traits {
         Some(Os::Macos)
     } else if is_android(&n) {
         None
-    } else if n.contains("linux") {
+    } else if n.contains("linux") || has("lnx") {
         Some(Os::Linux)
     } else if format == Some(Format::Binary) && n.ends_with(".exe") {
         Some(Os::Windows)
@@ -309,7 +292,6 @@ pub enum Resolution<'a> {
     NoMatch(String),
 }
 
-/// Constraints a manifest can place on selection.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Filter<'a> {
     pub pattern: Option<&'a str>,
@@ -317,13 +299,17 @@ pub struct Filter<'a> {
     /// Architectures the maintainer states the pattern's assets are built
     /// for, when their names do not say. Empty: any architecture.
     pub arches: &'a [Arch],
+    pub native_only: bool,
     /// Allow `.deb` / `.rpm` (only when the host has dpkg / rpm).
     pub allow_deb: bool,
     pub allow_rpm: bool,
 }
 
 pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) -> Resolution<'a> {
-    let arches = platform.runnable_arches();
+    let mut arches = platform.runnable_arches();
+    if filter.native_only && platform.arch == Arch::Aarch64 {
+        arches = &arches[..1];
+    }
     let mut scored: Vec<(i32, &Asset, Format, bool)> = Vec::new();
     let mut unstated: Vec<&Asset> = Vec::new();
 
@@ -333,14 +319,11 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
         {
             continue;
         }
-        // A pattern wide enough to match it does not make it run here.
         let lower = asset.name.to_lowercase();
         if is_android(&lower) || is_unsupported_arch(&lower) {
             continue;
         }
         let t = classify(&asset.name);
-        // A maintainer's pattern plus type settles the format (an `.exe`
-        // that is really an installer, say).
         let format = match (filter.pattern, filter.format, t.format) {
             (Some(_), Some(f), _) => f,
             (_, _, Some(f)) => f,
@@ -361,7 +344,6 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
         }
         match t.os {
             Some(o) if o != platform.os => continue,
-            // An explicit pattern is the maintainer stating compatibility.
             None if filter.pattern.is_none() => continue,
             _ => {}
         }
@@ -395,7 +377,7 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
             (Os::Windows, Some(Libc::Gnu)) => 1,
             _ => 2,
         };
-        // Windows ships zip natively; prefer it over a same-build tarball.
+        // EXTERNAL: Windows opens zip files by itself.
         let native = i32::from(platform.os == Os::Windows && format == Format::Zip);
         scored.push((
             arch_score + format.preference() + native + libc_score,
@@ -405,8 +387,8 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
         ));
     }
 
-    // Equal scores: the shortest name is the base variant (`deno` over
-    // `denort`, `zellij` over `zellij-no-web`). Equal lengths stay ambiguous.
+    // EXTERNAL: projects give the base build the shortest name: `deno` beside `denort`, `zellij` beside
+    // `zellij-no-web`.
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then(a.1.name.len().cmp(&b.1.name.len()))
@@ -430,8 +412,6 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
     }
 }
 
-/// `name` without its archive or program extension (`.zip`, `.tar.gz`,
-/// `.exe`, ...), or `None` if it has none.
 fn stem(name: &str) -> Option<&str> {
     [
         ".tar.gz",
@@ -493,7 +473,6 @@ pub fn checksum_candidates<'a>(assets: &'a [Asset], asset_name: &str) -> Vec<&'a
     exact
 }
 
-/// Signature files published next to `asset_name` (reported, not verified).
 pub fn signature_for<'a>(assets: &'a [Asset], asset_name: &str) -> Option<&'a Asset> {
     let lower = asset_name.to_lowercase();
     assets.iter().find(|a| {
@@ -504,8 +483,7 @@ pub fn signature_for<'a>(assets: &'a [Asset], asset_name: &str) -> Option<&'a As
     })
 }
 
-/// Formats the website offers first on `os`, because they open with a double
-/// click. Used by `download` in the rustyard-site tool.
+/// Formats the website offers first on `os`, because they open with a double click.
 pub fn site_formats(os: Os) -> &'static [Format] {
     match os {
         Os::Windows => &[Format::Installer, Format::Msi],
@@ -514,14 +492,10 @@ pub fn site_formats(os: Os) -> &'static [Format] {
     }
 }
 
-/// Reduce a release's assets to those a client or the website can use: what
-/// [`resolve`] picks, or finds ambiguous, on every target with every filter
-/// they pass, plus the checksum and signature file each pick is checked with.
-/// Selection on the result is the same as on the full list, because the
-/// winner, its ties and the first checksum and signature file stay, in order.
-/// The digests of checksum and signature files are dropped: nothing reads them.
-/// An empty list makes clients up to 0.47.2 ask the GitHub API for the release,
-/// so one asset stays when nothing is selected.
+/// Reduces a release's assets to those a client or the website can use. Selection on the
+/// result is the same as on the full list. Checksum and signature files lose their digests.
+/// An empty list makes clients up to 0.47.2 ask the GitHub API for the release, so one
+/// asset stays when nothing is selected.
 pub fn prune(manifest: &Manifest, assets: &mut Vec<Asset>) {
     let mut picked: BTreeSet<&str> = BTreeSet::new();
     let mut side: BTreeSet<&str> = BTreeSet::new();
@@ -531,10 +505,10 @@ pub fn prune(manifest: &Manifest, assets: &mut Vec<Asset>) {
             Some((o, Ok(Source::Release(format)))) => filters.push(Filter {
                 pattern: o.asset_pattern.as_deref(),
                 arches: &o.arches,
+                native_only: !o.emulation,
                 format,
                 ..Filter::default()
             }),
-            // A fixed URL, a package manager or an invalid override: no asset.
             Some(_) => {}
             None => {
                 filters.push(Filter::default());
@@ -544,7 +518,6 @@ pub fn prune(manifest: &Manifest, assets: &mut Vec<Asset>) {
                 }));
             }
         }
-        // Clients allow .deb and .rpm according to the tools the host has.
         let filters = filters.into_iter().flat_map(|f| {
             [(false, false), (true, false), (false, true), (true, true)].map(|(allow_deb, allow_rpm)| Filter {
                 allow_deb,
@@ -653,7 +626,6 @@ mod tests {
         assert_eq!(pick(&SPEC, Os::Windows, Arch::X86_64).unwrap(), SPEC[0]);
         assert_eq!(pick(&SPEC, Os::Macos, Arch::Aarch64).unwrap(), SPEC[1]);
         assert_eq!(pick(&SPEC, Os::Linux, Arch::X86_64).unwrap(), SPEC[2]);
-        // No Intel macOS or ARM Linux build: refuse rather than guess.
         assert_eq!(pick(&SPEC, Os::Macos, Arch::X86_64), None);
         assert_eq!(pick(&SPEC, Os::Linux, Arch::Aarch64), None);
     }
@@ -724,7 +696,6 @@ mod tests {
             pick(&names, Os::Macos, Arch::X86_64).unwrap(),
             "ripgrep-14.1.1-x86_64-apple-darwin.tar.gz"
         );
-        // Windows on ARM falls back to x86-64 emulation.
         let a = assets(&names);
         match resolve(
             &a,
@@ -758,7 +729,6 @@ mod tests {
             pick(&names, Os::Windows, Arch::X86_64).unwrap(),
             "tool-windows-x64-setup.exe"
         );
-        // A universal build is native on both; the portable zip beats the dmg.
         assert_eq!(
             pick(&names, Os::Macos, Arch::Aarch64).unwrap(),
             "tool-macos-universal.zip"
@@ -767,6 +737,22 @@ mod tests {
             pick(&names, Os::Macos, Arch::X86_64).unwrap(),
             "tool-macos-universal.zip"
         );
+    }
+
+    #[test]
+    fn lnx_is_linux_as_its_own_token() {
+        let names = [
+            "ptags-v0.3.5-aarch64-mac.zip",
+            "ptags-v0.3.5-x86_64-lnx.zip",
+            "ptags-v0.3.5-x86_64-mac.zip",
+            "ptags-v0.3.5-x86_64-win.zip",
+        ];
+        assert_eq!(
+            pick(&names, Os::Linux, Arch::X86_64).unwrap(),
+            "ptags-v0.3.5-x86_64-lnx.zip"
+        );
+        assert_eq!(pick(&names, Os::Linux, Arch::Aarch64), None);
+        assert_eq!(classify("lnxtool-x86_64.zip").os, None);
     }
 
     #[test]
@@ -861,7 +847,6 @@ mod tests {
             assert!(is_unsupported_arch(n), "{n} names an unsupported architecture");
         }
         assert!(!is_unsupported_arch("app-1.0-linux-aarch64.tar.gz"));
-        // A pattern that matches every Linux build still picks the right one.
         let a = assets(&[
             "app-0.21.1-linux-aarch64.tar.gz",
             "app-0.21.1-linux-riscv64.tar.gz",
@@ -890,7 +875,6 @@ mod tests {
             arch: Arch::X86_64,
         };
         assert!(matches!(resolve(&a, p, Filter::default()), Resolution::Ambiguous(_)));
-        // A maintainer pattern settles it.
         let f = Filter {
             pattern: Some("*linux*"),
             ..Filter::default()
@@ -951,7 +935,7 @@ mod tests {
 
     #[test]
     fn android_builds_are_not_linux() {
-        // navi v2.24.0: the Android triple is shorter than the GNU one.
+        // EXTERNAL: in navi v2.24.0 the Android triple is shorter than the GNU one.
         let names = [
             "navi-v2.24.0-aarch64-linux-android.tar.gz",
             "navi-v2.24.0-aarch64-unknown-linux-gnu.tar.gz",
@@ -966,7 +950,6 @@ mod tests {
             pick(&["t-aarch64-linux-android.tar.gz"], Os::Linux, Arch::Aarch64),
             None
         );
-        // A program about Android is still a Linux build.
         let flasher = "android-flasher-x86_64-unknown-linux-gnu.tar.gz";
         assert_eq!(pick(&[flasher], Os::Linux, Arch::X86_64).unwrap(), flasher);
     }
@@ -992,6 +975,43 @@ mod tests {
         assert_eq!(pick(Os::Linux), Some("t-aarch64-unknown-linux-gnu.tar.gz"));
         assert_eq!(pick(Os::Macos), None);
         assert_eq!(pick(Os::Windows), None);
+    }
+
+    #[test]
+    fn native_only_keeps_x86_files_off_arm_computers() {
+        let x64_only = assets(&["tool-1.0-windows-x86_64.zip"]);
+        let both = assets(&["tool-1.0-windows-x86_64.zip", "tool-1.0-windows-arm64.zip"]);
+        let on = |arch| Platform { os: Os::Windows, arch };
+        let native = Filter {
+            native_only: true,
+            ..Filter::default()
+        };
+        let named = |files: &[Asset], arch, filter| match resolve(files, on(arch), filter) {
+            Resolution::Selected { asset, emulated, .. } => Some((asset.name.clone(), emulated)),
+            _ => None,
+        };
+        let x64 = "tool-1.0-windows-x86_64.zip".to_string();
+        assert_eq!(
+            named(&x64_only, Arch::Aarch64, Filter::default()),
+            Some((x64.clone(), true))
+        );
+        assert_eq!(named(&x64_only, Arch::Aarch64, native), None);
+        assert_eq!(named(&x64_only, Arch::X86_64, native), Some((x64, false)));
+        assert_eq!(
+            named(&both, Arch::Aarch64, native),
+            Some(("tool-1.0-windows-arm64.zip".to_string(), false))
+        );
+        let x86 = "tool-1.0-windows-i686.zip";
+        assert_eq!(
+            named(&assets(&[x86]), Arch::X86_64, native),
+            named(&assets(&[x86]), Arch::X86_64, Filter::default())
+        );
+        let stated = Filter {
+            pattern: Some("*.zip"),
+            arches: &[Arch::X86_64],
+            ..native
+        };
+        assert_eq!(named(&assets(&["tool.zip"]), Arch::Aarch64, stated), None);
     }
 
     #[test]
@@ -1086,8 +1106,6 @@ mod tests {
         );
     }
 
-    /// Release assets from registry/index.json that name the checksum file
-    /// after the archive without its extension.
     #[test]
     fn checksum_named_after_stem() {
         let first = |names: &[&str], asset: &str| {
@@ -1135,13 +1153,11 @@ mod tests {
             first(&zellij, "zellij-x86_64-pc-windows-msvc.zip").unwrap(),
             "zellij-x86_64-pc-windows-msvc.sha256sum"
         );
-        // `<asset>.sha256` still wins over the stem.
         assert_eq!(
             first(&["t.zip", "t.sha256", "t.zip.sha256"], "t.zip").unwrap(),
             "t.zip.sha256"
         );
-        // A stem file holds sums for other files too: only a line that names
-        // the asset counts (zellij's names target/release/zellij.exe).
+        // EXTERNAL: zellij's checksum file names target/release/zellij.exe, not the archive.
         let text = format!("{}  target/release/zellij.exe\n", "a".repeat(64));
         assert_eq!(parse_checksum(&text, "zellij-x86_64-pc-windows-msvc.zip", false), None);
     }

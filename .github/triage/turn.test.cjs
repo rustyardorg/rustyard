@@ -2,6 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { turn, latestChecks } = require("./turn.cjs");
 
+// workflows.yml runs only this file, so it brings the others along.
+for (const name of ["workflows", "checks", "summary", "ops", "dependabot"]) require(`./${name}.test.cjs`);
+
 const PUSHED = "2026-01-02T00:00:00Z";
 const BEFORE = "2026-01-01T00:00:00Z";
 const AFTER = "2026-01-03T00:00:00Z";
@@ -76,4 +79,10 @@ test("a label the workflow set does not stick", () => {
 test("only the newest run of a check counts", () => {
   const run = (conclusion, startedAt) => ({ __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion, startedAt });
   assert.deepEqual(latestChecks([run("SUCCESS", AFTER), run("FAILURE", BEFORE)]).map((c) => c.failed), [false]);
+});
+
+test("the two statuses that repeat other checks do not decide the turn", () => {
+  const status = (context) => ({ __typename: "StatusContext", context, createdAt: AFTER, state: "PENDING" });
+  assert.deepEqual(latestChecks([status("Malware check"), status("Checks passed")]), []);
+  assert.equal(latestChecks([status("other")]).length, 1);
 });

@@ -36,28 +36,9 @@ Manifests are data only: unknown fields are rejected and there is no field for s
 - Rust is its largest or second-largest language,
 - each of the six target platforms resolves to exactly one file in the newest release.
 
-When a new app is submitted from a smaller or younger repository, CI scans every file Rustyard would download on VirusTotal. Such apps are labelled New project, with what is known about the file shown before installing.
+When a new app is submitted, CI scans every file Rustyard would download on VirusTotal. Apps from smaller or younger repositories are labelled New project, with what is known about the file shown before installing.
 
 The result is one compact `index.json` with a GitHub build-provenance attestation. See [What CI rejects](../CONTRIBUTING.md#what-ci-rejects) and, for what happens after an app is accepted, the [security model](HOW-IT-WORKS.md#security).
-
-## Another store
-
-`rustyard-registry` can build the registry of another store, for apps written in another language. A `store.toml` in that registry says which store it is and how to measure its language:
-
-```toml
-id = "other-store"
-name = "Other Store"
-site = "https://store.example.org"
-repository = "https://github.com/example/store"
-
-[language]
-name = "Rattle"
-github = ["Rust"]             # GitHub's names for languages that count as it
-extensions = ["rt"]           # source files GitHub's statistics leave out
-confirmed_in = "rattle.toml"  # only apps with a table in this file are listed
-```
-
-With `confirmed_in`, a maintainer decides what is written in the language, and the 30% minimum does not apply. An app where another language is larger is still marked as partly written in it. Rustyard's own registry has no `store.toml`. The website generator does not read the file yet.
 
 ## Reading the registry
 

@@ -1,0 +1,27 @@
+name = "Winc"
+repository = "https://github.com/DEEIX-AI/Winc"
+description = "A desktop code editor with a terminal, Git, SSH remote folders and language server support."
+alternatives_to = [
+  { name = "vscode", relation = "partial",
+    notes = "Shares many features (syntax highlighting, LSP, integrated terminal, multi-cursor, Git, themes/keybindings import) but is far lighter and has its own plugin system that is not compatible with VS Code extensions. Not a full IDE replacement for heavy debugging/refactoring workflows.",
+    compared_on = "linux",
+    checked = "2026-12-24" },
+]
+category = "development"
+gui = true
+binaries = ["winc"]
+keywords = ["editor", "ide", "code-editor", "text-editor", "lightweight"]
+
+[packages]
+homebrew-cask = "winc"
+winget = "DEEIX-AI.Winc"
+scoop = "winc"
+pacman = "winc"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Winc-*-macos-*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Winc-*-linux-*.AppImage"

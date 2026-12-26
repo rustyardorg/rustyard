@@ -1,0 +1,15 @@
+name = "Stremflix-rs"
+repository = "https://github.com/theoneand33/stremflix-rs"
+description = "Plays films and series from Stremio add-ons, torrents and local video files, with optional Stremio account sync."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/theoneand33/stremflix-rs/HEAD/assets/icon.png"
+gui = true
+unofficial = "Stremio"
+keywords = ["streaming", "movies", "series", "torrent", "mpv", "chromecast"]
+alternatives_to = [
+  { name = "stremio", relation = "partial", notes = "Uses the same Stremio add-ons, plays HTTP and torrent streams, casts to Chromecast and DLNA TVs, and can import from Stremio or sync with a Stremio account. It has no phone or TV app, no picture-in-picture, and sends files to a TV without converting them, so some formats do not play there. It is not made or supported by the Stremio team, so account sync can stop working if Stremio changes its service. The Windows build is not signed, so SmartScreen warns, and Microsoft Defender may flag the Windows and Linux x64 downloads. Keep Stremio if you watch on a phone or TV. Compared from both projects' documentation, not by running them.", compared_on = "linux", checked = "2026-12-23" },
+]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "stremflix-rs-v*-linux-*.AppImage"

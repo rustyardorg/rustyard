@@ -1,10 +1,3 @@
-//! What the real binary says and does when a settings file or a receipt does
-//! not read: `rustyard` and `rustyard mcp`, run in a home of their own.
-//!
-//! Nothing here reaches the network or a real package manager. The child's
-//! PATH is one folder with a stub in it, and the registry URL is plain HTTP,
-//! which Rustyard refuses before it connects, so the bundled index is used.
-
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,12 +8,11 @@ use std::time::{Duration, Instant};
 const OFFLINE: &str = "registry_url = \"http://offline.invalid/index.json\"\n";
 const GARBAGE: &str = "id = [not toml";
 const NOTE: &str = "The old names could not be moved";
-/// For each wait on `rustyard mcp`; a busy CI machine needs a few seconds.
 const DEADLINE: Duration = Duration::from_secs(60);
+// EXTERNAL: on Linux, rustls refuses to start without a trusted root, and a build sandbox has none.
+const TEST_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/test-root.pem");
 
-/// Logs its arguments beside itself, answers "what is installed" the way
-/// Cargo (`install --list`) and Homebrew (`list --versions`) do, and
-/// succeeds. Only shell built-ins: nothing else is on PATH.
+// EXTERNAL: `cargo install --list` prints `eza v99.0.0:`, and `brew list --versions` prints `eza 99.0.0`.
 #[cfg(windows)]
 const STUB: &str = "@echo off\r\n\
     >>\"%~dp0calls.txt\" echo %*\r\n\
@@ -34,9 +26,7 @@ const STUB: &str = "#!/bin/sh\n\
     if [ \"$1\" = list ]; then echo 'eza 99.0.0'; fi\n\
     exit 0\n";
 
-/// Where `name` is on this test's own `PATH`. The program under test runs
-/// with only the stubs on its `PATH`, and the tool is not in `/bin` on every
-/// system (Nix's build sandbox has only `/bin/sh`).
+// EXTERNAL: Nix's build sandbox has only `sh` in /bin.
 fn tool(name: &str) -> String {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
         .map(|dir| dir.join(name))
@@ -55,7 +45,6 @@ impl Drop for Home {
 }
 
 impl Home {
-    /// Offline settings, and `manager` as the only program on PATH.
     fn new(tag: &str, manager: &str) -> Home {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -69,7 +58,6 @@ impl Home {
         home
     }
 
-    /// Puts `program` on the child's PATH.
     fn add_stub(&self, program: &str) {
         let stub = self
             .stubs()
@@ -82,7 +70,6 @@ impl Home {
         }
     }
 
-    /// Has the stub for Cargo do `more` before it succeeds.
     fn extend_stub(&self, more: &str) {
         let (file, end) = if cfg!(windows) {
             ("stubs/cargo.cmd", "exit /b 0\r\n")
@@ -94,7 +81,6 @@ impl Home {
         self.write(file, &format!("{rest}{more}{end}"));
     }
 
-    /// Exercise name recovery when damage appears after the initial receipt scan.
     fn damage_during_uninstall(&self) {
         self.extend_stub(if cfg!(windows) {
             "echo broken>\"%~dp0..\\receipts\\other.toml\"\r\n"
@@ -119,19 +105,16 @@ impl Home {
         std::fs::remove_file(self.0.join(file)).unwrap();
     }
 
-    /// eza as `manager` installed it, with `ls` opening its old program.
     fn takeover(&self, manager: &str) {
         self.takeover_by("eza", manager, "redirect", "eza-old-name");
     }
 
-    /// `id` as `manager` installed it, with `ls` taken over by `program`.
     fn takeover_by(&self, id: &str, manager: &str, mode: &str, program: &str) {
         let receipt = receipt(id, manager);
         self.write(
             &format!("receipts/{id}.toml"),
             &format!("{receipt}\n[[replaces]]\ncommand = \"ls\"\nmode = \"{mode}\"\nprogram = \"{program}\"\n"),
         );
-        // Any command brings the script in line with the receipts.
         let out = self.run(&["list"]);
         assert!(out.status.success(), "{}", said(&out));
         assert!(self.script().contains(program), "{}", self.script());
@@ -145,7 +128,6 @@ impl Home {
         std::fs::read_to_string(self.script_file()).expect("the generated script")
     }
 
-    /// What the stub was called with, one line per call.
     fn calls(&self) -> Vec<String> {
         let text = std::fs::read_to_string(self.stubs().join("calls.txt")).unwrap_or_default();
         text.lines().map(|l| l.trim().to_string()).collect()
@@ -157,7 +139,7 @@ impl Home {
             .env("RUSTYARD_HOME", &self.0)
             .env("PATH", self.stubs())
             .env("PATHEXT", ".EXE;.CMD")
-            // Nothing listens there, so a download a test did not expect fails.
+            .env("SSL_CERT_FILE", TEST_ROOT)
             .env("HTTPS_PROXY", "http://127.0.0.1:9")
             .env("https_proxy", "http://127.0.0.1:9")
             .env_remove("NO_PROXY")
@@ -170,10 +152,8 @@ impl Home {
         self.command(args).stdin(Stdio::null()).output().unwrap()
     }
 
-    /// The finished update is on record, with `ls` on the new program.
     fn assert_updated(&self) {
         let saved = self.read("receipts/eza.toml");
-        // Cargo's `v` is kept.
         assert!(saved.contains("99.0.0\"") && !saved.contains("0.1.0"), "{saved}");
         assert!(saved.contains("program = \"eza\""), "{saved}");
         assert!(!saved.contains("eza-old-name"), "{saved}");
@@ -240,7 +220,6 @@ fn settings_that_do_not_open_are_a_warning_on_stderr() {
     assert!(!stdout(&out).contains("could not be opened"), "{}", said(&out));
 }
 
-/// The stub did the update, and the registry was never contacted.
 fn assert_stubbed_update(home: &Home, out: &Output) {
     assert_eq!(
         home.calls(),
@@ -321,9 +300,6 @@ fn mixed_case_receipt_agrees_with_individual_lookup_on_windows() {
     assert_eq!(home.calls(), ["uninstall ripgrep"]);
 }
 
-/// The app was installed again over its own damaged receipt, so the new one
-/// does not know that `ls` opens it. A package has no path of its own: its
-/// command is the registry's first binary (`btm` for bottom), or the id.
 #[test]
 fn an_uninstall_beside_an_unreadable_receipt_gives_back_names_its_receipt_does_not_have() {
     for (id, program) in [("eza", "eza"), ("bottom", "btm"), ("not-listed", "not-listed")] {
@@ -369,8 +345,6 @@ fn an_update_with_good_receipts_moves_the_old_names_without_a_warning() {
     home.assert_script_moved();
 }
 
-/// Only verified downloads install unattended, so a package manager's app
-/// never gets as far as the note in that loop.
 #[test]
 fn an_unattended_update_leaves_a_package_managers_app_to_the_user() {
     let home = Home::new("update-auto", "cargo");
@@ -392,8 +366,6 @@ fn an_unattended_update_leaves_a_package_managers_app_to_the_user() {
     assert_eq!(home.read("receipts/eza.toml"), before);
 }
 
-/// Two downloads that fail, around an app Cargo updates: everything is
-/// described before anything runs, and each failure is its own app's.
 #[test]
 fn updates_are_described_first_and_then_run_in_order() {
     let home = Home::new("update-order", "cargo");
@@ -428,7 +400,6 @@ fn updates_are_described_first_and_then_run_in_order() {
         );
     }
 
-    // A file where the downloads go, so that they fail before they connect.
     home.write("staging", "");
 
     let out = home.run(&["update", "--all", "--yes"]);
@@ -448,8 +419,6 @@ fn updates_are_described_first_and_then_run_in_order() {
     assert!(errors.contains("error: 2 app(s) could not be updated"), "{case}");
 }
 
-/// Homebrew is not on PATH, so bat and fd cannot be updated. eza can, in
-/// between, unless nobody is there to approve it.
 #[test]
 fn an_update_that_fails_still_tries_every_app_and_ends_with_1() {
     for (args, calls, failed) in [
@@ -610,8 +579,6 @@ fn a_closed_output_does_not_stop_an_install_or_uninstall() {
     }
 }
 
-/// A script would take 0 for done, and nothing was. A new install only asks
-/// Cargo what it has, to know whether to offer to manage it instead.
 #[test]
 fn a_question_nobody_can_answer_ends_with_1() {
     let asked: &[&str] = &["install --list"];
@@ -658,6 +625,11 @@ fn an_app_the_user_had_stays_theirs_until_they_uninstall_it() {
         let theirs = || home.read("receipts/eza.toml").contains("installed_by = \"user\"");
 
         let out = home.run(&["install", "eza", "--yes"]);
+        assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+        assert!(stderr(&out).contains("--adopt"), "{}", said(&out));
+        assert!(!home.0.join("receipts/eza.toml").exists(), "{}", said(&out));
+
+        let out = home.run(&["install", "eza", "--yes", "--adopt"]);
         assert!(out.status.success() && theirs(), "{}", said(&out));
         assert!(
             home.calls().iter().all(|c| c == "install --list"),
@@ -683,8 +655,137 @@ fn an_app_the_user_had_stays_theirs_until_they_uninstall_it() {
     }
 }
 
-/// The app and its receipt are gone, so an uninstall worked, and it says what
-/// it could not clean up. The next start does that once the script is free.
+// EXTERNAL: names under `.invalid` never resolve (RFC 6761), so no download reaches a server.
+fn registry_with_a_download() -> String {
+    let assets: Vec<_> = [
+        "x86_64-pc-windows-msvc.zip",
+        "aarch64-pc-windows-msvc.zip",
+        "x86_64-unknown-linux-musl.tar.gz",
+        "aarch64-unknown-linux-musl.tar.gz",
+        "x86_64-apple-darwin.tar.gz",
+        "aarch64-apple-darwin.tar.gz",
+    ]
+    .iter()
+    .map(|t| json!({ "name": format!("eza-v99.0.0-{t}"), "url": format!("https://offline.invalid/eza-{t}"), "size": 1000 }))
+    .collect();
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package().replace("eza-crate", "eza")).unwrap();
+    index["apps"][0]["meta"]["assets"] = json!(assets);
+    index.to_string()
+}
+
+fn home_with_a_download(tag: &str, managers: bool) -> Home {
+    let home = Home::new(tag, "cargo");
+    home.write("config.toml", &format!("{OFFLINE}use_package_managers = {managers}\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_download());
+    home.add_stub("ls");
+    home
+}
+
+#[test]
+fn with_package_managers_off_an_install_downloads_and_finds_no_copy() {
+    let home = home_with_a_download("managers-off", false);
+
+    let out = home.run(&["install", "eza", "--yes"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stdout(&out).starts_with("eza 99.0.0"),
+        "the test registry is used: {}",
+        said(&out)
+    );
+    assert!(stderr(&out).contains("(https://offline.invalid/eza-"), "{}", said(&out));
+    assert!(!said(&out).contains("--adopt"), "{}", said(&out));
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+
+    let out = home.run(&["install", "eza", "--yes", "--adopt"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stderr(&out).contains("\"Use package managers on this computer\" is off"),
+        "{}",
+        said(&out)
+    );
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+    assert!(!home.0.join("receipts/eza.toml").exists());
+
+    let out = home.run(&["oxidize"]);
+
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(!stdout(&out).contains("Installed without Rustyard"), "{}", said(&out));
+    assert!(home.calls().is_empty(), "{:?}", home.calls());
+}
+
+#[test]
+fn with_package_managers_on_an_install_says_what_it_asks() {
+    let home = home_with_a_download("managers-on", true);
+
+    let out = home.run(&["install", "eza", "--yes"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stdout(&out).contains("Asking Cargo whether eza is installed already"),
+        "{}",
+        said(&out)
+    );
+    assert!(stderr(&out).contains("--adopt"), "{}", said(&out));
+    assert_eq!(home.calls(), ["install --list"]);
+}
+
+#[test]
+fn with_package_managers_off_a_managed_copy_still_updates() {
+    let home = home_with_a_download("managers-off-update", false);
+    home.write(
+        "receipts/eza.toml",
+        &receipt("eza", "cargo").replace("installed_by = \"rustyard\"", "installed_by = \"user\""),
+    );
+
+    let out = home.run(&["update", "eza", "--yes"]);
+
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(home.calls(), ["install --locked eza", "install --list"]);
+    assert!(home.read("receipts/eza.toml").contains("installed_by = \"user\""));
+}
+
+#[test]
+fn uninstalling_a_copy_the_user_had_says_so_first() {
+    for args in [&["uninstall", "eza"][..], &["uninstall", "eza", "--yes"]] {
+        let home = home_with_a_download("uninstall-theirs", true);
+        home.write(
+            "receipts/eza.toml",
+            &receipt("eza", "cargo").replace("installed_by = \"rustyard\"", "installed_by = \"user\""),
+        );
+
+        let out = home.run(args);
+
+        let case = format!("{args:?}: {}", said(&out));
+        assert!(
+            stdout(&out).contains(
+                "eza was installed with Cargo before Rustyard managed it. To keep it, run `rustyard unmanage eza` instead."
+            ),
+            "{case}"
+        );
+        assert_eq!(home.0.join("receipts/eza.toml").exists(), args.len() == 2, "{case}");
+    }
+}
+
+#[test]
+fn replace_that_stops_for_a_copy_says_to_replace_again() {
+    let home = home_with_a_download("replace-copy", true);
+
+    let out = home.run(&["replace", "eza", "--yes"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stderr(&out).contains(
+            "`rustyard install eza --yes --adopt` lets Rustyard manage that copy. Then run `rustyard replace eza` again."
+        ),
+        "{}",
+        said(&out)
+    );
+    assert!(!home.script_file().exists());
+}
+
 #[test]
 fn an_uninstall_that_cannot_change_the_script_works_and_says_what_is_left() {
     for args in [&["uninstall", "ripgrep", "--yes"][..], &["self", "uninstall", "--apps"]] {
@@ -712,7 +813,6 @@ fn an_uninstall_that_cannot_change_the_script_works_and_says_what_is_left() {
             assert!(home.run(&["list"]).status.success());
             assert!(home.script().contains("eza-old-name"), "{}", home.script());
         } else {
-            // Rustyard itself is gone, so nothing repairs it.
             assert!(!stdout(&out).contains("open Rustyard again"), "{case}");
             assert!(stdout(&out).contains("remove Rustyard's lines for eza"), "{case}");
             assert!(stdout(&out).contains("Installed apps"), "Rustyard goes too: {case}");
@@ -722,8 +822,6 @@ fn an_uninstall_that_cannot_change_the_script_works_and_says_what_is_left() {
     }
 }
 
-/// No later start repairs what it leaves, so it tries again after the last app.
-/// Here the script is free only once that one, ripgrep, is uninstalled.
 #[test]
 fn uninstalling_rustyard_with_its_apps_clears_the_names_last() {
     let home = Home::new("self-names-last", "cargo");
@@ -752,8 +850,6 @@ fn uninstalling_rustyard_with_its_apps_clears_the_names_last() {
     assert!(!stdout(&out).contains("old name may be left"), "{}", said(&out));
 }
 
-/// `rustyard self uninstall --apps | head -1`: a closed output ends Rustyard at
-/// the next `println!`, which must not be before the apps, names and Rustyard go.
 #[test]
 fn a_closed_output_does_not_stop_the_uninstall_of_everything() {
     for damaged in [false, true] {
@@ -763,7 +859,6 @@ fn a_closed_output_does_not_stop_the_uninstall_of_everything() {
         if damaged {
             home.damage_during_uninstall();
         }
-        // Not running, so it goes at once.
         let own = home
             .0
             .join("Programs/Rustyard")
@@ -791,11 +886,9 @@ fn a_closed_output_does_not_stop_the_uninstall_of_everything() {
     }
 }
 
-/// The first app has every kind of line to print, and one app stays.
 fn home_with_every_kind_of_line(tag: &str) -> Home {
     let home = Home::new(tag, "cargo");
     home.takeover("cargo");
-    // Its own installer put it there, with a file that is not Rustyard's.
     let method = "[method]\ntype = \"assisted\"\nformat = \"pkg\"\n";
     let outside = if cfg!(windows) {
         "C:/nowhere/aaa"
@@ -805,7 +898,6 @@ fn home_with_every_kind_of_line(tag: &str) -> Home {
     let aaa = receipt("aaa", "cargo");
     let aaa = aaa.split("[method]").next().unwrap();
     home.write("receipts/aaa.toml", &format!("{aaa}files = [\"{outside}\"]\n{method}"));
-    // Only Cargo is on PATH.
     home.write("receipts/bat.toml", &receipt("bat", "homebrew"));
     home
 }
@@ -849,13 +941,11 @@ fn a_closed_output_keeps_the_exit_code_of_an_uninstall_of_everything() {
     assert_eq!(status.code(), Some(1));
 }
 
-/// Ended (Ctrl+C, a closed terminal) while it uninstalls the second app.
 #[test]
 fn uninstalling_every_app_says_at_once_what_is_gone() {
     let home = Home::new("self-midway", "cargo");
     home.takeover("cargo");
     home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
-    // Waits with ripgrep until the test says go.
     home.extend_stub(if cfg!(windows) {
         ":w\r\nif \"%~2\"==\"ripgrep\" if not exist \"%~dp0go\" goto w\r\n"
     } else {
@@ -883,12 +973,10 @@ fn uninstalling_every_app_says_at_once_what_is_gone() {
     assert!(stdout(&out).contains("eza uninstalled"), "{}", said(&out));
 }
 
-/// The first app cannot be uninstalled, and nobody reads why.
 #[test]
 fn uninstalling_every_app_goes_on_when_its_errors_are_not_read() {
     let home = Home::new("self-no-stderr", "cargo");
     home.takeover("cargo");
-    // Only Cargo is on PATH.
     home.write("receipts/bat.toml", &receipt("bat", "homebrew"));
     home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
     let mut child = home
@@ -906,18 +994,14 @@ fn uninstalling_every_app_goes_on_when_its_errors_are_not_read() {
     assert!(!home.script_file().exists(), "{}", home.script());
 }
 
-/// The first try takes the names out of one script and cannot read the other.
-/// The second finds nothing left to take out, but the receipt is still damaged.
 #[test]
 fn a_second_try_still_tells_of_a_damaged_receipt() {
-    // Whether eza's receipt knows that `ls` opens it.
     for known in [true, false] {
         let home = Home::new("self-again-damaged", "cargo");
         home.takeover_by("eza", "cargo", "redirect", "eza");
         if !known {
             home.write("receipts/eza.toml", &receipt("eza", "cargo"));
         }
-        // Also tried again, but it never had an old name.
         home.write("receipts/fd.toml", &receipt("fd", "cargo"));
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
         home.damage_during_uninstall();
@@ -944,8 +1028,6 @@ fn a_second_try_still_tells_of_a_damaged_receipt() {
     }
 }
 
-/// bat's uninstall cannot write the missing script that eza's names need.
-/// Once eza is gone too, no script is needed and nothing is left to say.
 #[test]
 fn uninstalling_every_app_says_only_what_still_holds_at_the_end() {
     let home = Home::new("self-outdated", "cargo");
@@ -953,7 +1035,6 @@ fn uninstalling_every_app_says_only_what_still_holds_at_the_end() {
     home.write("receipts/bat.toml", &receipt("bat", "cargo"));
     let script = home.script_file();
     std::fs::remove_file(&script).unwrap();
-    // Waits with bat until the test has blocked the script.
     home.extend_stub(if cfg!(windows) {
         ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
     } else {
@@ -966,7 +1047,6 @@ fn uninstalling_every_app_says_only_what_still_holds_at_the_end() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // A folder where Rustyard puts the new script first.
     let blocked = script.with_extension(format!("tmp{}", child.id()));
     std::fs::create_dir(&blocked).unwrap();
     home.write("stubs/go", "");
@@ -978,8 +1058,6 @@ fn uninstalling_every_app_says_only_what_still_holds_at_the_end() {
     assert!(!said(&out).contains("could not"), "{}", said(&out));
 }
 
-/// eza stays, as Homebrew is not on PATH, and its script is missing and cannot
-/// be written. That holds for bat and fd alike, so it is said once.
 #[test]
 fn uninstalling_every_app_tells_of_one_file_once() {
     let home = Home::new("self-one-file", "cargo");
@@ -988,7 +1066,6 @@ fn uninstalling_every_app_tells_of_one_file_once() {
         home.write(&format!("receipts/{id}.toml"), &receipt(id, "cargo"));
     }
     std::fs::remove_file(home.script_file()).unwrap();
-    // Waits with bat until the test has blocked the script.
     home.extend_stub(if cfg!(windows) {
         ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
     } else {
@@ -1011,8 +1088,6 @@ fn uninstalling_every_app_tells_of_one_file_once() {
     assert_eq!(notes, 1, "{}", said(&out));
 }
 
-/// eza and fd each have a name. The script cannot be written at first; beside a
-/// damaged receipt each app then has news of its own, whether that ends or not.
 #[test]
 fn uninstalling_every_app_tells_of_each_apps_own_names() {
     for freed in [true, false] {
@@ -1026,7 +1101,6 @@ fn uninstalling_every_app_tells_of_each_apps_own_names() {
         home.write("receipts/bat.toml", &receipt("bat", "cargo"));
         home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
         home.damage_during_uninstall();
-        // Waits with bat until the test has blocked the script.
         home.extend_stub(if cfg!(windows) {
             ":w\r\nif \"%~2\"==\"bat\" if not exist \"%~dp0go\" goto w\r\n"
         } else {
@@ -1066,9 +1140,7 @@ fn uninstalling_every_app_tells_of_each_apps_own_names() {
     }
 }
 
-/// The whole program with a home and a .bashrc of its own. Elsewhere the tests
-/// set RUSTYARD_HOME, with which Rustyard looks at no profile, and Windows
-/// gives no program another documents folder.
+// EXTERNAL: Windows gives a program no other documents folder, where PowerShell keeps its profiles.
 #[cfg(unix)]
 #[test]
 fn uninstalling_every_app_ends_with_the_profiles_also_with_a_closed_output() {
@@ -1128,7 +1200,6 @@ fn uninstalling_every_app_ends_with_the_profiles_also_with_a_closed_output() {
     }
 }
 
-/// Every app's uninstall finds the same script in use.
 #[cfg(windows)]
 #[test]
 fn uninstalling_every_app_says_the_same_only_once() {
@@ -1138,7 +1209,6 @@ fn uninstalling_every_app_says_the_same_only_once() {
     for id in ["bat", "fd", "ripgrep"] {
         home.write(&format!("receipts/{id}.toml"), &receipt(id, "cargo"));
     }
-    // Others may read it, not change it.
     let mut open = std::fs::OpenOptions::new();
     let held = open.read(true).share_mode(1).open(home.script_file()).unwrap();
 
@@ -1153,8 +1223,6 @@ fn uninstalling_every_app_says_the_same_only_once() {
     assert_eq!(notes.len(), once.len(), "{}", said(&out));
 }
 
-/// A script that still opens eza for `ls`, after eza's receipt went away.
-/// Another app is installed, which has taken over nothing.
 fn home_with_a_leftover_script(tag: &str) -> Home {
     let home = Home::new(tag, "cargo");
     home.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
@@ -1165,7 +1233,6 @@ fn home_with_a_leftover_script(tag: &str) -> Home {
 
 #[test]
 fn any_read_command_clears_a_leftover_script_silently() {
-    // The same home, but never with a script to clear.
     let clean = Home::new("cleanup-control", "cargo");
     clean.write("receipts/ripgrep.toml", &receipt("ripgrep", "cargo"));
     for args in [
@@ -1194,15 +1261,11 @@ fn a_leftover_script_stays_while_a_receipt_does_not_read() {
     assert!(out.status.success(), "{}", said(&out));
     assert_eq!(std::fs::read(home.script_file()).unwrap(), before);
 
-    // It was the garbage that kept it.
     home.remove("receipts/other.toml");
     home.run(&["list"]);
     assert!(!home.script_file().exists());
 }
 
-/// A newer registry than the bundled one, where eza replaces `ls` and has a
-/// Cargo package and no download. Not called `eza`: the stub says that one is
-/// installed already.
 fn registry_with_a_cargo_package() -> String {
     json!({
         "schema": 1,
@@ -1223,9 +1286,6 @@ fn registry_with_a_cargo_package() -> String {
     .to_string()
 }
 
-/// `replace eza --yes` where eza is not installed, with these receipts
-/// damaged. Also returns whether it was installed, and what to print if a
-/// check fails.
 fn replace_eza(damaged: &[&str]) -> (Home, Output, bool, String) {
     let home = Home::new("replace-install", "cargo");
     home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
@@ -1244,7 +1304,6 @@ fn replace_eza(damaged: &[&str]) -> (Home, Output, bool, String) {
     (home, out, installed, case)
 }
 
-/// Replacing would fail after the install, so nothing may be installed first.
 #[test]
 fn replace_beside_an_unreadable_receipt_installs_nothing() {
     for damaged in [&["other.toml"][..], &["eza.toml", "other.toml"]] {
@@ -1256,7 +1315,6 @@ fn replace_beside_an_unreadable_receipt_installs_nothing() {
         assert!(!installed, "it was installed first: {case}");
         assert!(!said(&out).contains("Undo with"), "{case}");
         assert!(!home.script_file().exists(), "{case}");
-        // No receipt was written, and a damaged one is as it was.
         let mut files: Vec<String> = std::fs::read_dir(home.0.join("receipts"))
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -1269,8 +1327,6 @@ fn replace_beside_an_unreadable_receipt_installs_nothing() {
     }
 }
 
-/// The install writes the app's own receipt anew, so a damaged one there is
-/// no reason to refuse.
 #[test]
 fn replace_installs_over_the_apps_own_unreadable_receipt() {
     for damaged in [&[][..], &["eza.toml"]] {
@@ -1332,7 +1388,6 @@ fn restore_beside_an_unreadable_receipt_says_the_way_out_and_it_works() {
     }
 }
 
-/// `rustyard mcp` as a client sees it. Killed when dropped.
 struct Mcp {
     child: Child,
     lines: mpsc::Receiver<String>,
@@ -1383,8 +1438,6 @@ impl Mcp {
         stdin.flush().unwrap();
     }
 
-    /// Send a request and return its result. Everything on stdout must be
-    /// the protocol, so the next line has to be the answer.
     fn request(&mut self, id: u64, method: &str, params: Value) -> Value {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         let line = self
@@ -1406,8 +1459,6 @@ impl Mcp {
         self.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
     }
 
-    /// Close stdin, which ends the session, and return what stderr had.
-    /// Whatever was still on stdout must be the protocol too.
     fn finish(mut self) -> String {
         drop(self.child.stdin.take());
         let start = Instant::now();
@@ -1433,8 +1484,6 @@ impl Mcp {
     }
 }
 
-/// A client that cannot ask the user questions updates eza: its approval of
-/// the call is the gate, so Rustyard does not ask.
 fn mcp_update(home: &Home) -> Value {
     let mut mcp = Mcp::start(home);
     mcp.initialize();
@@ -1448,7 +1497,6 @@ fn mcp_update(home: &Home) -> Value {
     result
 }
 
-/// `request` and `finish` check that stdout holds nothing but the protocol.
 #[test]
 fn mcp_clears_a_leftover_script_on_start() {
     let home = home_with_a_leftover_script("mcp-cleanup");
@@ -1461,7 +1509,6 @@ fn mcp_clears_a_leftover_script_on_start() {
     assert!(!home.script_file().exists(), "{}", home.script());
 }
 
-/// Why the two tests below use Homebrew: no agent may update with Cargo.
 #[test]
 fn mcp_does_not_update_a_cargo_app() {
     let home = Home::new("mcp-cargo", "cargo");
@@ -1477,8 +1524,6 @@ fn mcp_does_not_update_a_cargo_app() {
     assert_eq!(home.read("receipts/eza.toml"), before);
 }
 
-// Not on Windows: Homebrew is the only package manager an agent may use and
-// Rustyard does not offer it there, and a direct download needs the network.
 #[cfg(unix)]
 #[test]
 fn mcp_update_beside_an_unreadable_receipt_moves_the_old_names_without_a_note() {
@@ -1591,4 +1636,125 @@ fn an_uninstall_that_removes_only_the_app_goes_ahead() {
         assert!(calls[1].ends_with("remove -y eza"), "{calls:?}");
         assert!(!home.0.join("receipts/eza.toml").exists(), "{manager}: forgotten");
     }
+}
+
+#[cfg(unix)]
+fn homebrew_with(versions_after_removal: &str) -> Home {
+    let home = Home::new("homebrew-removal", "brew");
+    let listed = if versions_after_removal.is_empty() {
+        "exit 1".to_string()
+    } else {
+        format!("echo 'eza {versions_after_removal}'")
+    };
+    home.write(
+        "stubs/brew",
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> \"${{0%/*}}/calls.txt\"\nif [ \"$1\" = list ]; then {listed}; fi\nexit 0\n"
+        ),
+    );
+    home.write("receipts/eza.toml", &receipt("eza", "homebrew"));
+    home
+}
+
+#[cfg(unix)]
+#[test]
+fn an_older_version_homebrew_leaves_behind_is_reported() {
+    let home = homebrew_with("98.0.0");
+    let out = home.run(&["uninstall", "eza", "--yes"]);
+    assert!(out.status.success(), "{}", said(&out));
+    let told = said(&out);
+    assert!(!told.contains("eza uninstalled"), "{told}");
+    assert!(
+        told.contains("98.0.0") && told.contains("brew uninstall --force eza"),
+        "{told}"
+    );
+    assert_eq!(home.calls(), ["uninstall eza", "list --versions eza"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_app_homebrew_removed_completely_is_reported_as_uninstalled() {
+    let home = homebrew_with("");
+    let out = home.run(&["uninstall", "eza", "--yes"]);
+    assert!(out.status.success(), "{}", said(&out));
+    let told = said(&out);
+    assert!(told.contains("eza uninstalled") && !told.contains("--force"), "{told}");
+}
+
+#[test]
+fn a_package_install_says_what_it_asks_first() {
+    let home = Home::new("asks-before-package", "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_cargo_package());
+    home.add_stub("ls");
+
+    let out = home.run(&["install", "eza", "--yes"]);
+
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(
+        stdout(&out).contains("Asking Cargo whether eza is installed already"),
+        "{}",
+        said(&out)
+    );
+    assert!(
+        home.calls().contains(&"install --locked eza-crate".to_string()),
+        "{:?}",
+        home.calls()
+    );
+}
+
+fn home_where_cargo_changes_its_answer(tag: &str, first: bool) -> Home {
+    let home = Home::new(tag, "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_cargo_package());
+    home.add_stub("ls");
+    let (when, unix) = if first { ("not exist", "! -e") } else { ("exist", "-e") };
+    home.extend_stub(&if cfg!(windows) {
+        format!(
+            "if \"%~2\"==\"--list\" if {when} \"%~dp0asked\" echo eza-crate v1.0.0:\r\n\
+             if \"%~2\"==\"--list\" type nul > \"%~dp0asked\"\r\n"
+        )
+    } else {
+        format!(
+            "if [ \"$2\" = --list ]; then if [ {unix} \"${{0%/*}}/asked\" ]; then echo 'eza-crate v1.0.0:'; fi; : > \"${{0%/*}}/asked\"; fi\n"
+        )
+    });
+    home
+}
+
+#[test]
+fn an_install_asks_the_manager_again_right_before_it_runs() {
+    let home = home_where_cargo_changes_its_answer("asks-again-install", false);
+
+    let out = home.run(&["install", "eza", "--yes"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stderr(&out).contains("eza is already installed with Cargo, but not by Rustyard"),
+        "{}",
+        said(&out)
+    );
+    assert!(
+        !home.calls().iter().any(|c| c.starts_with("install --locked")),
+        "{:?}",
+        home.calls()
+    );
+    assert!(!home.0.join("receipts/eza.toml").exists());
+}
+
+#[test]
+fn managing_a_copy_asks_the_manager_again_right_before() {
+    let home = home_where_cargo_changes_its_answer("asks-again-adopt", true);
+
+    let out = home.run(&["install", "eza", "--yes", "--adopt"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        stderr(&out).contains("eza is no longer installed with Cargo"),
+        "{}",
+        said(&out)
+    );
+    assert!(!home.0.join("receipts/eza.toml").exists());
 }

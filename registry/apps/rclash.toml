@@ -1,0 +1,22 @@
+name = "Rclash"
+repository = "https://github.com/2716190547/Rclash"
+description = "A desktop client for Clash proxy cores, with subscriptions, node switching, TUN mode and a view of which rule each connection matched."
+category = "system"
+icon = "https://raw.githubusercontent.com/2716190547/Rclash/HEAD/assets/brand/rclash-app-icon-light-1024.png"
+gui = true
+keywords = ["proxy", "clash", "mihomo", "tun"]
+alternatives_to = [
+  { name = "clash-for-windows", relation = "partial", notes = "Runs Clash subscriptions and YAML profiles with a system proxy switch, TUN mode, rule and proxy group settings, and YAML and JavaScript overrides. It imports profiles from Clash Verge and FlClash, but its documentation names no import from Clash for Windows, so you add your subscriptions again. The Mac build is for Apple Silicon only, and the Mac and Windows builds are not signed by a known developer, so the system warns the first time and Microsoft Defender may flag the Mac download. Compared from both projects' documentation, not by running them.", compared_on = "windows", checked = "2026-12-23" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Rclash-*-windows-x86_64-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Rclash-*-macos-*.dmg"
+
+[install.linux]
+type = "deb"
+asset_pattern = "Rclash-*-linux-x86_64.deb"

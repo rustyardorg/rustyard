@@ -1,0 +1,13 @@
+name = "OpenRGB Ruler"
+repository = "https://github.com/oguzkaganeren/openrgb-ruler"
+description = "Automated RGB lighting control rules for OpenRGB with a GPU-accelerated Rust and GPUI Kit desktop interface."
+icon = "https://raw.githubusercontent.com/oguzkaganeren/openrgb-ruler/HEAD/icons/icon.png"
+category = "system"
+gui = true
+binaries = ["openrgb-ruler"]
+keywords = ["openrgb", "rgb", "lighting", "automation", "rules", "led", "linux", "gpui"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "openrgb-ruler-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]

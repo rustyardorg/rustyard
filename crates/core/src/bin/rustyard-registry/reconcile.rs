@@ -1,19 +1,13 @@
-//! Chooses between an application's fresh entry and its previous one, and
-//! collects the holds a maintainer must decide on.
-
 use super::resolve::Resolved;
 use rustyard_core::assets;
 use rustyard_core::policy::Policy;
 use rustyard_core::registry::App;
-use rustyard_core::version;
+use rustyard_core::version::{self, Named};
 use std::collections::BTreeMap;
 
-/// Changes since the previous index that a maintainer must check.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Verdict {
-    /// Keep the previous entry until a maintainer accepts or blocks.
     pub(super) hold: Vec<String>,
-    /// Publish, and say so in the log.
     pub(super) warn: Vec<String>,
 }
 
@@ -42,7 +36,9 @@ pub(super) fn compare(prev: &App, fresh: &App, policy: &Policy) -> Verdict {
     }
     let version = f.latest_version.as_deref().unwrap_or("the release");
     if p.latest_version.is_some() && p.latest_version == f.latest_version {
-        for fa in &f.assets {
+        let mut offered = f.assets.clone();
+        assets::prune(&fresh.manifest, &mut offered);
+        for fa in &offered {
             if let Some(pa) = p.assets.iter().find(|pa| pa.name == fa.name)
                 && let Some(y) = &fa.digest
                 && pa.digest.as_ref() != Some(y)
@@ -93,8 +89,6 @@ fn has_portable(list: &[assets::Asset]) -> bool {
     })
 }
 
-/// The previous entry, with its release, but with what was just learnt
-/// about the repository itself, so a kept entry is labelled like a fresh one.
 pub(super) fn with_repo_facts(prev: &App, fresh: &App) -> App {
     let mut kept = prev.clone();
     kept.meta.stars = fresh.meta.stars;
@@ -112,8 +106,6 @@ pub(super) fn release_blocked(app: &App, policy: &Policy) -> bool {
         .is_some_and(|v| policy.blocks_version(app.id(), v).is_some())
 }
 
-/// Holds per application, for `alerts.md`: the changes that may mean a
-/// hijacked repository or release, which a maintainer must decide on.
 #[derive(Debug, Default)]
 pub(super) struct Alerts(pub(super) BTreeMap<String, Vec<String>>);
 
@@ -123,7 +115,6 @@ impl Alerts {
         self.0.entry(id.to_string()).or_default().push(line);
     }
 
-    /// One `### id` section per application. The workflow opens or updates an issue for each.
     pub(super) fn markdown(&self) -> String {
         self.0
             .iter()
@@ -135,8 +126,6 @@ impl Alerts {
     }
 }
 
-/// Choose each looked-up application's entry: the fresh one, or the previous
-/// one while a change waits for a maintainer, or when the fresh one is older.
 pub(super) fn reconcile(
     resolved: Vec<Resolved>,
     before: &BTreeMap<String, App>,
@@ -171,7 +160,7 @@ pub(super) fn reconcile(
             if prev_ok {
                 alerts.add(
                     &id,
-                    format!("The registry keeps offering {prev_version} until this is resolved."),
+                    format!("Rustyard keeps offering {prev_version} until this is resolved."),
                 );
                 apps.push(with_repo_facts(prev, &r.app));
             } else {
@@ -183,10 +172,13 @@ pub(super) fn reconcile(
             continue;
         }
         let fresh_version = r.app.meta.latest_version.as_deref();
-        // Never go back to an older release than the index already offered.
         let older = matches!(
             (prev.meta.latest_version.as_deref(), fresh_version),
-            (Some(p), Some(f)) if version::compare(f, p) == std::cmp::Ordering::Less
+            (Some(p), Some(f)) if match (version::named(p, &id), version::named(f, &id)) {
+                (Named::Other, Named::This) => false,
+                (Named::This, Named::Other) => true,
+                _ => version::compare(f, p) == std::cmp::Ordering::Less,
+            }
         );
         if older
             && prev_ok
@@ -197,7 +189,6 @@ pub(super) fn reconcile(
                 "{id}: keeping {prev_version} rather than {}",
                 fresh_version.unwrap_or("the new release")
             );
-            // The ids passed the comparison, so record them for the next one.
             let mut kept = with_repo_facts(prev, &r.app);
             kept.meta.repo_id = r.app.meta.repo_id;
             kept.meta.owner_id = r.app.meta.owner_id;
@@ -209,12 +200,8 @@ pub(super) fn reconcile(
     apps
 }
 
-/// More applications than this failing at once is not about them, but
-/// about GitHub or the build (an exhausted rate limit): the build fails.
 const MAX_FAILED: usize = 10;
 
-/// An application that could not be looked up keeps its previous entry, and
-/// a maintainer is told, so one app cannot stop the index for every other.
 pub(super) fn keep_failed(
     failed: Vec<(String, String)>,
     before: &BTreeMap<String, App>,
@@ -232,7 +219,7 @@ pub(super) fn keep_failed(
                 let version = prev.meta.latest_version.as_deref().unwrap_or("its previous entry");
                 alerts.add(
                     &id,
-                    format!("The registry keeps offering {version} until this is resolved."),
+                    format!("Rustyard keeps offering {version} until this is resolved."),
                 );
                 kept.push(prev.clone());
             }
@@ -247,6 +234,7 @@ mod tests {
     use super::*;
     use crate::test_support::{TAR, app};
     use rustyard_core::funding;
+    use rustyard_core::manifest::Manifest;
 
     #[test]
     fn a_recreated_repository_is_held_unless_accepted() {
@@ -300,6 +288,29 @@ mod tests {
         assert_eq!(compare(&prev, &fresh, &Policy::default()).hold.len(), 1);
         let accepted = Policy::parse(&format!("[[accept]]\napp = \"tool\"\nsha256 = [\"{new}\"]\n")).unwrap();
         assert_eq!(compare(&prev, &fresh, &accepted), Verdict::default());
+    }
+
+    #[test]
+    fn a_replaced_file_the_listing_no_longer_offers_is_not_held() {
+        let desktop = "Tool_1.0.0_x64-setup.exe";
+        let cli = "tool-x86_64-pc-windows-msvc.zip";
+        let listing = |mut a: App, pattern: &str| {
+            a.manifest = Manifest::parse(
+                &format!(
+                    "name = \"tool\"\nrepository = \"https://github.com/o/tool\"\ncategory = \"terminal\"\n\
+                     [install.windows]\ntype = \"github-release\"\nasset_pattern = \"{pattern}\"\narches = [\"x86_64\"]\n"
+                ),
+                "tool",
+            )
+            .unwrap();
+            a
+        };
+        let prev = listing(app("v1", Some(1), Some(9), &[(desktop, "sha256:aa")]), desktop);
+        let release = app("v1", Some(1), Some(9), &[(desktop, "sha256:bb"), (cli, "sha256:cc")]);
+        let still_offered = compare(&prev, &listing(release.clone(), desktop), &Policy::default());
+        assert_eq!(still_offered.hold.len(), 1, "{still_offered:?}");
+        let switched = compare(&prev, &listing(release, cli), &Policy::default());
+        assert!(switched.hold.is_empty(), "{switched:?}");
     }
 
     #[test]
@@ -363,6 +374,7 @@ mod tests {
             funding_unknown: false,
             by_actions: vec![],
             default_branch: "main".into(),
+            release: None,
         }
     }
 
@@ -398,7 +410,7 @@ mod tests {
         assert_eq!(kept, [prev]);
         let md = alerts.markdown();
         assert!(
-            md.contains("### tool\n\n- Not looked up: tool: not mainly Rust\n- The registry keeps offering v1"),
+            md.contains("### tool\n\n- Not looked up: tool: not mainly Rust\n- Rustyard keeps offering v1"),
             "{md}"
         );
         assert!(
@@ -468,6 +480,22 @@ mod tests {
             &mut Alerts::default(),
         );
         assert!(gone[0].meta.funding.is_empty());
+    }
+
+    #[test]
+    fn the_apps_own_release_replaces_another_programs_but_never_the_other_way() {
+        let own = app("tool/v1.0.1", Some(1), Some(9), &[]);
+        let other = app("review/v1.3.0", Some(1), Some(9), &[]);
+        for (prev, fresh) in [(&other, &own), (&own, &other)] {
+            let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
+            let kept = reconcile(
+                vec![resolved(fresh.clone())],
+                &before,
+                &Policy::default(),
+                &mut Alerts::default(),
+            );
+            assert_eq!(kept[0].meta.latest_version.as_deref(), Some("tool/v1.0.1"));
+        }
     }
 
     #[test]

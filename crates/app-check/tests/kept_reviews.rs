@@ -1,29 +1,28 @@
-//! `rustyard-app-check kept-reviews` with a stand-in for `gh`: it may hand
-//! back only a review that the New app check itself kept.
-
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
-/// Artifact ids and run ids are the same number. `$STORE/<id>.zip` is an
-/// artifact's content and `$STORE/<id>.run` its run.
 const GH: &str = r#"#!/usr/bin/env bash
 case "$2" in
   *"/artifacts?name=source-reviews-7&per_page=100") cat "$STORE/artifacts.json" ;;
   */zip) id=${2%/zip}; cat "$STORE/${id##*/}.zip" ;;
   */runs/*) cat "$STORE/${2##*/}.run" ;;
+  */artifacts/*) cat "$STORE/${2##*/}.artifact" ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;
 esac
 "#;
 
 const TRUSTED: (&str, &str) = ("pull_request_target", ".github/workflows/review.yml");
+const ACCEPTED: (&str, &str) = ("workflow_dispatch", ".github/workflows/source-review.yml");
 
 struct Artifact {
     id: u32,
     day: u32,
     origin: (&'static str, &'static str),
+    branch: &'static str,
+    name: &'static str,
     expired: bool,
 }
 
@@ -32,6 +31,8 @@ fn artifact(id: u32, day: u32, origin: (&'static str, &'static str)) -> Artifact
         id,
         day,
         origin,
+        branch: "main",
+        name: "source-reviews-7",
         expired: false,
     }
 }
@@ -48,8 +49,8 @@ fn store(dir: &Path, artifacts: &[Artifact]) {
         .iter()
         .map(|a| {
             format!(
-                r#"{{"id":{0},"expired":{1},"created_at":"2026-12-{2:02}T00:00:00Z","workflow_run":{{"id":{0}}}}}"#,
-                a.id, a.expired, a.day
+                r#"{{"id":{0},"name":"{3}","expired":{1},"created_at":"2026-12-{2:02}T00:00:00Z","workflow_run":{{"id":{0},"head_sha":"abc"}}}}"#,
+                a.id, a.expired, a.day, a.name
             )
         })
         .collect();
@@ -58,16 +59,18 @@ fn store(dir: &Path, artifacts: &[Artifact]) {
         format!(r#"{{"artifacts":[{}]}}"#, listed.join(",")),
     )
     .unwrap();
-    for a in artifacts {
+    for (a, json) in artifacts.iter().zip(&listed) {
         let (event, path) = a.origin;
+        std::fs::write(dir.join(format!("{}.artifact", a.id)), json).unwrap();
         std::fs::write(
             dir.join(format!("{}.run", a.id)),
-            format!(r#"{{"event":"{event}","path":"{path}"}}"#),
+            format!(r#"{{"event":"{event}","path":"{path}","head_branch":"{}"}}"#, a.branch),
         )
         .unwrap();
         std::fs::write(dir.join("review.json"), a.id.to_string()).unwrap();
+        std::fs::write(dir.join("request.json"), REQUEST).unwrap();
         let zipped = Command::new("zip")
-            .args(["-q", &format!("{}.zip", a.id), "review.json"])
+            .args(["-q", &format!("{}.zip", a.id), "review.json", "request.json"])
             .current_dir(dir)
             .status()
             .unwrap();
@@ -75,21 +78,26 @@ fn store(dir: &Path, artifacts: &[Artifact]) {
     }
 }
 
-/// The id of the artifact it fetched, if any.
-fn fetched(dir: &Path) -> Option<String> {
+const REQUEST: &str = r#"{"pr":7,"system":"","combine":"","schema":{},"apps":[]}"#;
+
+fn run(dir: &Path, args: &[&str]) -> Output {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("gh"), GH).unwrap();
     std::fs::set_permissions(bin.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = dir.join("out");
-    let run = Command::new(env!("CARGO_BIN_EXE_rustyard-app-check"))
-        .args(["kept-reviews", "7"])
-        .arg(&out)
+    Command::new(env!("CARGO_BIN_EXE_rustyard-app-check"))
+        .args(args)
+        .arg(dir.join("out"))
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
         .env("STORE", dir)
         .env("GITHUB_REPOSITORY", "owner/repo")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn fetched(dir: &Path) -> Option<String> {
+    let run = run(dir, &["kept-reviews", "7"]);
+    let out = dir.join("out");
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert!(out.is_dir());
     let review = std::fs::read_to_string(out.join("review.json")).ok();
@@ -139,4 +147,44 @@ fn an_expired_review_is_left_out() {
 #[test]
 fn no_answer_from_github_means_no_review() {
     assert_eq!(fetched(&folder("outage")), None);
+}
+
+#[test]
+fn an_answer_accepted_by_mains_workflow_is_a_review() {
+    let dir = folder("accepted");
+    let branch = Artifact {
+        branch: "mine",
+        ..artifact(3, 3, ACCEPTED)
+    };
+    store(&dir, &[artifact(1, 1, TRUSTED), artifact(2, 2, ACCEPTED), branch]);
+    assert_eq!(fetched(&dir).as_deref(), Some("2"));
+}
+
+#[test]
+fn only_the_new_app_check_can_ask_for_a_review() {
+    let request = |id, origin| Artifact {
+        name: "source-request",
+        ..artifact(id, 1, origin)
+    };
+    let dir = folder("request");
+    store(
+        &dir,
+        &[
+            request(1, TRUSTED),
+            request(2, ("pull_request", ".github/workflows/review.yml")),
+            request(3, ACCEPTED),
+            artifact(4, 1, TRUSTED),
+            Artifact {
+                expired: true,
+                ..request(5, TRUSTED)
+            },
+        ],
+    );
+    let asked = run(&dir, &["request", "1"]);
+    assert_eq!(String::from_utf8_lossy(&asked.stdout), "pr=7\nrun=1\nsha=abc\n");
+    assert_eq!(std::fs::read_to_string(dir.join("out")).unwrap(), REQUEST);
+    for refused in ["2", "3", "4", "5", "6", "1/zip"] {
+        assert!(!run(&dir, &["request", refused]).status.success(), "{refused}");
+    }
+    std::fs::remove_dir_all(dir).ok();
 }

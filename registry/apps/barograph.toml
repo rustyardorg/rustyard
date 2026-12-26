@@ -1,0 +1,21 @@
+name = "Barograph"
+repository = "https://github.com/Tsprnay/barograph"
+category = "system"
+icon = "https://raw.githubusercontent.com/Tsprnay/barograph/HEAD/docs/images/logo.png"
+keywords = ["ram", "performance", "network speed", "bandwidth", "resource monitor"]
+alternatives_to = [
+  { name = "task-manager", relation = "partial",
+    notes = "Keeps CPU, memory, disk, network and GPU graphs on the taskbar all the time, on every monitor. It has no list of processes and cannot end them: a click on the graphs opens Task Manager for that. 64-bit Windows 11 only. The exe is not code-signed, so SmartScreen may warn.",
+    compared_on = "windows",
+    checked = "2026-12-25" },
+  { name = "trafficmonitor", relation = "partial",
+    notes = "Shows network speed, CPU, memory, disk and GPU use as graphs on the taskbar. Missing: the floating window, skins, plug-ins, traffic history and temperatures, so keep TrafficMonitor if you need those. 64-bit Windows 11 only. Compared from TrafficMonitor's documentation, not by running it.",
+    compared_on = "windows",
+    checked = "2026-12-25" },
+]
+gui = true
+
+[install.windows]
+type = "binary"
+asset_pattern = "Barograph.exe"
+arches = ["x86_64"]

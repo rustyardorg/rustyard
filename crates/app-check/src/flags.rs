@@ -1,18 +1,11 @@
-//! Fixed rules for what malware in a Rust app usually looks like. Unlike the
-//! source review, nothing in the source can argue them out of a finding, and
-//! they cost nothing to run.
-
 use crate::collect::{self, Priority};
+use crate::included::included;
 use crate::{Check, FLAGS, Outcome};
 use std::path::Path;
 
-/// The largest file the rules read.
 const MAX_FILE: u64 = 2_000_000;
-/// A run of base64 or hex this long in Rust code is a hidden payload more
-/// often than data a program needs.
 const BLOB: usize = 2000;
 
-/// Services that only catch requests: an app rarely has a reason to call one.
 const EXFIL: &[&str] = &[
     "pastebin.com/raw",
     "webhook.site",
@@ -25,8 +18,6 @@ const EXFIL: &[&str] = &[
     "interact.sh",
 ];
 
-/// Chat services stealers send what they took to. Apps use them too, so
-/// one is a red flag only beside [`SECRETS`] in the same file.
 const CHAT: &[&str] = &[
     "discord.com/api/webhooks",
     "discordapp.com/api/webhooks",
@@ -34,7 +25,6 @@ const CHAT: &[&str] = &[
     "hooks.slack.com/services",
 ];
 
-/// How a program sends data out.
 const SEND: &[&str] = &[
     "reqwest",
     "ureq::",
@@ -48,9 +38,6 @@ const SEND: &[&str] = &[
     "curl::",
 ];
 
-/// Where people keep logins, keys and wallets. Apps name them too (a prompt
-/// showing the AWS profile, a filter that hides secrets), so one is a red
-/// flag only in a file that also sends data out.
 const SECRETS: &[&str] = &[
     "Login Data",
     "logins.json",
@@ -63,10 +50,9 @@ const SECRETS: &[&str] = &[
     "Local Storage/leveldb",
     "exodus.wallet",
     "electrum/wallets",
+    "wallets.ldb",
 ];
 
-/// In a build script or procedural macro, which runs on the machine that
-/// compiles the app: reaching the network.
 const BUILD_NET: &[&str] = &[
     "std::net",
     "TcpStream",
@@ -77,7 +63,6 @@ const BUILD_NET: &[&str] = &[
     "curl::",
 ];
 
-/// In a build script or procedural macro: starting a shell or a downloader.
 const BUILD_SHELL: &[&str] = &[
     "Command::new(\"sh\"",
     "Command::new(\"bash\"",
@@ -88,7 +73,6 @@ const BUILD_SHELL: &[&str] = &[
     "Command::new(\"wget\"",
 ];
 
-/// In a script: running what was just decoded.
 const DECODE_AND_RUN: &[(&str, &[&str])] = &[
     ("base64 -d", &["| sh", "| bash", "|sh", "|bash"]),
     ("base64 --decode", &["| sh", "| bash", "|sh", "|bash"]),
@@ -97,15 +81,18 @@ const DECODE_AND_RUN: &[(&str, &[&str])] = &[
 
 pub fn check(src: &Path) -> Check {
     let collect::Tree { files: paths, links } = collect::walk(src);
-    let macro_dirs = collect::macro_dirs(src, &paths);
+    let sources = collect::Sources {
+        macro_dirs: collect::macro_dirs(src, &paths),
+        included: included(src, &paths),
+    };
     let mut found = Vec::new();
-    let mut missed: Vec<String> = collect::unread_links(src, &links, &macro_dirs)
+    let mut missed: Vec<String> = collect::unread_links(src, &links, &sources.macro_dirs)
         .iter()
         .map(|l| format!("`{}` (a link)", crate::plain(l)))
         .collect();
     let mut read = 0;
     for rel in &paths {
-        let Some(priority) = collect::priority(rel, &macro_dirs) else {
+        let Some(priority) = sources.priority(rel) else {
             continue;
         };
         let name = rel.to_string_lossy().replace('\\', "/");
@@ -118,7 +105,7 @@ pub fn check(src: &Path) -> Check {
             Ok(texts) => {
                 read += 1;
                 for text in texts {
-                    found.extend(scan(&name, &text, &priority));
+                    found.extend(scan(&name, &text, &priority, sources.is_rust(rel)));
                 }
             }
             Err(why) => missed.push(format!("`{}` ({why})", crate::plain(&name))),
@@ -127,10 +114,7 @@ pub fn check(src: &Path) -> Check {
     judge(read, &found, &missed)
 }
 
-/// The texts the rules read. Not UTF-8 is no reason to look away: a file
-/// with a UTF-16 mark is read as UTF-16, as PowerShell runs it, and as UTF-8
-/// too, as bash runs it; one with other zero bytes is not text the rules
-/// could match.
+// EXTERNAL: PowerShell runs a script with a UTF-16 mark as UTF-16, and bash runs the same bytes as UTF-8.
 fn texts(bytes: &[u8]) -> Result<Vec<String>, &'static str> {
     let utf16 = |big_endian: bool| {
         let units: Vec<u16> = bytes[2..]
@@ -155,7 +139,6 @@ fn texts(bytes: &[u8]) -> Result<Vec<String>, &'static str> {
     }
 }
 
-/// A file the rules did not read could hold anything, so it is never a pass.
 fn judge(read: usize, found: &[String], missed: &[String]) -> Check {
     if found.is_empty() && missed.is_empty() {
         return Check::new(FLAGS, Outcome::Pass, format!("No red flag in {read} files."));
@@ -193,9 +176,8 @@ fn judge(read: usize, found: &[String], missed: &[String]) -> Check {
     Check::new(FLAGS, Outcome::Human, detail)
 }
 
-fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
+fn scan(name: &str, text: &str, priority: &Priority, rust: bool) -> Vec<String> {
     let lower = name.to_ascii_lowercase();
-    let rust = lower.ends_with(".rs");
     let script = [".sh", ".bash", ".ps1", ".bat", ".cmd"]
         .iter()
         .any(|e| lower.ends_with(e))
@@ -210,7 +192,7 @@ fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
     for (i, line) in text.lines().enumerate() {
         let at = || format!("`{}:{}`", crate::plain(name), i + 1);
         if (rust || script)
-            && let Some(e) = EXFIL.iter().find(|e| line.contains(*e))
+            && let Some(e) = EXFIL.iter().find(|e| names_site(line, e))
         {
             out.push(format!("{}: sends to {e}", at()));
         }
@@ -250,7 +232,7 @@ fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
     out
 }
 
-/// How an image embedded as base64 starts: PNG, JPEG, GIF, WebP, SVG, ICO.
+// EXTERNAL: images embedded as base64 start with these: PNG, JPEG, GIF, WebP, SVG and ICO.
 const IMAGES: &[&str] = &[
     "data:image/",
     "iVBORw0KGgo",
@@ -260,6 +242,14 @@ const IMAGES: &[&str] = &[
     "PHN2Zy",
     "AAABAA",
 ];
+
+fn names_site(line: &str, site: &str) -> bool {
+    let is_host = site.contains('.') && !site.contains('/');
+    line.match_indices(site).any(|(at, _)| {
+        let next = line[at + site.len()..].chars().next();
+        !is_host || !next.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
 
 fn longest_blob(line: &str) -> usize {
     let mut best = 0;
@@ -280,7 +270,7 @@ mod tests {
     use super::*;
 
     fn flags(name: &str, text: &str, p: Priority) -> Vec<String> {
-        scan(name, text, &p)
+        scan(name, text, &p, name.ends_with(".rs"))
     }
 
     #[test]
@@ -291,6 +281,46 @@ mod tests {
         assert!(f[0].contains("`src/sync.rs:1`: sends to discord.com/api/webhooks"));
         assert!(f[1].contains("credentials store (Login Data)"));
         assert!(flags("src/x.rs", "let u = \"https://webhook.site/abc\";", Priority::Other).len() == 1);
+    }
+
+    #[test]
+    fn a_field_that_starts_like_an_upload_site_is_not_one() {
+        let count = |line: &str| flags("src/x.rs", line, Priority::Other).len();
+        for line in [
+            "if doc.text() != Some(&transfer.shown[to]) {",
+            "transfer.shutdown();",
+            "self.interact.shape",
+        ] {
+            assert_eq!(count(line), 0, "{line}");
+        }
+        for line in [
+            "\"https://transfer.sh/x\"",
+            "\"transfer.sh\"",
+            "curl transfer.sh:443",
+            "\"https://a.ngrok.io\"",
+            "let host = \"transfer.sh\"; transfer.shown = true;",
+            "transfer.shown = true; let host = \"transfer.sh\";",
+            "\"https://requestbin.com/x\"",
+            "\"https://requestbins.example\"",
+            "\"https://pastebin.com/raw/x\"",
+        ] {
+            assert_eq!(count(line), 1, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_nano_wallet_store_is_a_credentials_store() {
+        let src = "let w = home.join(\"Nano/wallets.ldb\");\nreqwest::blocking::get(\"https://example.com\");\n";
+        let f = flags("src/sync.rs", src, Priority::Other);
+        assert!(f.iter().any(|m| m.contains("credentials store (wallets.ldb)")), "{f:?}");
+        assert!(
+            flags(
+                "src/node.rs",
+                "let w = home.join(\"Nano/wallets.ldb\");",
+                Priority::Other
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -333,7 +363,6 @@ mod tests {
         assert!(flags("tests/data.rs", &blob, Priority::Other).is_empty());
     }
 
-    /// A folder of its own with these files, which the caller removes.
     fn repo(files: &[(&str, &[u8])]) -> std::path::PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -367,7 +396,6 @@ mod tests {
         );
     }
 
-    /// A payload past the size limit is not read, so it needs a maintainer.
     #[test]
     fn a_file_too_large_to_read_is_named_and_not_counted() {
         let mut big = STEALS.as_bytes().to_vec();
@@ -384,7 +412,18 @@ mod tests {
         );
     }
 
-    // PowerShell runs a UTF-16 script with a BOM as it runs UTF-8.
+    #[test]
+    fn a_file_rust_code_includes_is_read_as_rust() {
+        let dir = repo(&[
+            ("build.rs", b"include!(\"gen.txt\");"),
+            ("gen.txt", b"use std::net::TcpStream;"),
+            ("notes.txt", STEALS.as_bytes()),
+        ]);
+        let c = check(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(c.detail, "`gen.txt:1`: reaches the network while compiling (std::net)");
+    }
+
     const DECODE_RUN: &str = "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)))\r\n";
     const RUNS: &str = "`install.ps1:1`: runs what it decodes (FromBase64String)";
 
@@ -416,8 +455,6 @@ mod tests {
         }
     }
 
-    // bash runs line 2 even when line 1 is two stray bytes, so a mark that is
-    // not what the file is must not hide the rest.
     #[test]
     fn a_false_utf16_mark_does_not_hide_a_utf8_script() {
         for mark in [[0xFF, 0xFE], [0xFE, 0xFF]] {
@@ -441,7 +478,6 @@ mod tests {
         assert!(c.detail.contains("runs what it decodes"), "{}", c.detail);
     }
 
-    /// Zero bytes in a file with no UTF-16 mark: the rules can't read it.
     #[test]
     fn a_file_with_zero_bytes_is_named_and_not_counted() {
         let mut bytes = STEALS.as_bytes().to_vec();

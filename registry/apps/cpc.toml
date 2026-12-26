@@ -1,0 +1,7 @@
+name = "cpc"
+repository = "https://github.com/kasper9n/cpc"
+description = "A calculator that reads text, units and conversions."
+category = "terminal"
+
+[packages]
+cargo = "cpc"

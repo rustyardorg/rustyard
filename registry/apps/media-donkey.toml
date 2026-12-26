@@ -1,0 +1,10 @@
+name = "Media Donkey"
+repository = "https://github.com/Spikesme/media_donkey"
+category = "data"
+gui = true
+icon = "https://raw.githubusercontent.com/Spikesme/media_donkey/HEAD/assets/icon.png"
+keywords = ["mp3", "id3", "tag editor", "duplicate finder", "music library", "cd ripper", "musicbrainz"]
+alternatives_to = [
+  { name = "mediamonkey", relation = "partial", notes = "Covers finding music on your drives, editing tags for many files at once, looking up tags online, finding duplicates, moving files into artist and album folders, ripping audio CDs and playing music with an equalizer. It has no saved playlists, podcasts, device sync, media server or CD burning, and plays video only in the system's default program. Keep MediaMonkey if you use those.", compared_on = "windows", checked = "2026-12-23" },
+  { name = "windows-media-player", relation = "partial", notes = "Plays music with a queue, shuffle, repeat and an equalizer, rips audio CDs to MP3, FLAC or WAV, and adds tag editing, online tag lookup and a duplicate finder. It does not play video itself, has no saved playlists, and cannot burn CDs or sync to a device. Keep Windows Media Player if you use those.", compared_on = "windows", checked = "2026-12-23" },
+]

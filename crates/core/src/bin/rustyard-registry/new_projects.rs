@@ -1,6 +1,3 @@
-//! Extra checks on a new project: how each release's files were made, and
-//! whether VirusTotal has scanned them before the project is first listed.
-
 use super::build::same_manifest;
 use super::reconcile::{Alerts, release_blocked, with_repo_facts};
 use super::release_files::offered_files;
@@ -10,14 +7,10 @@ use rustyard_core::registry::App;
 use rustyard_core::virustotal;
 use std::collections::BTreeMap;
 
-/// How a new project's offered files were made, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Provenance {
-    /// A person uploaded at least one of them.
     Person,
-    /// GitHub Actions uploaded every one.
     Actions,
-    /// GitHub attests the build of every one.
     Attested,
 }
 
@@ -40,10 +33,6 @@ fn provenance(app: &App) -> Option<Provenance> {
     })
 }
 
-/// A new project's new release is held, and the previous one offered, when
-/// its files were made less verifiably than the release Rustyard offered
-/// before: a hijacked account most easily ships malware by uploading it by
-/// hand, outside the project's own release workflow.
 pub(super) fn hold_weaker_releases(
     apps: &mut [App],
     before: &BTreeMap<String, App>,
@@ -79,20 +68,15 @@ pub(super) fn hold_weaker_releases(
         );
         alerts.add(
             app.id(),
-            format!("The registry keeps offering {old} until this is resolved."),
+            format!("Rustyard keeps offering {old} until this is resolved."),
         );
         *app = with_repo_facts(prev, app);
     }
 }
 
-/// VirusTotal requests one build may spend on new listings. The free key
-/// allows 4 a minute and 500 a day; listings past it wait for a later build.
+// EXTERNAL: VirusTotal's free key allows 4 requests a minute and 500 a day.
 pub(super) const SCAN_BUDGET: u32 = 72;
 
-/// A new project without the Verified build badge is listed only once
-/// VirusTotal has scanned its files: nothing shows they were built from the
-/// source the New app check read. Later releases are not scanned, since the
-/// key's daily limit does not cover them.
 pub(super) fn leave_out_unscanned_listings(
     apps: &mut Vec<App>,
     before: &BTreeMap<String, App>,
@@ -170,7 +154,9 @@ fn scan_offered(app: &App, vt: &mut dyn review::Scanner, budget: &mut u32) -> Sc
                 only_defender &= scan.only_defender();
                 flagged.push(format!("{} ({} of {} engines)", f.name, scan.flagged, scan.engines));
             }
-            review::Verdict::Pending | review::Verdict::Failed(_) => unscanned.push(f.name),
+            review::Verdict::Pending | review::Verdict::OutOfBudget | review::Verdict::Failed(_) => {
+                unscanned.push(f.name)
+            }
         }
     }
     Scans {
@@ -188,9 +174,6 @@ fn describe(p: Provenance) -> &'static str {
     }
 }
 
-/// Record which offered files of each new project GitHub has a build
-/// attestation for. A file the previous index (`before`) has an answer for
-/// keeps it, so only new files cost a request.
 pub(super) fn check_attestations(
     apps: &mut [App],
     before: &BTreeMap<String, App>,

@@ -1,0 +1,4 @@
+name = "Tidy"
+repository = "https://github.com/sts10/tidy"
+description = "Combines and cleans word lists, for example for passphrases."
+category = "terminal"
