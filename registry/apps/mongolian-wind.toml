@@ -1,0 +1,8 @@
+name = "Mongolian Wind"
+repository = "https://github.com/wawe-llc/mn-adv"
+description = "Playable Chapters 1-2 demo of Mongolian Wind: Chongzheng Academy, a multilingual historical visual novel powered by the open-source mn-adv Rust/Bevy engine with native vertical Traditional Mongolian typography."
+category = "games"
+icon = "https://raw.githubusercontent.com/wawe-llc/mn-adv/HEAD/examples/mongolian-wind-demo/icon.png"
+binaries = ["mn-adv"]
+gui = true
+keywords = ["visual-novel", "adv", "bevy", "mongolian", "story", "game-engine"]

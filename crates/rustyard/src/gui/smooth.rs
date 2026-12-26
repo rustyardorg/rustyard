@@ -31,10 +31,11 @@ impl Default for Glide {
 
 impl Glide {
     fn add(&mut self, px: f32, gap: Option<f32>) {
-        if self.left * px < 0.0 {
-            *self = Glide::default();
-        }
+        let before = self.left;
         self.left += px;
+        if before * self.left <= 0.0 {
+            self.speed = 0.0;
+        }
         self.span = match gap {
             Some(g) if g <= SEPARATE => (g * 2.0).clamp(SNAPPY, LONGEST),
             _ => SNAPPY,
@@ -177,6 +178,9 @@ impl<M, T, R: iced::advanced::Renderer> Widget<M, T, R> for Smooth<'_, M, T, R> 
                 let gap = state.notch.map(|n| now.saturating_duration_since(n).as_secs_f32());
                 state.notch = Some(now);
                 state.glide.add(y * NOTCH, gap);
+                if state.glide.done() {
+                    state.last = None;
+                }
                 shell.capture_event();
                 shell.request_redraw();
                 return;
@@ -322,10 +326,25 @@ mod tests {
     fn turning_the_wheel_back_goes_back() {
         let mut glide = Glide::default();
         glide.add(NOTCH, None);
-        glide.step(FRAME);
+        let mut moved = glide.step(FRAME);
         glide.add(-NOTCH, Some(0.05));
-        let moved: f32 = (0..60).map(|_| glide.step(FRAME)).sum();
+        glide.add(-NOTCH, Some(0.05));
+        moved += (0..60).map(|_| glide.step(FRAME)).sum::<f32>();
         assert!(glide.done() && (moved + NOTCH).abs() < 0.01, "moved {moved}");
+    }
+
+    #[test]
+    fn one_notch_the_wrong_way_does_not_throw_a_fast_scroll_back() {
+        let mut glide = Glide::default();
+        for _ in 0..4 {
+            glide.add(NOTCH, Some(0.02));
+        }
+        let mut steps = vec![glide.step(FRAME)];
+        glide.add(-NOTCH, Some(0.02));
+        steps.extend((0..60).map(|_| glide.step(FRAME)));
+        let moved: f32 = steps.iter().sum();
+        assert!(steps.iter().all(|step| *step >= 0.0), "{steps:?}");
+        assert!(glide.done() && (moved - 3.0 * NOTCH).abs() < 0.01, "moved {moved}");
     }
 
     #[test]

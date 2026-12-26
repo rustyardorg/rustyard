@@ -4,6 +4,7 @@ use super::validate::{select, validate, without_blocked};
 use rustyard_core::manifest::{Kind, Manifest, is_valid_icon};
 use rustyard_core::policy::{Policy, established, large, now_secs};
 use rustyard_core::registry::{self, App, Meta, RustShare};
+use rustyard_core::version::Named;
 use rustyard_core::{funding, github, net, parallel, version, virustotal};
 use std::path::Path;
 
@@ -126,6 +127,7 @@ pub(super) fn enrich(m: Manifest, policy: &Policy) -> Result<Option<Resolved>, S
             icon,
             unofficial: m.unofficial.clone(),
             keywords: m.keywords.clone(),
+            native_only: m.native_only(),
             partial_rust: share == RustShare::Partial,
             repo_id: (info.id != 0).then_some(info.id),
             owner_id: Some(info.owner.id),
@@ -195,7 +197,7 @@ struct Picked {
 fn pick_release(
     id: &str,
     latest: Option<github::Release>,
-    recent: impl FnOnce() -> Result<Vec<github::Release>, String>,
+    recent: impl Fn() -> Result<Vec<github::Release>, String>,
     policy: &Policy,
     report: &mut Vec<String>,
 ) -> Result<Picked, String> {
@@ -203,6 +205,21 @@ fn pick_release(
         return Ok(Picked::default());
     };
     let blocked = |r: &github::Release| policy.blocks_version(id, &r.tag_name).is_some();
+    let mut known = None;
+    let mut latest = latest;
+    if version::named(&latest.tag_name, id) == Named::Other {
+        let mut own = recent()?;
+        own.retain(|r| version::named(&r.tag_name, id) == Named::This);
+        own.sort_by(|a, b| version::compare(&b.tag_name, &a.tag_name));
+        if let Some(newest) = own.first() {
+            report.push(format!(
+                "{} names another program: following this app's own releases, {}",
+                latest.tag_name, newest.tag_name
+            ));
+            latest = newest.clone();
+            known = Some(own);
+        }
+    }
     if !blocked(&latest) {
         return Ok(Picked {
             release: Some(latest),
@@ -210,7 +227,11 @@ fn pick_release(
         });
     }
     report.push(format!("{} is blocked in security.toml", latest.tag_name));
-    match recent()?.into_iter().find(|r| !blocked(r)) {
+    let known = match known {
+        Some(own) => own,
+        None => recent()?,
+    };
+    match known.into_iter().find(|r| !blocked(r)) {
         Some(r) => {
             report.push(format!("offering {} instead", r.tag_name));
             Ok(Picked {
@@ -402,19 +423,19 @@ mod tests {
     }
 
     fn pick(policy: &Policy, latest: github::Release, recent: Vec<github::Release>) -> (Picked, bool) {
-        let mut asked = false;
+        let asked = std::cell::Cell::new(false);
         let picked = pick_release(
             "tool",
             Some(latest),
             || {
-                asked = true;
-                Ok(recent)
+                asked.set(true);
+                Ok(recent.clone())
             },
             policy,
             &mut Vec::new(),
         )
         .unwrap();
-        (picked, asked)
+        (picked, asked.get())
     }
 
     fn tag(p: &Picked) -> Option<&str> {
@@ -438,6 +459,27 @@ mod tests {
             vec![release("v2", OLD), release("v1", OLD)],
         );
         assert_eq!(tag(&p), Some("v1"));
+    }
+
+    #[test]
+    fn a_repository_with_several_programs_offers_the_apps_own_newest_release() {
+        let recent = || {
+            ["review/v1.3.0", "tool-kit-v3.0.0", "tool/v1.0.0", "tool/v1.0.1"]
+                .map(|tag| release(tag, NEW))
+                .to_vec()
+        };
+        let (p, asked) = pick(&Policy::default(), release("review/v1.3.0", NEW), recent());
+        assert_eq!((tag(&p), asked), (Some("tool/v1.0.1"), true));
+
+        let policy = Policy::parse(
+            "[[block]]\napp = \"tool\"\nversions = [\"tool/v1.0.1\"]\nreason = \"x\"\ndate = \"2026-12-17\"\n",
+        )
+        .unwrap();
+        let (p, _) = pick(&policy, release("review/v1.3.0", NEW), recent());
+        assert_eq!(tag(&p), Some("tool/v1.0.0"));
+
+        let (p, _) = pick(&Policy::default(), release("release-2", NEW), vec![release("v1", OLD)]);
+        assert_eq!(tag(&p), Some("release-2"));
     }
 
     #[test]

@@ -33,6 +33,32 @@ fn parse(tag: &str) -> Option<Parsed> {
     Some(Parsed { nums, pre })
 }
 
+/// Whose release a tag such as `tool/v1.2.0` or `tool-v1.2.0` names, in a repository that releases several programs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    This,
+    Other,
+    Nobody,
+}
+
+pub fn named(tag: &str, id: &str) -> Named {
+    const SEPARATORS: [char; 4] = ['/', '-', '_', '@'];
+    let own = tag
+        .get(..id.len())
+        .filter(|start| start.eq_ignore_ascii_case(id))
+        .and_then(|_| tag[id.len()..].strip_prefix(SEPARATORS))
+        .is_some_and(|rest| rest.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit()));
+    if own {
+        return Named::This;
+    }
+    let name = tag.split(|c: char| c.is_ascii_digit()).next().unwrap_or("");
+    if name.trim_end_matches('v').trim_end_matches(SEPARATORS).is_empty() {
+        Named::Nobody
+    } else {
+        Named::Other
+    }
+}
+
 pub fn display(tag: &str) -> &str {
     tag.strip_prefix('v').unwrap_or(tag)
 }
@@ -156,6 +182,19 @@ mod tests {
         assert!(!is_newer("1.0.0", "1.0.0+build-5"));
         assert_eq!(compare("1.0.0-rc.1+build5", "1.0.0-rc.1"), Ordering::Equal);
         assert!(is_newer("1.0.0-rc.2", "1.0.0-rc.1+build5"));
+    }
+
+    #[test]
+    fn a_tag_names_the_program_it_belongs_to() {
+        for tag in ["tool/v1.0.1", "tool-v2", "Tool-1.2", "tool@3.0"] {
+            assert_eq!(named(tag, "tool"), Named::This, "{tag}");
+        }
+        for tag in ["review/v1.3.0", "tool-kit-v1.0.1", "toolbox/v1", "nightly"] {
+            assert_eq!(named(tag, "tool"), Named::Other, "{tag}");
+        }
+        for tag in ["v1.2.3", "1.2.3", "2026-12-25"] {
+            assert_eq!(named(tag, "tool"), Named::Nobody, "{tag}");
+        }
     }
 
     #[test]

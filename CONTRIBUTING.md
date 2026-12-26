@@ -280,6 +280,8 @@ package = "gitui"
 
 Without `arches`, a pattern counts for every CPU of that system, which is right for universal macOS builds.
 
+When a release has no ARM file, Windows on ARM and Macs with Apple silicon get the x86-64 one, which runs under emulation. Set `emulation = false` under `[install.windows]` or `[install.macos]` when the app can't work that way, for example because it needs a graphics driver. Those computers then get no download.
+
 An override is the only source Rustyard uses on that system: if the release has no matching file, the install stops instead of trying package managers. Leave the override out when a package manager should be the fallback.
 
 ## Work on Rustyard
