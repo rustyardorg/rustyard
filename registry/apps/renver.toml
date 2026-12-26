@@ -1,9 +1,9 @@
 name = "Renver"
 repository = "https://github.com/zParik/Renver"
-description = "Instant replay for games, with a keystroke overlay, automatic clip compression and separate audio tracks. Windows, or Arch Linux with NVIDIA."
+description = "Instant replay for games, with a keystroke overlay, automatic clip compression and separate audio tracks. For Windows and Linux, with NVIDIA, AMD or Intel graphics."
 category = "productivity"
 alternatives_to = [
-  { name = "nvidia-app", relation = "partial", notes = "Covers Instant Replay. Missing: manual recording, Highlights, screenshots, HDR, game filters, the statistics overlay and driver updates. Keep NVIDIA App for those.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "nvidia-app", relation = "partial", notes = "Covers Instant Replay and recording from start to stop. Missing: Highlights, screenshots, HDR, game filters, the statistics overlay and driver updates. Keep NVIDIA App for those.", compared_on = "windows", checked = "2026-12-26" },
   { name = "medal", relation = "partial", notes = "Covers clipping with a hotkey, saved locally without an account. Missing: automatic clipping of game events, the editor, share links, screenshots and the mobile app. Keep Medal for those.", compared_on = "windows", checked = "2026-12-24" },
 ]
 icon = "https://raw.githubusercontent.com/zParik/Renver/HEAD/site/icon.png"
@@ -13,10 +13,11 @@ keywords = ["shadowplay", "clips", "clipping", "nvenc", "discord", "keystrokes"]
 
 [install.linux]
 type = "tar.gz"
-asset_pattern = "renver-*-x86_64-archlinux.tar.gz"
+asset_pattern = "renver-*-x86_64-linux.tar.gz"
 arches = ["x86_64"]
 
 [install.windows]
 type = "zip"
 asset_pattern = "renver-*-windows-x86_64.zip"
 arches = ["x86_64"]
+emulation = false
