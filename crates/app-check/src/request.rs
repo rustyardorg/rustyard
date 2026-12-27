@@ -140,6 +140,7 @@ mod tests {
             prompts: vec![vec![file("build.rs")], vec![file("src/main.rs")]],
             missed: missed.to_vec(),
             left_out: 0,
+            large: false,
         };
         let app = App {
             id: "tool".into(),

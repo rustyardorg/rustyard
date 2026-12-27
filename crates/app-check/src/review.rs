@@ -70,6 +70,8 @@ pub struct Coverage {
     pub files: usize,
     pub left_out: usize,
     pub missed: Vec<Missed>,
+    #[serde(default)]
+    pub large: bool,
 }
 
 impl From<&Collected> for Coverage {
@@ -78,6 +80,7 @@ impl From<&Collected> for Coverage {
             files: c.files().count(),
             left_out: c.left_out,
             missed: c.missed.clone(),
+            large: c.large,
         }
     }
 }
@@ -232,7 +235,14 @@ fn prompt(repo: &str, c: &Collected, part: usize, boundary: &str) -> String {
 }
 
 pub fn judge(r: &Review, c: &Coverage) -> Check {
-    let mut read = format!("Claude read {} files.", c.files);
+    let mut read = if c.large {
+        format!(
+            "A large app: Claude read its {} riskiest files, not all of it.",
+            c.files
+        )
+    } else {
+        format!("Claude read {} files.", c.files)
+    };
     if c.left_out > 0 {
         read.push_str(&format!(" {} ordinary files did not fit.", c.left_out));
     }
@@ -347,6 +357,7 @@ mod tests {
             }]],
             missed: missed.to_vec(),
             left_out: 0,
+            large: false,
         }
     }
 
@@ -395,6 +406,22 @@ mod tests {
     }
 
     #[test]
+    fn a_large_app_is_said_to_be_read_in_part() {
+        let mut clean = review(Verdict::Clean);
+        clean.findings.clear();
+        let mut part = read(&[missed("src/net.rs", Some("risky code"))]);
+        part.large = true;
+        let c = judge(&clean, &part);
+        assert_eq!(c.outcome, Outcome::Human);
+        assert!(
+            c.detail
+                .starts_with("A large app: Claude read its 1 riskiest files, not all of it."),
+            "{}",
+            c.detail
+        );
+    }
+
+    #[test]
     fn no_answer_at_all_is_not_clean() {
         assert_eq!(merge(Vec::new()).verdict, Verdict::Suspicious);
     }
@@ -409,6 +436,7 @@ mod tests {
             }]],
             missed: Vec::new(),
             left_out: 0,
+            large: false,
         };
         let client = anthropic::Client::builder().api_key("none").build().unwrap();
         let c = super::review(&client, "a/tool", huge).await;

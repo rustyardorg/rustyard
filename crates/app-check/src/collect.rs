@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 // EXTERNAL: Claude Haiku 5.5 counts about 2.5 characters of code a token, and a prompt over 100,000 tokens costs five times as much.
 pub const BUDGET: usize = 170_000;
 pub const PAID_PROMPTS: usize = 3;
-const MOST_PROMPTS: usize = 40;
+const WHOLE_APP_PROMPTS: usize = 10;
+const LARGE_APP_PROMPTS: usize = 4;
 const MAX_FILE: usize = 600_000;
 
 const RISKY: &[&str] = &[
@@ -183,6 +184,16 @@ const RISKY_NATIVE: &[&str] = &[
     "keylog",
     "LaunchAgents",
     "crontab",
+    "http.Client",
+    "std.net",
+    "std.posix.socket",
+    "std.process.Child",
+    "std.process.run",
+    "std.process.spawn",
+    "std.DynLib",
+    "Command.new",
+    "TcpStream",
+    "UdpSocket",
 ];
 
 const RISKY_CALLS: &[&str] = &[
@@ -254,6 +265,8 @@ pub struct Collected {
     pub prompts: Vec<Vec<File>>,
     pub missed: Vec<Missed>,
     pub left_out: usize,
+    #[serde(default)]
+    pub large: bool,
 }
 
 impl Collected {
@@ -279,6 +292,16 @@ impl Collected {
             }
         }
         kept
+    }
+
+    fn riskiest_of_a_large_app(mut self) -> Collected {
+        if self.prompts.len() > WHOLE_APP_PROMPTS {
+            self.large = true;
+            for f in self.prompts.split_off(LARGE_APP_PROMPTS).into_iter().flatten() {
+                self.leave(f);
+            }
+        }
+        self
     }
 
     fn leave(&mut self, f: File) {
@@ -327,7 +350,7 @@ pub fn collect(root: &Path, patches: &Patches) -> Collected {
             None => {}
         }
     }
-    fit(found, missed)
+    fit(found, missed).riskiest_of_a_large_app()
 }
 
 pub struct Sources {
@@ -363,7 +386,8 @@ fn read(root: &Path, rel: &Path, sources: &Sources) -> Option<Result<File, Misse
         Ok(bytes) => bytes,
         Err(e) => return Some(Err(Missed::new(path, e.to_string(), Some("unread file")))),
     };
-    let priority = ranked(base, rel, sources.is_rust(rel), &String::from_utf8_lossy(&bytes));
+    let rust = sources.is_rust(rel) || extension(rel) == "rt";
+    let priority = ranked(base, rel, rust, &String::from_utf8_lossy(&bytes));
     if bytes.len() > MAX_FILE {
         return Some(Err(Missed::new(path, "too large", priority.important())));
     }
@@ -425,6 +449,8 @@ fn is_native(rel: &Path) -> bool {
             | "asm"
             | "go"
             | "zig"
+            | "blood"
+            | "rt"
             | "cs"
             | "java"
             | "kt"
@@ -462,17 +488,16 @@ fn fit(mut found: Vec<File>, missed: Vec<Missed>) -> Collected {
         prompts: Vec::new(),
         missed,
         left_out: 0,
+        large: false,
     };
     for f in found {
         let size = f.text.len();
         if let Some(part) = used.iter().position(|used| used + size <= BUDGET) {
             used[part] += size;
             fitted.prompts[part].push(f);
-        } else if used.len() < MOST_PROMPTS {
+        } else {
             used.push(size);
             fitted.prompts.push(vec![f]);
-        } else {
-            fitted.leave(f);
         }
     }
     fitted
@@ -554,7 +579,9 @@ fn shipped(rel: &Path) -> Option<Priority> {
     let name = rel.file_name()?.to_string_lossy().to_lowercase();
     let installed = rel.components().any(|c| c.as_os_str() == "node_modules");
     if !installed
-        && (name == "package.json" || name == "tauri.toml" || (name.starts_with("tauri.") && name.contains(".conf.")))
+        && (matches!(name.as_str(), "package.json" | "build.zig" | "build.zig.zon")
+            || name == "tauri.toml"
+            || (name.starts_with("tauri.") && name.contains(".conf.")))
     {
         return Some(Priority::Build);
     }
@@ -1032,5 +1059,52 @@ mod tests {
         assert_eq!(paths(&c), [["src/a.rs"]]);
         assert_eq!((c.missed.len(), c.left_out), (0, 1));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn app_of(files: usize) -> Collected {
+        let big = "x".repeat(120_000);
+        let names: Vec<String> = (0..files).map(|n| format!("src/f{n:02}.rs")).collect();
+        let mut repo_files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), big.as_str())).collect();
+        let net = format!("use std::net::TcpStream;{big}");
+        repo_files[files - 1].1 = &net;
+        let dir = repo(&repo_files);
+        let c = collect(&dir, &Patches::default());
+        let _ = std::fs::remove_dir_all(dir);
+        c
+    }
+
+    #[test]
+    fn a_small_app_is_read_whole_and_a_large_one_from_its_riskiest_files() {
+        let small = app_of(WHOLE_APP_PROMPTS);
+        assert_eq!((small.prompts.len(), small.left_out, small.large), (10, 0, false));
+        let large = app_of(WHOLE_APP_PROMPTS + 1);
+        assert_eq!((large.prompts.len(), large.left_out, large.large), (4, 7, true));
+        assert_eq!(large.files().next().map(|f| f.path.as_str()), Some("src/f10.rs"));
+    }
+
+    #[test]
+    fn zig_blood_and_rattle_code_is_read_and_ranked() {
+        let dir = repo(&[
+            ("build.zig", "pub fn build() void {}"),
+            ("build.zig.zon", ".{}"),
+            ("src/fetch.zig", "var c: std.http.Client = .{};"),
+            ("src/plain.zig", "const a = 1;"),
+            ("src/run.blood", "Command.new(\"sh\")"),
+            ("src/plain.blood", "let a = 1"),
+            ("src/run.rt", "std::process::Command::new(\"sh\");"),
+            ("src/plain.rt", "fn a() {}"),
+        ]);
+        let c = collect(&dir, &Patches::default());
+        let _ = std::fs::remove_dir_all(dir);
+        let of = |path: &str| c.files().find(|f| f.path == path).map(|f| f.priority.clone());
+        for build in ["build.zig", "build.zig.zon"] {
+            assert_eq!(of(build), Some(Priority::Build), "{build}");
+        }
+        for risky in ["src/fetch.zig", "src/run.blood", "src/run.rt"] {
+            assert!(matches!(of(risky), Some(Priority::Risky(_))), "{risky}");
+        }
+        for plain in ["src/plain.zig", "src/plain.blood", "src/plain.rt"] {
+            assert_eq!(of(plain), Some(Priority::Other), "{plain}");
+        }
     }
 }

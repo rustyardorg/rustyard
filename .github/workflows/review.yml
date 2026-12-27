@@ -27,7 +27,7 @@ name: New app check
 #   the release tag. `collect` picks the files, so that the job with the key
 #   handles only their text. A file that matters and that nobody read goes to
 #   a maintainer.
-#   A job on a maintainer's computer has Claude read all of it: `source` leaves
+#   A job on a maintainer's computer has Claude read it: `source` leaves
 #   what to read in the `source-request` artifact, and the Source review
 #   workflow takes in the answers and runs `source` again. With the `merge`
 #   label and no such review, `source` reads the files that matter most itself,
