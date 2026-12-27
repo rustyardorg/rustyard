@@ -61,6 +61,7 @@ function simplify(node, defaultBranch) {
       at: c.createdAt,
       author: c.author?.login,
       bot: c.author?.__typename === "Bot",
+      team: TEAM.includes(c.authorAssociation),
     })),
     changesRequestedAt: node.latestReviews.nodes
       .filter((r) => r.state === "CHANGES_REQUESTED" && TEAM.includes(r.authorAssociation))
@@ -115,6 +116,12 @@ function authorSpokeLast(pr) {
   return !pr.teamAuthor && last?.author === pr.author && last.at > pr.pushedAt;
 }
 
+/** A maintainer wrote after the author's last word, about something the check still has open. */
+function teamAskedLast(pr, app) {
+  const last = pr.comments.filter((c) => !c.bot).at(-1);
+  return !pr.teamAuthor && last?.team === true && last.at > pr.pushedAt && app.open.length > 0;
+}
+
 /** The label a pull request should carry and why, or null to leave its labels alone. */
 function turn(pr) {
   const byHand = setByHand(pr);
@@ -123,13 +130,14 @@ function turn(pr) {
   if (pr.labels.includes("hold")) return { label: BLOCKED, why: "on hold" };
   if (pr.stacked) return { label: BLOCKED, why: "builds on another pull request" };
   if (pr.checks.some((c) => c.running)) return null;
+  const app = appCheck(pr);
+  if (app.waits && !pr.checks.some((c) => c.failed)) return { label: BLOCKED, why: "the New app check goes on by itself" };
   if (authorSpokeLast(pr)) return { label: MAINTAINER, why: "the author answered" };
 
   const fixer = pr.botAuthor ? MAINTAINER : AUTHOR;
   if (pr.conflict) return { label: fixer, why: "conflicts with the base branch" };
   if (pr.changesRequestedAt > pr.pushedAt) return { label: fixer, why: "changes requested" };
 
-  const app = appCheck(pr);
   const failed = pr.checks.filter((c) => c.failed).map((c) => c.name);
   if (failed.length > 0) {
     const stopped = app.onlyVirusTotal && failed.every((name) => name === "Verdict" || name === "verdict");
@@ -137,7 +145,7 @@ function turn(pr) {
       ? { label: BLOCKED, why: "stopped by VirusTotal" }
       : { label: fixer, why: `failed: ${failed.join(", ")}` };
   }
-  if (app.waits) return { label: BLOCKED, why: "VirusTotal is still analysing" };
+  if (teamAskedLast(pr, app)) return { label: fixer, why: "a maintainer asked for something" };
   if (app.asksAuthor) return { label: fixer, why: "the New app check asks the author for something" };
   return { label: MAINTAINER, why: READY };
 }

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { turn, latestChecks } = require("./turn.cjs");
 
 // workflows.yml runs only this file, so it brings the others along.
-for (const name of ["workflows", "checks", "summary", "ops", "dependabot"]) require(`./${name}.test.cjs`);
+for (const name of ["workflows", "checks", "summary", "ops", "dependabot", "suggestion"]) require(`./${name}.test.cjs`);
 
 const PUSHED = "2026-01-02T00:00:00Z";
 const BEFORE = "2026-01-01T00:00:00Z";
@@ -41,6 +41,24 @@ test("the New app check says whose turn it is", () => {
   assert.equal(says("nobody", "⏳ **Checking.**"), "blocked");
   const answer = { author: "ann", at: "2026-01-04T00:00:00Z", body: "Done" };
   assert.equal(label({ comments: [review("<!-- rustyard-review-turn: author -->"), answer] }), "waiting on maintainer");
+});
+
+test("a check that goes on by itself waits on nobody, also after a comment", () => {
+  const answer = { author: "ann", at: "2026-01-04T00:00:00Z", body: "Scan it again" };
+  const comments = [review("<!-- rustyard-review-turn: nobody -->"), answer];
+  assert.equal(label({ comments }), "blocked");
+  assert.equal(label({ comments, checks: failed("test") }), "waiting on maintainer");
+});
+
+test("what a maintainer asked for is the author's turn until the author answers", () => {
+  const report = review("<!-- rustyard-review-turn: maintainer -->", "| VirusTotal | 👀 One engine flags it. |");
+  const asks = { author: "bob", team: true, at: "2026-01-04T00:00:00Z", body: "Please report it" };
+  const answer = { author: "ann", at: "2026-01-05T00:00:00Z", body: "Done" };
+  assert.equal(label({ comments: [report, asks] }), "waiting on author");
+  assert.equal(label({ comments: [report, asks], teamAuthor: true }), "waiting on maintainer");
+  assert.equal(label({ comments: [report, asks, answer] }), "waiting on maintainer");
+  assert.equal(label({ comments: [report, { ...asks, team: false }] }), "waiting on maintainer");
+  assert.equal(label({ comments: [review("<!-- rustyard-review-turn: maintainer -->"), asks] }), "waiting on maintainer");
 });
 
 test("running checks leave the labels alone", () => {

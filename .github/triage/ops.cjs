@@ -12,7 +12,7 @@ const INDEX_HOURS = 12;
 const INDEX_FILES = ["index.json", "index.json.gz"];
 
 // These run too often to listen to, so only the schedule looks at them.
-const ON_SCHEDULE = ["Checks passed", "Dependabot merge", "New app recheck", "README pictures", "Thanks", "Whose turn"];
+const ON_SCHEDULE = ["App suggestions", "Checks passed", "Dependabot merge", "New app recheck", "README pictures", "Thanks", "Whose turn"];
 
 const hoursSince = (time, now) => (now - Date.parse(time)) / HOUR;
 

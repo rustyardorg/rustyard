@@ -1,0 +1,151 @@
+const MARK = "<!-- rustyard-suggestion: ";
+const WAITS = `${MARK}waits -->`;
+const READY = `${MARK}ready -->`;
+const TITLE = /^\s*app suggestion\b/i;
+const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
+const BOT = "github-actions[bot]";
+const BLOCKED = "blocked";
+const MIN_RUST = 30;
+const MIN_AGE_DAYS = 14;
+const DAY = 24 * 60 * 60 * 1000;
+const ADDRESS = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+)/gi;
+const PHONE = /\.(?:apk|aab|ipa)$/i;
+const BESIDE = /\.(?:idsig|sig|asc|minisig|sha\d+|md5|txt|json|ya?ml)$/i;
+
+/** What stops a listing of this repository now, in the words the person who suggested it reads. */
+function reasons(repo) {
+  if (!repo) return ["**Repository**: the address in the suggestion is not a public repository on GitHub. Edit it to correct the address."];
+  const found = [];
+  const { release } = repo;
+  const files = release?.files ?? [];
+  if (files.some((f) => PHONE.test(f)) && files.every((f) => PHONE.test(f) || BESIDE.test(f))) {
+    found.push("**Phone app**: Rustyard lists desktop and terminal apps, and the newest release only has files for phones.");
+  }
+  if (repo.archived) found.push("**Archived**: the repository is archived, so there will be no updates.");
+  if (repo.fork) found.push("**Fork**: this is a fork. Suggest the original project, or say here why the fork should be listed.");
+  if (!repo.license) found.push("**License**: GitHub finds no license in the repository. It needs a `LICENSE` file with an open source license.");
+  if (repo.license === "NOASSERTION") found.push("**License**: GitHub does not recognise the license. The unchanged text of an open source license in `LICENSE` solves that.");
+  if (repo.rustPercent < MIN_RUST || ![1, 2].includes(repo.rustRank)) {
+    found.push(
+      `**Rust**: ${repo.rustPercent}% of the code is Rust. A listing needs ${MIN_RUST}%, with Rust as the largest or second largest language. Zig, Blood and Rattle apps can be listed too: comment here if this is one.`,
+    );
+  }
+  if (!release) found.push("**Release**: there is no stable release on GitHub yet.");
+  else if (files.length === 0) found.push("**Release**: the newest release has no files to download.");
+  if (repo.ageDays < MIN_AGE_DAYS) {
+    found.push(`**New project**: the repository is ${repo.ageDays} days old. A suggestion goes on by itself when it is ${MIN_AGE_DAYS} days old.`);
+  }
+  return found;
+}
+
+function comment(repo, found) {
+  const name = repo ? ` \`${repo.fullName}\`` : "";
+  if (found.length === 0) {
+    return [READY, `Thanks for suggesting${name}! It meets the rules this check can look up. Next, a pull request is made for it, and the files are scanned there. You don't need to do anything.`].join("\n");
+  }
+  return [
+    WAITS,
+    `Thanks for suggesting${name}! It can't be listed yet:`,
+    "",
+    ...found.map((f) => `- ${f}`),
+    "",
+    "This is looked up again a few times a day, so you don't need to tell us when it changes. If something here is wrong, reply and it is read again.",
+  ].join("\n");
+}
+
+function address(issue) {
+  const rustyard = /^rustyardorg\/rustyard$/i;
+  for (const [, owner, name] of `${issue.title}\n${issue.body ?? ""}`.matchAll(ADDRESS)) {
+    const repo = name.replace(/\.+$/, "").replace(/\.git$/, "");
+    if (!rustyard.test(`${owner}/${repo}`)) return { owner, repo };
+  }
+  return null;
+}
+
+const missing = (error) => {
+  if (error.status !== 404) throw error;
+  return null;
+};
+
+async function lookUp(github, where, now) {
+  const data = await github.rest.repos.get(where).then((r) => r.data, missing);
+  if (!data) return null;
+  const at = { owner: data.owner.login, repo: data.name };
+  const release = await github.rest.repos.getLatestRelease(at).then((r) => r.data, missing);
+  const { data: sizes } = await github.rest.repos.listLanguages(at);
+  const ranked = Object.keys(sizes).sort((a, b) => sizes[b] - sizes[a]);
+  const total = Object.values(sizes).reduce((a, b) => a + b, 0);
+  return {
+    fullName: data.full_name,
+    archived: data.archived,
+    fork: data.fork,
+    license: data.license?.spdx_id ?? null,
+    rustPercent: Math.round((100 * (sizes.Rust ?? 0)) / (total || 1)),
+    rustRank: ranked.indexOf("Rust") + 1,
+    release: release && { files: release.assets.map((a) => a.name) },
+    ageDays: Math.floor((now - Date.parse(data.created_at)) / DAY),
+  };
+}
+
+/** The check's own comment, and whether people have taken the suggestion over. */
+function history(comments) {
+  const own = comments.find((c) => c.user?.login === BOT && c.body.startsWith(MARK));
+  return { own, byPeople: !own && comments.some((c) => c.user?.type !== "Bot" && TEAM.includes(c.author_association)) };
+}
+
+async function check({ github, repo, issue, listed, core, dryRun, now }) {
+  const issue_number = issue.number;
+  const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number, per_page: 100 });
+  const { own, byPeople } = history(comments);
+  if (byPeople) return core.info(`#${issue_number}: a maintainer answers this one.`);
+  const where = address(issue);
+  if (!where) return core.info(`#${issue_number}: it names no repository, so it is read on a maintainer's computer.`);
+  const app = await lookUp(github, where, now);
+  if (app && listed.has(app.fullName.toLowerCase())) return core.info(`#${issue_number}: ${app.fullName} is listed, so it asks for something else.`);
+  const found = reasons(app);
+  const body = comment(app, found);
+  core.info(`#${issue_number}: ${found.length === 0 ? "ready" : `waits: ${found.join(" ")}`}`);
+  if (dryRun || own?.body.replaceAll("\r\n", "\n") === body) return;
+  if (own) await github.rest.issues.updateComment({ ...repo, comment_id: own.id, body });
+  else await github.rest.issues.createComment({ ...repo, issue_number, body });
+  const blocked = issue.labels.some((l) => l.name === BLOCKED);
+  if (found.length > 0 && !blocked) await github.rest.issues.addLabels({ ...repo, issue_number, labels: [BLOCKED] });
+  if (found.length === 0 && blocked && own) {
+    await github.rest.issues.removeLabel({ ...repo, issue_number, name: BLOCKED }).catch(missing);
+  }
+}
+
+const isSuggestion = (issue) =>
+  !issue.pull_request && issue.state === "open" && TITLE.test(issue.title) && issue.user?.type !== "Bot" &&
+  !TEAM.includes(issue.author_association) && !issue.labels.some((l) => l.name === "hold");
+
+async function run({ github, context, core, listed, dryRun = false, now = Date.now() }) {
+  const { owner, repo: name } = context.repo;
+  const repo = { owner, repo: name };
+  const one = context.payload.issue;
+  const issues = one ? [one] : await github.paginate(github.rest.issues.listForRepo, { ...repo, state: "open", per_page: 100 });
+  let failed = 0;
+  for (const issue of issues.filter(isSuggestion)) {
+    try {
+      await check({ github, repo, issue, listed, core, dryRun, now });
+    } catch (error) {
+      failed += 1;
+      core.warning(`#${issue.number}: ${error.message}`);
+    }
+  }
+  if (failed > 0) core.setFailed(`${failed} suggestions could not be looked up.`);
+}
+
+/** The repositories in registry/apps, in lowercase. */
+function listedIn(folder) {
+  const { readdirSync, readFileSync } = require("node:fs");
+  const found = readdirSync(folder).filter((f) => f.endsWith(".toml"))
+    .map((f) => readFileSync(`${folder}/${f}`, "utf8").match(/^repository = "https:\/\/github\.com\/([^"]+?)\/?"/m)?.[1].toLowerCase());
+  return new Set(found.filter(Boolean));
+}
+
+module.exports = { reasons, comment, address, listedIn, run, WAITS, READY };
+
+if (require.main === module) {
+  process.stdout.write(JSON.stringify(reasons(JSON.parse(require("node:fs").readFileSync(0, "utf8")))));
+}

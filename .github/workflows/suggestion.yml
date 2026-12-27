@@ -1,0 +1,51 @@
+name: App suggestions
+
+# Answers each app suggestion at once with what stops a listing, from the rules
+# in .github/triage/suggestion.cjs, and corrects its one comment when the
+# repository changes (CONTRIBUTING.md#app-suggestions). It reads the issue and
+# the app's repository through the API, and runs main's code only.
+#
+# What it cannot decide is left to the job on a maintainer's computer, which
+# makes the pull request for a suggestion with nothing against it.
+on:
+  issues:
+    types: [opened, edited, reopened]
+  schedule:
+    - cron: "33 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only write in the log what would be posted
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: suggestion-${{ github.event.issue.number || 'all' }}
+
+jobs:
+  check:
+    name: Check
+    if: github.event_name != 'issues' || github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            .github/triage
+            registry/apps
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          script: |
+            const root = process.env.GITHUB_WORKSPACE;
+            const { listedIn, run } = require(`${root}/.github/triage/suggestion.cjs`);
+            await run({ github, context, core, listed: listedIn(`${root}/registry/apps`), dryRun: process.env.DRY_RUN === "true" });

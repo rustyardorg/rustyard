@@ -25,6 +25,19 @@ test("ready to merge needs both statuses green", () => {
   }
 });
 
+test("an app listing is ready for a maintainer only when the job has left it for a day", () => {
+  const listing = { turns: [waits(1, { labels: ["new app"] })] };
+  const hours = (n) => Date.parse("2026-01-02T00:00:00Z") + n * 60 * 60 * 1000;
+  assert.match(section({ ...listing, now: hours(23) }, "Ready to merge"), /\(0\)/);
+  assert.match(section({ ...listing, now: hours(25) }, "Ready to merge"), /#1\]/);
+  assert.match(section({ turns: [waits(1, { labels: ["enhancement"] })], now: hours(1) }, "Ready to merge"), /#1\]/);
+});
+
+test("a suggestion that waits for its project is not a maintainer's", () => {
+  const issue = { ...item(5), labels: { nodes: [{ name: "blocked" }] }, closedByPullRequestsReferences: { nodes: [] }, timelineItems: { nodes: [] } };
+  assert.match(section({ suggestions: [issue] }, "App suggestions without a pull request"), /\(0\)/);
+});
+
 test("a pull request that changes its own checks needs a decision until a maintainer accepts it", () => {
   const own = { turns: [waits(1, { passedWhy: OWN_CHECKS })] };
   assert.match(section(own, "Ready to merge"), /\(0\)/);

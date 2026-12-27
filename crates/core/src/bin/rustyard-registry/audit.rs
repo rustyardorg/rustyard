@@ -341,7 +341,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
          </details>\n{badges}",
         super::release_record::marker(&apps),
         super::known_points::marker(&apps),
-        whose_turn(status, outcome),
+        whose_turn(status, source_says(&apps, ON_HOLD)),
         head.trim_end(),
     );
     Some(Verdict {
@@ -398,10 +398,10 @@ impl Status {
     }
 }
 
-fn whose_turn(status: Status, outcome: Outcome) -> &'static str {
+fn whose_turn(status: Status, on_hold: bool) -> &'static str {
     match status {
         Status::YourTurn => "author",
-        Status::Checking if outcome == Outcome::Wait => "nobody",
+        Status::Checking if !on_hold => "nobody",
         _ => "maintainer",
     }
 }
@@ -413,18 +413,19 @@ fn is_a_judgement(c: &Check) -> bool {
         && !c.detail.starts_with(DRAFT)
 }
 
+fn source_says(apps: &[AppReview], start: &str) -> bool {
+    apps.iter()
+        .flat_map(|a| &a.checks)
+        .any(|c| c.name == SOURCE && c.detail.starts_with(start))
+}
+
 fn what_is_next(apps: &[AppReview], until: Option<&str>) -> String {
-    let source_says = |start: &str| {
-        apps.iter()
-            .flat_map(|a| &a.checks)
-            .any(|c| c.name == SOURCE && c.detail.starts_with(start))
-    };
     match until {
         Some(t) => format!(
             "VirusTotal is not done, and this check runs again on its own after {}.",
             readable(t)
         ),
-        None if source_says(ON_HOLD) => "A maintainer put the pull request on hold.".to_string(),
+        None if source_says(apps, ON_HOLD) => "A maintainer put the pull request on hold.".to_string(),
         None => "The source review comes next.".to_string(),
     }
 }
@@ -1706,7 +1707,7 @@ unlink("x") = 0
             (
                 source(Outcome::Human, "Not run yet: Claude reads the source."),
                 "⏳ **Checking.** You don't need to do anything. The source review comes next.",
-                "maintainer",
+                "nobody",
             ),
             (
                 source(Outcome::Human, "Not run: the pull request is on hold. It runs later."),

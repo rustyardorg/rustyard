@@ -4,6 +4,7 @@ const TITLE = "Maintainer summary";
 const BOT = "github-actions[bot]";
 const MOST_ROWS = 30;
 const OLDEST = 5;
+const JOB_HOURS = 24;
 const APP_CHECKS = [
   "Manifest", "Provenance", "Publisher", "VirusTotal", "Dependencies", "Red flags",
   "Source review", "Sandbox run", "Build match", "Packages",
@@ -14,7 +15,7 @@ const ISSUES = `query($owner: String!, $repo: String!) {
     alerts: issues(states: OPEN, labels: ["registry-alert"], first: 100) { nodes { number title url } }
     failing: issues(states: OPEN, labels: ["ops-alert"], first: 100) { nodes { number title url } }
     suggestions: issues(states: OPEN, labels: ["new app"], first: 100) { nodes {
-      number title url
+      number title url labels(first: 50) { nodes { name } }
       closedByPullRequestsReferences(first: 10) { nodes { state } }
       timelineItems(last: 50, itemTypes: [CROSS_REFERENCED_EVENT]) {
         nodes { ... on CrossReferencedEvent { source { ... on PullRequest { state } } } }
@@ -61,24 +62,28 @@ function section(title, rows) {
 }
 
 /** `turns` as turn.cjs returns them, `waiting` the commits with a run that waits for approval. */
-function render({ turns, waiting, alerts, failing, suggestions }) {
+function render({ turns, waiting, alerts, failing, suggestions, now = Date.now() }) {
   const row = (item) => `${link(item)} ${plain(item.title)}`;
   const ready = [];
   const decide = [];
+  const since = (pr) => pr.labeled.filter((e) => e.name === MAINTAINER).at(-1)?.at ?? pr.pushedAt;
+  const forTheJob = (pr) => pr.labels?.some((l) => ["new app", "registry"].includes(l)) && now - Date.parse(since(pr)) < JOB_HOURS * 60 * 60 * 1000;
   const mine = turns.filter(({ next }) => next?.label === MAINTAINER);
   for (const { pr, next } of mine) {
     const reason = decision(pr, next, waiting.has(pr.sha));
     if (reason) decide.push(`${row(pr)}: ${reason}`);
-    else if (pr.passed === "SUCCESS" && !waiting.has(pr.sha)) ready.push(row(pr));
+    else if (pr.passed === "SUCCESS" && !waiting.has(pr.sha) && !forTheJob(pr)) ready.push(row(pr));
   }
-  const since = (pr) => pr.labeled.filter((e) => e.name === MAINTAINER).at(-1)?.at ?? pr.pushedAt;
   const oldest = mine.map(({ pr }) => ({ pr, since: since(pr) })).sort((a, b) => a.since.localeCompare(b.since));
   const unanswered = suggestions.filter((issue) => {
+    if (issue.labels?.nodes.some((l) => l.name === "blocked")) return false;
     const pulls = [...issue.closedByPullRequestsReferences.nodes, ...issue.timelineItems.nodes.map((e) => e.source)];
     return !pulls.some((pull) => pull?.state === "OPEN");
   });
   return [
     "What needs a maintainer now. The Whose turn workflow writes this page, so an edit here is lost.",
+    "",
+    "A job on a maintainer's computer merges app listings that have been green for 12 hours. They are listed as ready here only when it has not merged them within a day.",
     "",
     ...section("Ready to merge", ready),
     ...section("Needs a decision", decide),
