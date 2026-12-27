@@ -27,6 +27,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FD5501?style=flat&labelColor=1C1411" alt="MIT license"></a>
 </p>
 
+<p align="center">
+  <b>English</b> ·
+  <a href="docs/readme/README.hi.md">हिन्दी</a> ·
+  <a href="docs/readme/README.ru.md">Русский</a> ·
+  <a href="docs/readme/README.zh-CN.md">简体中文</a>
+</p>
+
 <br>
 
 **Rustyard** is a free, open-source app store and package manager for applications written in Rust. Type the name of a program you already use, such as VS Code, grep or TeamViewer, and Rustyard shows the Rust alternatives (Zed, ripgrep, RustDesk), how closely each one replaces it, and what it can't do yet. One click installs it on Windows, macOS or Linux, checked against its published checksum. Think of it as an open-source alternative to the Mac App Store, Microsoft Store or Setapp, for software written in Rust.
