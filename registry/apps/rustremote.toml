@@ -1,6 +1,6 @@
 name = "RustRemote"
 repository = "https://github.com/ahmtozdmr/rustremote"
-description = "Remote connection manager for Windows with SSH, SFTP, RDP, VNC, serial and web tabs and an encrypted password vault."
+description = "Remote connection manager for Windows, with a beta for Ubuntu. Has SSH, SFTP, RDP, VNC, serial and web tabs and an encrypted password vault."
 category = "productivity"
 icon = "https://raw.githubusercontent.com/ahmtozdmr/rustremote/HEAD/src-tauri/icons/icon.png"
 gui = true
