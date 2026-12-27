@@ -106,7 +106,7 @@ Starte die App mit `rustyard`:
   <img src="../assets/app-dark.png" width="800" alt="Die Rustyard-App unter macOS. Über einer Reihe mit dem Titel „Faster versions of what you use“ steht ein Banner für Zed. Die Reihe zeigt Ersatz für Programme, die auf diesem Mac gefunden wurden: Zed für VS Code und Helix für Vim, als Partial markiert, sowie ripgrep für grep und eza für ls, als Direct markiert, jeweils mit der Schaltfläche Install oder Swap in. In der Seitenleiste stehen die Suche, Discover, Categories, Oxidize this Mac und My apps.">
 </picture>
 
-Alles, was die App kann, geht auch im Terminal. Die [Kommandozeilen-Ausgabe](../HOW-IT-WORKS.md#command-line) enthält nur den Terminal-Teil:
+Alles, was die App kann, geht auch im Terminal. Die [Kommandozeilen-Version](../HOW-IT-WORKS.md#command-line) enthält nur den Terminal-Teil:
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="../assets/cli-demo.png">
@@ -129,7 +129,7 @@ rustyard uninstall zed
 
 ### Nur die Kommandozeile
 
-Für Terminals, Server und Container gibt es eine Ausgabe ohne Fenster: dieselben Befehle, aber ohne die GPU- und Display-Bibliotheken gebaut. Unter Linux ist sie statisch gelinkt und läuft deshalb auf jeder Distribution, auch auf Alpine.
+Für Terminals, Server und Container gibt es eine Version ohne Fenster: dieselben Befehle, aber ohne die GPU- und Display-Bibliotheken gebaut. Unter Linux ist sie statisch gelinkt und läuft deshalb auf jeder Distribution, auch auf Alpine.
 
 ```bash
 curl -fsSL https://rustyard.store/install.sh | sh   # macOS und Linux
@@ -138,7 +138,7 @@ brew install rustyardorg/tap/rustyard-cli           # Homebrew
 ```
 
 > [!NOTE]
-> `rustyard update rustyard` aktualisiert diese Ausgabe. In der App ist derselbe Befehl schon enthalten, und unter Windows bietet `rustyard.exe` die vollständige Kommandozeile. [Mehr zur Kommandozeilen-Ausgabe](../INSTALL.md#command-line-only).
+> `rustyard update rustyard` aktualisiert diese Version. In der App ist derselbe Befehl schon enthalten, und unter Windows bietet `rustyard.exe` die vollständige Kommandozeile. [Mehr zur Kommandozeilen-Version](../INSTALL.md#command-line-only).
 
 ## Auf Rustyard aufbauen
 
