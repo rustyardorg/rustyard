@@ -259,3 +259,11 @@ fn proof_confirm_race_across_processes() {
         "healthy copies counted as crashes: parent {died}, child {child_saw}, failed mark {pinned:?}"
     );
 }
+
+#[test]
+fn a_renderer_the_user_chose_is_passed_on_to_opened_apps() {
+    assert!(Choice::User.own_variables().is_empty());
+    for own in [Choice::Dx12, Choice::Software { last_start_died: false }] {
+        assert_eq!(own.own_variables(), ["WGPU_BACKEND", "ICED_BACKEND"]);
+    }
+}

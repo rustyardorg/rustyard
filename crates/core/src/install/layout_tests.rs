@@ -594,3 +594,27 @@ fn czkawka_installs_its_terminal_program_and_not_its_window_app() {
         );
     }
 }
+
+#[test]
+fn a_registered_program_is_used_only_while_its_file_exists() {
+    let dir = crate::archive::tests::temp_dir("registered program");
+    let _cleanup = Cleanup(dir.clone());
+    let exe = dir.join("tool.exe");
+    fs::write(&exe, b"MZ").unwrap();
+    let path = exe.to_string_lossy();
+    assert_eq!(launch::existing_program(&path), Some(exe.clone()));
+    assert_eq!(launch::existing_program(&format!("\"{path}\"")), Some(exe.clone()));
+    assert_eq!(launch::existing_program(&dir.join("gone.exe").to_string_lossy()), None);
+    assert_eq!(launch::existing_program(""), None);
+}
+
+#[test]
+fn an_opened_app_does_not_inherit_the_variables_rustyard_set() {
+    let mut cmd = Command::new("tool");
+    launch::detach(&mut cmd, &["WGPU_BACKEND", "ICED_BACKEND"]);
+    let removed: Vec<_> = cmd.get_envs().collect();
+    assert_eq!(
+        removed,
+        [("ICED_BACKEND".as_ref(), None), ("WGPU_BACKEND".as_ref(), None)]
+    );
+}

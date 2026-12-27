@@ -869,7 +869,7 @@ impl Rustyard {
             }
             Message::Launch(id) => {
                 if let Some(r) = self.receipt(&id)
-                    && let Err(e) = install::launch(r, self.index.app(&id))
+                    && let Err(e) = install::launch(r, self.index.app(&id), crate::renderer::own_variables())
                 {
                     self.notify(e.to_string(), true);
                 }
