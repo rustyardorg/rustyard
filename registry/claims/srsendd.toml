@@ -1,0 +1,60 @@
+[end-to-end-encryption]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "End-to-end encrypted. If the devices cannot connect directly, a relay passes the data on and cannot read it."
+
+[no-account]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "Send files straight to another device. No cloud, no account."
+
+[works-offline]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "Works on the same Wi-Fi without internet, and between two cities."
+
+[peer-to-peer]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "The web app always uses a relay. The Android app and the terminal can connect directly, which is faster."
+note = "When two devices cannot reach each other directly, a relay passes the encrypted data on."
+
+[no-telemetry]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/PRIVACY.md"
+quote = "No account, no ads, no analytics, no crash reports."
+
+[web-ui]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "Web: open srsendd.com/app. Nothing to install."
+
+[mobile-app]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "Android: download the .apk from the latest release and open it."
+
+[self-hostable]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/README.md"
+quote = "Our relays are in Jakarta and Singapore, and you can run your own."
+
+[tui]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/CHANGELOG.md"
+quote = "A full screen for srsendd with no command in a terminal, replacing the small menu"
+
+[machine-readable-output]
+state = "yes"
+source = "author"
+evidence = "https://github.com/Sentrix-Group/srsendd/blob/76073c7a7def6a6bc5a2e68b475439a90d7c7554/docs/cli-output.md"
+quote = "--json prints one JSON object per line."

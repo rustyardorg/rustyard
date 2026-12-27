@@ -1,0 +1,14 @@
+name = "srsendd"
+repository = "https://github.com/Sentrix-Group/srsendd"
+category = "terminal"
+keywords = ["file transfer", "qr code", "lan", "offline", "resume", "relay"]
+alternatives_to = [
+  { name = "magic-wormhole", relation = "partial",
+    notes = "Sends files, folders and text from a terminal, directly when the two devices can reach each other and through a relay when they cannot, and also works on the same Wi-Fi without internet. Missing: the short code you can say aloud; you share a long ticket as a link or a QR code. It also carries no TCP or other streams. Keep magic-wormhole if you read the code over the phone or type it by hand. Compared from both projects' documentation, not by running them.",
+    compared_on = "linux",
+    checked = "2026-12-27" },
+  { name = "quick-share", relation = "partial",
+    notes = "Sends files between an Android phone and a computer, on the same Wi-Fi or over the internet. Missing: the list of nearby devices to tap; you share a link or a QR code. There is no desktop app with a window, on a computer it runs in a terminal or in the browser. Keep Quick Share if you want to pick a nearby device from the share menu. Compared from both projects' documentation, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+]
