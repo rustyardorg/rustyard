@@ -1,0 +1,10 @@
+name = "rustudio"
+repository = "https://github.com/rustudio-org/rustudio"
+icon = "https://raw.githubusercontent.com/rustudio-org/rustudio/HEAD/assets/icons/rustudio-512.png"
+category = "development"
+gui = true
+binaries = ["rustudio"]
+alternatives_to = [
+  { name = "roblox-studio", relation = "partial", notes = "Opens, edits, plays and publishes Roblox places, and also runs on Linux. Still early: some engine features games use are missing. Downloads Roblox Studio's built-in content on first launch. Compared from both projects' documentation, not by running them.", compared_on = "windows", checked = "2026-12-27" },
+]
+keywords = ["roblox", "luau", "game-development", "game-engine", "rojo"]

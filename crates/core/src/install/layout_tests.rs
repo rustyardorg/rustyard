@@ -120,6 +120,13 @@ fn launcher(category: &str, files: &[File]) -> (String, PathBuf, Cleanup) {
     (text, paths.apps.join("tool"), cleanup)
 }
 
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    data.extend(width.to_be_bytes());
+    data.extend(height.to_be_bytes());
+    data
+}
+
 fn icon_line(icon: &Path) -> String {
     format!("Icon={}", icon.to_string_lossy().replace('\\', "\\\\"))
 }
@@ -173,6 +180,85 @@ fn a_shipped_entry_may_quote_its_program_and_give_its_icon_as_a_file() {
             assert!(has_line(&text, &icon_line(&shown)), "{exec} {icon}: {text}");
             assert!(has_line(&text, "Categories=Office;"), "{exec} {icon}: {text}");
         }
+    }
+}
+
+#[test]
+fn an_icon_the_shipped_entry_names_is_found_outside_the_icon_theme() {
+    let entry = b"[Desktop Entry]\nExec=tool %u\nIcon=org.a.Tool\n";
+    for icon in ["extras/org.a.Tool.svg", "assets/org.a.Tool.png"] {
+        let (text, target, _cleanup) = launcher(
+            "system",
+            &[
+                ("tool", true, ELF),
+                ("extras/org.a.Tool.desktop", false, entry),
+                (icon, false, &png(256, 256)),
+                ("assets/other.svg", false, b"svg"),
+            ],
+        );
+        assert!(has_line(&text, &icon_line(&target.join(icon))), "{icon}: {text}");
+    }
+}
+
+#[test]
+fn a_picture_that_is_not_the_named_icon_is_not_used() {
+    let entry = b"[Desktop Entry]\nExec=tool\nIcon=tool\n";
+    let wide = png(1280, 720);
+    let square = png(256, 256);
+    for (path, data) in [
+        ("docs/tool.png", &wide[..]),
+        ("docs/tool.png", b"not a png"),
+        ("docs/usage.png", &square),
+        ("icons/tool-symbolic.svg", b"svg"),
+        ("icons/symbolic/tool.svg", b"svg"),
+    ] {
+        let (text, _, _cleanup) = launcher(
+            "system",
+            &[("tool", true, ELF), ("tool.desktop", false, entry), (path, false, data)],
+        );
+        assert!(!text.contains("Icon="), "{path}: {text}");
+    }
+}
+
+#[test]
+fn an_icon_in_the_theme_wins_over_one_elsewhere() {
+    let (text, target, _cleanup) = launcher(
+        "system",
+        &[
+            ("tool", true, ELF),
+            ("tool.desktop", false, b"[Desktop Entry]\nExec=tool\nIcon=tool\n"),
+            ("assets/tool.svg", false, b"svg"),
+            ("share/icons/hicolor/64x64/apps/tool.png", false, b"png"),
+        ],
+    );
+    let icon = target.join("share/icons/hicolor/64x64/apps/tool.png");
+    assert!(has_line(&text, &icon_line(&icon)), "{text}");
+}
+
+#[test]
+fn shipped_categories_may_leave_out_the_last_semicolon() {
+    let entry = b"[Desktop Entry]\nExec=tool\nCategories=AudioVideo;Player;Game\n";
+    let (text, _, _cleanup) = launcher("system", &[("tool", true, ELF), ("tool.desktop", false, entry)]);
+    assert!(has_line(&text, "Categories=AudioVideo;Player;Game;"), "{text}");
+}
+
+#[test]
+fn a_launcher_keeps_the_keywords_and_window_class_the_app_ships() {
+    let entry = b"[Desktop Entry]\nExec=tool\nKeywords=IRC;Chat\nStartupWMClass=org.a.Tool\n\
+        MimeType=text/plain;\n[Desktop Action new]\nKeywords=other;\n";
+    let (text, _, _cleanup) = launcher("system", &[("tool", true, ELF), ("tool.desktop", false, entry)]);
+    assert!(has_line(&text, "Keywords=IRC;Chat;"), "{text}");
+    assert!(has_line(&text, "StartupWMClass=org.a.Tool"), "{text}");
+    assert!(!text.contains("MimeType"), "{text}");
+}
+
+#[test]
+fn a_launcher_leaves_out_keywords_and_window_class_the_app_does_not_ship() {
+    let odd = b"[Desktop Entry]\nExec=tool\nKeywords=\nStartupWMClass=a\x07b\n";
+    let other = b"[Desktop Entry]\nExec=helper\nKeywords=x;\nStartupWMClass=helper\n";
+    for shipped in [&odd[..], other] {
+        let (text, _, _cleanup) = launcher("system", &[("tool", true, ELF), ("a.desktop", false, shipped)]);
+        assert!(!text.contains("Keywords") && !text.contains("StartupWMClass"), "{text}");
     }
 }
 
