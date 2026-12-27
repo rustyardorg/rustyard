@@ -71,3 +71,8 @@ owner_id = 373163261
 [[accept]]
 app = "oxmap-mcp"
 owner_id = 373163261
+
+[[block]]
+app = "rustystreams"
+reason = "The app has a security problem that is not fixed yet."
+date = "2026-12-27"
