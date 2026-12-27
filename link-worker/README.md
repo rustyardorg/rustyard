@@ -1,13 +1,23 @@
 # link.rustyard.store
 
-A Cloudflare Worker that gives contributors the `contributor` role on the Rustyard Discord, through Discord's [Linked Roles](https://docs.discord.com/developers/tutorials/configuring-app-metadata-for-linked-roles).
+A Cloudflare Worker that gives contributors their crew role on the Rustyard Discord, through Discord's [Linked Roles](https://docs.discord.com/developers/tutorials/configuring-app-metadata-for-linked-roles).
 
 ## What a member does
 
 1. Connect GitHub in Discord, under **User Settings > Connections**.
-2. In the Rustyard server, open the server's menu, choose **Linked Roles**, then **contributor**, and authorize.
+2. In the Rustyard server, open the server's menu, choose **Linked Roles**, then a role, and authorize.
 
-Discord gives the role to anyone with at least one merged pull request in `rustyardorg/rustyard`. The count is taken when the member links. Someone who links before their first merge links again afterwards.
+The role follows the number of merged pull requests in `rustyardorg/rustyard`:
+
+| Role | Merged pull requests |
+|---|---|
+| Deckhand | 1 |
+| Rigger | 3 |
+| Crane operator | 10 |
+| Foreman | 25 |
+| Harbourmaster | 50 |
+
+The count is taken when the member links, so they link again to move up. The same numbers are in `CREW` in `src/page.rs`, which tells members how far they are from the next role.
 
 ## How it works
 
@@ -54,8 +64,8 @@ npx wrangler dev
    ```
 
 6. In the application, set **General Information > Linked Roles Verification URL** to `https://link.rustyard.store`.
-7. Add the application to the server with the `bot` scope and no permissions.
-8. In the server, open **Server Settings > Roles > contributor > Links**, add the application as a requirement, and ask for 1 or more merged pull requests.
+7. Add the application to the server with the `bot` scope and no permissions. **Requires OAuth2 Code Grant** on the **Bot** page must be off, or Discord refuses.
+8. In the server, open **Server Settings > Roles**. For each role above, open **Links**, add the application as a requirement, and set its number of merged pull requests.
 
 ## Deploy
 
