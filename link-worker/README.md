@@ -41,12 +41,9 @@ npx wrangler dev
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application. Under **OAuth2**, add the redirect `https://link.rustyard.store/callback`.
 2. Put the application's ID in `DISCORD_CLIENT_ID` in `wrangler.jsonc` and deploy.
 3. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) with read access to public repositories and no other permission. When it expires, linking fails until it is replaced.
-4. Store both secrets. Each command asks for the value:
+4. In this repository's **Settings > Secrets and variables > Actions**, add the application's client secret as `LINK_DISCORD_CLIENT_SECRET` and the GitHub token as `LINK_GITHUB_TOKEN`. Then run the **Link Worker** workflow on `main` with **Deploy** ticked, which copies both to the Worker. Run it again after changing either one.
 
-   ```sh
-   npx wrangler secret put DISCORD_CLIENT_SECRET
-   npx wrangler secret put GITHUB_TOKEN
-   ```
+   With access to the Cloudflare account, `npx wrangler secret put DISCORD_CLIENT_SECRET` and `npx wrangler secret put GITHUB_TOKEN` set them directly. The next deploy replaces them with the repository's, if those exist.
 
 5. Tell Discord which number the role can ask for. This needs the bot token from the application's **Bot** page, once. The Worker never has it:
 
