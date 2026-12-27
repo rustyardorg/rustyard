@@ -1,5 +1,6 @@
 name = "srsendd"
 repository = "https://github.com/Sentrix-Group/srsendd"
+icon = "https://raw.githubusercontent.com/Sentrix-Group/srsendd/HEAD/assets/brand/logo.png"
 category = "terminal"
 keywords = ["file transfer", "qr code", "lan", "offline", "resume", "relay"]
 alternatives_to = [
