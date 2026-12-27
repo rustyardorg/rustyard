@@ -16,7 +16,7 @@
     "DISCORD_URL": "https://discord.com",
     "GITHUB_API_URL": "https://api.github.com",
     // The Discord application's public ID.
-    "DISCORD_CLIENT_ID": "1584715498598174874"
+    "DISCORD_CLIENT_ID": "1586665519157616703"
   },
   "ratelimits": [
     { "name": "RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
