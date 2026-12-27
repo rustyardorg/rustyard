@@ -234,6 +234,8 @@ fn prompt(repo: &str, c: &Collected, part: usize, boundary: &str) -> String {
     p
 }
 
+pub const IMPORTANT_NOT_READ: &str = "Important and not read:";
+
 pub fn judge(r: &Review, c: &Coverage) -> Check {
     let mut read = if c.large {
         format!(
@@ -275,16 +277,10 @@ pub fn judge(r: &Review, c: &Coverage) -> Check {
             if !ordinary.is_empty() {
                 worth_knowing.push(format!("It could not read {}.", unread(&ordinary, 4)));
             }
-            let outcome = if !important.is_empty() {
-                worth_knowing.insert(
-                    0,
-                    format!(
-                        "A maintainer looks at what it could not read: {}.",
-                        unread(&important, 12)
-                    ),
-                );
-                Outcome::Human
-            } else if worth_knowing.is_empty() {
+            if !important.is_empty() {
+                worth_knowing.insert(0, format!("{IMPORTANT_NOT_READ} {}.", unread(&important, 12)));
+            }
+            let outcome = if worth_knowing.is_empty() {
                 Outcome::Pass
             } else {
                 Outcome::Noted
@@ -294,10 +290,7 @@ pub fn judge(r: &Review, c: &Coverage) -> Check {
                 .chain(worth_knowing)
                 .collect::<Vec<_>>()
                 .join(" ");
-            Check {
-                acceptable: outcome == Outcome::Human,
-                ..Check::new(SOURCE, outcome, detail)
-            }
+            Check::new(SOURCE, outcome, detail)
         }
     }
 }
@@ -412,7 +405,7 @@ mod tests {
         let mut part = read(&[missed("src/net.rs", Some("risky code"))]);
         part.large = true;
         let c = judge(&clean, &part);
-        assert_eq!(c.outcome, Outcome::Human);
+        assert_eq!(c.outcome, Outcome::Noted);
         assert!(
             c.detail
                 .starts_with("A large app: Claude read its 1 riskiest files, not all of it."),
@@ -440,7 +433,7 @@ mod tests {
         };
         let client = anthropic::Client::builder().api_key("none").build().unwrap();
         let c = super::review(&client, "a/tool", huge).await;
-        assert_eq!((c.outcome, c.acceptable), (Outcome::Human, false));
+        assert_eq!(c.outcome, Outcome::Human);
         assert!(c.detail.starts_with("Not reviewed"), "{}", c.detail);
     }
 
@@ -514,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unread_important_file_needs_a_maintainer() {
+    fn an_unread_important_file_is_named_and_does_not_stop_it() {
         let mut r = review(Verdict::Clean);
         r.findings.clear();
         r.notes.push(note("runs programs the person picks"));
@@ -523,12 +516,12 @@ mod tests {
             missed("build.rs", Some("build file or script")),
         ];
         let c = judge(&r, &read(&files));
-        assert_eq!((c.outcome, c.acceptable), (Outcome::Human, true));
+        assert_eq!(c.outcome, Outcome::Noted);
         assert_eq!(
             c.detail,
-            "Claude read 1 files. A file finder. A maintainer looks at what it could not read: 1 file: \
-             'build.rs' (build file or script, over the budget). Worth knowing: 'src/load.rs:3': runs programs the \
-             person picks. It could not read 1 file: 'src/table.rs' (over the budget)."
+            "Claude read 1 files. A file finder. Important and not read: 1 file: 'build.rs' (build file or script, \
+             over the budget). Worth knowing: 'src/load.rs:3': runs programs the person picks. It could not read 1 \
+             file: 'src/table.rs' (over the budget)."
         );
 
         let many: Vec<Missed> = (0..14).map(|i| missed(&format!("{i}.sh"), Some("script"))).collect();
@@ -540,7 +533,7 @@ mod tests {
         );
 
         let suspicious = judge(&review(Verdict::Suspicious), &read(&files));
-        assert_eq!((suspicious.outcome, suspicious.acceptable), (Outcome::Human, false));
+        assert_eq!(suspicious.outcome, Outcome::Human);
         assert!(
             suspicious.detail.contains("'build.rs' (build file or script"),
             "{}",

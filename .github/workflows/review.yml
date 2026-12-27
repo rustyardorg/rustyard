@@ -25,8 +25,8 @@ name: New app check
 #   the crates in its programs compared with that source.
 # - collect and source: Claude reading its source and those copies' changes at
 #   the release tag. `collect` picks the files, so that the job with the key
-#   handles only their text. A file that matters and that nobody read goes to
-#   a maintainer.
+#   handles only their text. A file that matters and that nobody read is
+#   named in the comment, and does not stop the app.
 #   A job on a maintainer's computer has Claude read it: `source` leaves
 #   what to read in the `source-request` artifact, and the Source review
 #   workflow takes in the answers and runs `source` again. With the `merge`
@@ -37,9 +37,9 @@ name: New app check
 #   not when the pull request is a draft or on `hold` as the check starts.
 # - sandbox: its Linux programs run with --help, --version and no
 #   arguments, with no network and fake credentials, under strace.
-# - verdict: one comment with every check. The job fails only when a check
-#   fails (❌). When a maintainer decides (👀), its comment and the
-#   `waiting on maintainer` label say so.
+# - verdict: one comment. Its first line is the status (✅ Ready, ⏳ Checking,
+#   ✏️ Your turn or ⛔ Stopped) with what the author has to do, and every check
+#   is folded below. The job fails only when a check fails (❌).
 # - gate: sets the `Malware check` status on every pull request, which main
 #   requires before a merge. It passes when no app needs a check, when the
 #   verdict passed, or when Claude found nothing suspicious and a maintainer

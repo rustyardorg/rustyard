@@ -32,8 +32,6 @@ pub struct Check {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub acceptable: bool,
 }
 
 impl Check {
@@ -43,7 +41,6 @@ impl Check {
             outcome,
             detail: detail.into(),
             until: None,
-            acceptable: false,
         }
     }
 }
@@ -144,6 +141,7 @@ fn advise_only(c: &mut Check) {
 
 pub const MARKER: &str = "<!-- rustyard-review -->";
 pub const RECHECK: &str = "<!-- rustyard-review-recheck: ";
+const TURN: &str = "<!-- rustyard-review-turn: ";
 
 fn later_checks(app: &AppReview) -> impl Iterator<Item = &'static str> + use<> {
     let downloads = app.target.as_ref().is_some_and(|t| !t.files.is_empty());
@@ -211,7 +209,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
         .iter()
         .flat_map(|a| &a.checks)
         .filter(|c| c.name == SOURCE)
-        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted) || auto && c.acceptable);
+        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted));
     let cleared = source_clean
         && apps.iter().flat_map(|a| &a.checks).all(|c| match c.outcome {
             Outcome::Pass | Outcome::Noted | Outcome::Unproven => true,
@@ -240,41 +238,55 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
     } else {
         "A maintainer merges it, or adds the `merge` label to merge it once CI passes.".to_string()
     };
-    let head = match outcome {
-        Outcome::Pass => format!("✅ Every check passed. {merges}"),
-        Outcome::Noted | Outcome::Unproven if not_scanned.is_empty() => format!(
-            "✅ Every check that decides passed. {merges} \
-             ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
+    let status = apps
+        .iter()
+        .flat_map(|a| &a.checks)
+        .map(Status::of)
+        .max()
+        .unwrap_or(Status::Ready);
+    let accepted = auto && cleared && outcome == Outcome::Human;
+    let status = if accepted { Status::Ready } else { status };
+    let mut head = match status {
+        Status::Ready => format!("✅ **Ready.** {NOTHING_TO_DO} {merges}"),
+        Status::Checking => format!(
+            "⏳ **Checking.** {NOTHING_TO_DO} {}",
+            what_is_next(&apps, until.as_deref())
         ),
-        Outcome::Noted | Outcome::Unproven => format!(
-            "✅ Every check that ran and decides passed. VirusTotal was not asked about {}. {merges} \
-             ⚠️ marks what is worth knowing, and ➖ what was not checked or could not be confirmed: neither stops the \
-             listing.",
-            not_scanned.join(", ")
+        Status::Unfinished => format!(
+            "⏳ **Checking.** {NOTHING_TO_DO} A maintainer finishes this part:\n\n{}",
+            reasons(&apps, Status::Unfinished)
         ),
-        Outcome::Human if auto && cleared => format!(
-            "👀 A maintainer added the `merge` label, which accepts these, so it merges once CI passes:\n\n{}",
-            reasons(&apps, outcome)
+        Status::YourTurn => format!(
+            "✏️ **Your turn{}.** This is left before the app can be listed:\n\n{}",
+            mention(&apps),
+            reasons(&apps, Status::YourTurn)
         ),
-        Outcome::Wait => match &until {
-            Some(t) => format!("⏳ Not yet: this check runs again on its own after {t}."),
-            None => "⏳ Not yet: a maintainer can re-run this check later.".to_string(),
-        },
-        Outcome::Human if !others.is_empty() => {
-            format!("👀 A maintainer decides on:\n\n{}\n{merges}", reasons(&apps, outcome))
-        }
-        Outcome::Human => format!("👀 A maintainer decides on:\n\n{}", reasons(&apps, outcome)),
-        Outcome::Fail => format!(
-            "❌ Not ready to merge:\n\n{}\nA maintainer will look at it with you.",
-            reasons(&apps, outcome)
+        Status::Stopped => format!(
+            "⛔ **Stopped{}.** The app is not listed while this stands:\n\n{}",
+            mention(&apps),
+            reasons(&apps, Status::YourTurn)
         ),
     };
-    let head = match &until {
-        Some(t) if outcome == Outcome::Human => {
-            format!("{head}\nVirusTotal is not done, so this check runs again after {t}.")
-        }
-        _ => head,
-    };
+    if accepted {
+        head.push_str(&format!(
+            " A maintainer accepted this with the `merge` label:\n\n{}",
+            reasons(&apps, Status::Unfinished)
+        ));
+    } else if status == Status::Ready && !not_scanned.is_empty() {
+        head.push_str(&format!(" VirusTotal was not asked about {}.", not_scanned.join(", ")));
+    }
+    if status >= Status::YourTurn && apps.iter().flat_map(|a| &a.checks).any(is_a_judgement) {
+        head.push_str("\nIf this is wrong, reply here, and a maintainer decides.\n");
+    }
+    if status > Status::Ready && !others.is_empty() {
+        head.push_str(&format!("\n\n{merges}\n"));
+    }
+    if let Some(t) = until.as_deref().filter(|_| status > Status::Checking) {
+        head.push_str(&format!(
+            "\nVirusTotal is not done, so this check runs again after {}.\n",
+            readable(t)
+        ));
+    }
     let mut body = String::new();
     for app in &apps {
         body.push_str(&app.markdown);
@@ -301,7 +313,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
         }
         body.push_str(&maker_help(app));
     }
-    let badges = if outcome <= Outcome::Unproven {
+    let badges = if status == Status::Ready {
         badges(&apps)
     } else {
         String::new()
@@ -311,14 +323,16 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
         .map(|t| format!("{RECHECK}{t} -->\n"))
         .unwrap_or_default();
     let comment = format!(
-        "{MARKER}\n{recheck}{}## New app check\n\n{head}\n\n{body}{badges}---\n\
-         To run the check again, for example after a new release, a maintainer adds the `recheck` label. \
-         A push that changes no manifest does not run it again.\n\n\
-         Each new app is checked before it is listed: how its files were built, what its source does, \
-         what it does when it runs, which packages it names and who publishes it. VirusTotal scans the files of new \
-         projects, and files without proof of coming from the project's own CI. \
-         [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n",
-        super::release_record::marker(&apps)
+        "{MARKER}\n{recheck}{}{TURN}{} -->\n## New app check\n\n{}\n\n\
+         <details><summary>What was checked</summary>\n\n{body}\
+         ⚠️ is worth knowing and ➖ could not be confirmed: neither stops the listing.\n\n\
+         A new release is checked on its own, usually within a few hours. A maintainer adds the `recheck` label to run \
+         the check again before that. A push that changes no manifest does not run it again.\n\n\
+         [How a new app is checked](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n\n\
+         </details>\n{badges}",
+        super::release_record::marker(&apps),
+        whose_turn(status, outcome),
+        head.trim_end(),
     );
     Some(Verdict {
         comment,
@@ -343,43 +357,157 @@ fn by_hand(others: &[String]) -> String {
     )
 }
 
-fn reasons(apps: &[AppReview], outcome: Outcome) -> String {
+const NOTHING_TO_DO: &str = "You don't need to do anything.";
+const DRAFT: &str = "Not run: the pull request is a draft.";
+const ON_HOLD: &str = "Not run: the pull request is on hold.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Status {
+    Ready,
+    Checking,
+    Unfinished,
+    YourTurn,
+    Stopped,
+}
+
+impl Status {
+    fn of(c: &Check) -> Status {
+        use super::review::VIRUSTOTAL;
+        let says = |start: &str| c.detail.starts_with(start);
+        match (c.outcome, c.name.as_str()) {
+            (Outcome::Pass | Outcome::Noted | Outcome::Unproven, _) => Status::Ready,
+            (Outcome::Wait, VIRUSTOTAL) if c.until.is_none() => Status::YourTurn,
+            (Outcome::Wait, _) => Status::Checking,
+            (_, SOURCE) if says("Not run yet: ") || says("Not run: another check") || says(ON_HOLD) => Status::Checking,
+            (_, SOURCE) if says(DRAFT) => Status::YourTurn,
+            (_, SOURCE) if says("Not ") || says("Did not run") || says("No source files") => Status::Unfinished,
+            (Outcome::Human, VIRUSTOTAL) if says("Not scanned") => Status::Unfinished,
+            (_, SOURCE | VIRUSTOTAL) => Status::Stopped,
+            _ => Status::YourTurn,
+        }
+    }
+}
+
+fn whose_turn(status: Status, outcome: Outcome) -> &'static str {
+    match status {
+        Status::YourTurn => "author",
+        Status::Checking if outcome == Outcome::Wait => "nobody",
+        _ => "maintainer",
+    }
+}
+
+fn is_a_judgement(c: &Check) -> bool {
+    Status::of(c) >= Status::YourTurn
+        && matches!(c.outcome, Outcome::Human | Outcome::Fail)
+        && c.name != super::review::MANIFEST
+        && !c.detail.starts_with(DRAFT)
+}
+
+fn what_is_next(apps: &[AppReview], until: Option<&str>) -> String {
+    let source_says = |start: &str| {
+        apps.iter()
+            .flat_map(|a| &a.checks)
+            .any(|c| c.name == SOURCE && c.detail.starts_with(start))
+    };
+    match until {
+        Some(t) => format!(
+            "VirusTotal is not done, and this check runs again on its own after {}.",
+            readable(t)
+        ),
+        None if source_says(ON_HOLD) => "A maintainer put the pull request on hold.".to_string(),
+        None => "The source review comes next.".to_string(),
+    }
+}
+
+fn readable(time: &str) -> String {
+    match time.get(..16) {
+        Some(minute) if time.ends_with('Z') => format!("{} UTC", minute.replace('T', " ")),
+        _ => plain(time),
+    }
+}
+
+fn login(app: &AppReview) -> Option<&str> {
+    app.maker.as_deref().filter(|l| super::review::is_login(l))
+}
+
+fn mention(apps: &[AppReview]) -> String {
+    apps.iter()
+        .filter(|a| a.checks.iter().any(|c| Status::of(c) >= Status::YourTurn))
+        .find_map(login)
+        .map(|l| format!(", @{l}"))
+        .unwrap_or_default()
+}
+
+fn reasons(apps: &[AppReview], from: Status) -> String {
     apps.iter()
         .flat_map(|a| a.checks.iter().map(move |c| (a, c)))
-        .filter(|(_, c)| c.outcome == outcome)
+        .filter(|(_, c)| Status::of(c) >= from)
         .map(|(a, c)| {
             let app = if apps.len() > 1 {
                 format!(" (`{}`)", plain(&a.id))
             } else {
                 String::new()
             };
-            format!("- **{}**{app}: {}\n", c.name, one_line(&c.detail))
+            let to_do = to_do(c).map(|t| format!("  **Do this:** {t}\n")).unwrap_or_default();
+            let line_break = if to_do.is_empty() { "" } else { "\\" };
+            format!("- **{}**{app}: {}{line_break}\n{to_do}", c.name, in_short(c))
         })
         .collect()
 }
 
+fn in_short(c: &Check) -> String {
+    let detail = one_line(&c.detail);
+    if c.name != super::review::VIRUSTOTAL {
+        return detail;
+    }
+    match detail.match_indices(". ").nth(1) {
+        Some((at, _)) => detail[..=at].to_string(),
+        None => detail,
+    }
+}
+
+fn to_do(c: &Check) -> Option<&'static str> {
+    if Status::of(c) < Status::YourTurn {
+        return None;
+    }
+    Some(match c.name.as_str() {
+        super::review::VIRUSTOTAL if c.outcome == Outcome::Wait => return None,
+        super::review::VIRUSTOTAL => {
+            "ask each vendor to review the file (for Microsoft Defender, \
+             [submit it here](https://www.microsoft.com/en-us/wdsi/filesubmission)), and write here when you have. \
+             A new release is checked on its own."
+        }
+        SOURCE if c.detail.starts_with(DRAFT) => {
+            "mark the pull request as ready for review. The source is read after that."
+        }
+        SOURCE => "reply here with why it is safe, or remove it and make a new release, which is checked on its own.",
+        super::package_names::PACKAGES => {
+            "correct the name in the manifest, or link to this repository from the package's own page."
+        }
+        super::source_commit::SOURCE_COMMIT => {
+            "make a new release whose files are built from its own tag. It is checked on its own."
+        }
+        _ => "correct the manifest and push it here. The check then runs again.",
+    })
+}
+
 fn maker_help(app: &AppReview) -> String {
-    let Some(login) = app.maker.as_deref().filter(|l| super::review::is_login(l)) else {
+    let Some(login) = login(app) else {
         return String::new();
     };
     let tips: Vec<String> = app
         .checks
         .iter()
-        .filter(|c| c.outcome > Outcome::Pass && c.outcome != Outcome::Wait)
+        .filter(|c| matches!(c.outcome, Outcome::Noted | Outcome::Unproven))
         .filter(|c| !c.detail.starts_with("Not run") && !c.detail.starts_with("Did not run"))
-        .filter_map(|c| tip(&c.name, c.outcome).map(|t| format!("- **{}:** {t}\n", c.name)))
+        .filter_map(|c| tip(&c.name).map(|t| format!("- **{}:** {t}\n", c.name)))
         .collect();
     if tips.is_empty() {
         return String::new();
     }
-    let who_decides = if app.checks.iter().all(|c| c.outcome <= Outcome::Unproven) {
-        "It is listed either way, and the badge follows each release."
-    } else {
-        "A maintainer still decides."
-    };
     format!(
-        "#### @{login}, you make `{}`: what would help it pass\n\n{}\n\
-         {who_decides} When you change something, make a new release: the check reads the release Rustyard installs.\n\n",
+        "#### @{login}, you make `{}`: what you can improve if you want to\n\n{}\n\
+         None of this stops the listing. The badge follows each release.\n\n",
         plain(&app.id),
         tips.concat()
     )
@@ -391,24 +519,18 @@ fn unproven_build(app: &AppReview) -> bool {
         .any(|c| c.name == super::review::PROVENANCE && c.outcome == Outcome::Unproven)
 }
 
-fn tip(check: &str, outcome: Outcome) -> Option<&'static str> {
-    use super::review::{PROVENANCE, VIRUSTOTAL};
+fn tip(check: &str) -> Option<&'static str> {
     Some(match check {
-        PROVENANCE => {
+        super::review::PROVENANCE => {
             "build the release files in GitHub Actions and attest them with \
              [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance), \
              so anyone can check they were built from this source. Rustyard then shows the **Verified build** badge."
-        }
-        VIRUSTOTAL if outcome >= Outcome::Human => {
-            "if an engine flags a file by mistake, ask that vendor to review it \
-             (for Microsoft Defender, [submit the file](https://www.microsoft.com/en-us/wdsi/filesubmission))."
         }
         DEPENDENCIES => {
             "update or replace the crates named above, or build from crates.io releases instead of \
              copies Rustyard cannot compare with them."
         }
         FLAGS => "each one is a pattern malware uses. Remove it if you can; if the app needs it, say why here.",
-        SOURCE => "each finding names a file and line. Fix what you can, or reply here with why it is safe.",
         SANDBOX => {
             "make `--help` and `--version` print and exit, without using the network, starting other \
              programs or writing outside the app's own folders."
@@ -440,8 +562,9 @@ fn badges(apps: &[AppReview]) -> String {
         return String::new();
     }
     format!(
-        "### After the merge\n\nOnce the site updates, the app's page is on rustyard.store. \
-         If you make it, add this badge to its README so your users find it there:\n\n```markdown\n{lines}```\n\n"
+        "\n<details><summary>After the merge: a badge for the app's README</summary>\n\n\
+         Once the site updates, the app's page is on rustyard.store. \
+         If you make it, add this badge so your users find it there:\n\n```markdown\n{lines}```\n\n</details>\n"
     )
 }
 
@@ -901,17 +1024,19 @@ mod tests {
         let v = verdict(vec![flagged()], passed("tool"), true).unwrap();
         assert_eq!(v.outcome, Outcome::Human);
         assert!(
-            v.comment.contains("which accepts these, so it merges once CI passes"),
+            v.comment.contains(
+                "✅ **Ready.** You don't need to do anything. It merges once CI passes. A maintainer accepted"
+            ),
             "{}",
             v.comment
         );
         let v = verdict(vec![flagged()], passed("tool"), false).unwrap();
-        assert!(v.comment.contains("A maintainer decides on"), "{}", v.comment);
+        assert!(v.comment.contains("⛔ **Stopped.**"), "{}", v.comment);
         let mut parts = passed("tool");
         parts.retain(|p| p.check.name != SOURCE);
         parts.push(part("tool", SOURCE, Outcome::Human));
         let v = verdict(vec![flagged()], parts, true).unwrap();
-        assert!(v.comment.contains("A maintainer decides on"), "{}", v.comment);
+        assert!(v.comment.contains("⛔ **Stopped.**"), "{}", v.comment);
     }
 
     #[test]
@@ -945,22 +1070,6 @@ mod tests {
         let apps = vec![with("flagged", Outcome::Human), with("scanning", Outcome::Wait)];
         let parts = [passed("flagged"), passed("scanning")].concat();
         assert!(!verdict(apps, parts, true).unwrap().cleared);
-    }
-
-    #[test]
-    fn unread_files_are_a_maintainers_to_accept_and_suspicious_source_is_not() {
-        let review = |acceptable, merge_label| {
-            let mut parts = passed("tool");
-            parts.retain(|p| p.check.name != SOURCE);
-            let mut source = part("tool", SOURCE, Outcome::Human);
-            source.check.acceptable = acceptable;
-            parts.push(source);
-            verdict(vec![app("tool", &[Outcome::Pass])], parts, merge_label).unwrap()
-        };
-        assert!(review(true, true).cleared);
-        assert!(!review(true, false).cleared);
-        assert!(!review(false, true).cleared);
-        assert_eq!(review(true, true).outcome, Outcome::Human);
     }
 
     #[test]
@@ -1197,7 +1306,7 @@ mod tests {
             "{}",
             v.comment
         );
-        assert!(v.comment.contains("It is listed either way"), "{}", v.comment);
+        assert!(v.comment.contains("None of this stops the listing"), "{}", v.comment);
         assert!(v.comment.contains("After the merge"), "{}", v.comment);
 
         let mut parts = passed("tool");
@@ -1320,7 +1429,8 @@ mod tests {
         let head = v.comment.split("### ").next().unwrap();
         assert!(
             head.contains(
-                "❌ Not ready to merge:\n\n- **VirusTotal**: Kaspersky and Microsoft Defender flag `tool.exe`."
+                "⛔ **Stopped.** The app is not listed while this stands:\n\n\
+                 - **VirusTotal**: Kaspersky and Microsoft Defender flag `tool.exe`.\\\n  **Do this:** ask each vendor"
             ),
             "{head}"
         );
@@ -1336,7 +1446,7 @@ mod tests {
         .unwrap();
         let head = v.comment.split("### ").next().unwrap();
         assert!(
-            head.contains("👀 A maintainer decides on:\n\n- **Source review** (`b`): Did not run"),
+            head.contains("A maintainer finishes this part:\n\n- **Source review** (`b`): Did not run"),
             "{head}"
         );
         assert!(!head.contains("(`a`)"), "{head}");
@@ -1546,64 +1656,157 @@ unlink("x") = 0
         assert!(!sandbox_started(trace, APP));
     }
 
-    #[test]
-    fn the_maker_is_told_what_would_help() {
-        let mut a = app("tool", &[Outcome::Human]);
-        a.maker = Some("octo-cat".into());
-        let parts = vec![
-            part("tool", DEPENDENCIES, Outcome::Pass),
-            part("tool", FLAGS, Outcome::Pass),
-            part("tool", SOURCE, Outcome::Human),
-            part("tool", SANDBOX, Outcome::Pass),
-        ];
-        let v = verdict(vec![a], parts, false).unwrap();
-        assert!(
-            v.comment
-                .contains("#### @octo-cat, you make `tool`: what would help it pass"),
-            "{}",
-            v.comment
-        );
-        assert!(
-            v.comment
-                .contains("- **Provenance:** build the release files in GitHub Actions"),
-            "{}",
-            v.comment
-        );
-        assert!(
-            v.comment
-                .contains("- **Source review:** each finding names a file and line."),
-            "{}",
-            v.comment
-        );
-        assert!(!v.comment.contains("- **Sandbox run:**"), "{}", v.comment);
-    }
-
-    #[test]
-    fn a_held_source_review_gives_the_maker_no_tip() {
+    fn alone(check: Check, merge_label: bool) -> String {
         let mut a = app("tool", &[Outcome::Pass]);
         a.maker = Some("octo-cat".into());
         let mut parts = passed("tool");
-        parts.retain(|p| p.check.name != SOURCE);
-        parts.push(Part {
-            app: "tool".into(),
-            check: Check::new(
-                SOURCE,
-                Outcome::Human,
-                "Not run: another check needs a maintainer first.",
+        if check.name == SOURCE {
+            parts.retain(|p| p.check.name != SOURCE);
+            parts.push(Part {
+                app: "tool".into(),
+                check,
+            });
+        } else {
+            a.checks.push(check);
+        }
+        verdict(vec![a], parts, merge_label).unwrap().comment
+    }
+
+    #[test]
+    fn the_first_line_says_whose_turn_it_is_and_what_to_do() {
+        let source = |outcome, detail: &str| Check::new(SOURCE, outcome, detail);
+        let virustotal = |outcome, detail: &str| Check::new("VirusTotal", outcome, detail);
+        let scanning = Check {
+            until: Some("2026-12-22T10:05:09Z".into()),
+            ..virustotal(Outcome::Wait, "Still analysing.")
+        };
+        let cases = [
+            (
+                source(Outcome::Noted, "x"),
+                "✅ **Ready.** You don't need to do anything.",
+                "maintainer",
             ),
-        });
-        let v = verdict(vec![a], parts, true).unwrap();
+            (
+                scanning,
+                "⏳ **Checking.** You don't need to do anything. VirusTotal is not done, and this check runs again on \
+                 its own after 2026-12-22 10:05 UTC.",
+                "nobody",
+            ),
+            (
+                source(Outcome::Human, "Not run yet: Claude reads the source."),
+                "⏳ **Checking.** You don't need to do anything. The source review comes next.",
+                "maintainer",
+            ),
+            (
+                source(Outcome::Human, "Not run: the pull request is on hold. It runs later."),
+                "⏳ **Checking.** You don't need to do anything. A maintainer put the pull request on hold.",
+                "maintainer",
+            ),
+            (
+                source(Outcome::Human, "Not reviewed: Claude did not answer."),
+                "⏳ **Checking.** You don't need to do anything. A maintainer finishes this part:",
+                "maintainer",
+            ),
+            (
+                virustotal(Outcome::Human, "Not scanned in full: see the table below."),
+                "⏳ **Checking.** You don't need to do anything. A maintainer finishes this part:",
+                "maintainer",
+            ),
+            (
+                source(Outcome::Human, "Not run: the pull request is a draft. It runs later."),
+                "✏️ **Your turn, @octo-cat.**",
+                "author",
+            ),
+            (
+                virustotal(Outcome::Wait, "Not scanned in full: split it."),
+                "✏️ **Your turn, @octo-cat.**",
+                "author",
+            ),
+            (
+                Check::new("Packages", Outcome::Human, "x"),
+                "✏️ **Your turn, @octo-cat.**",
+                "author",
+            ),
+            (
+                Check::new("Source commit", Outcome::Human, "x"),
+                "✏️ **Your turn, @octo-cat.**",
+                "author",
+            ),
+            (
+                Check::new("Manifest", Outcome::Fail, "x"),
+                "✏️ **Your turn, @octo-cat.**",
+                "author",
+            ),
+            (
+                virustotal(Outcome::Human, "Only Microsoft Defender flags it."),
+                "⛔ **Stopped, @octo-cat.**",
+                "maintainer",
+            ),
+            (
+                virustotal(Outcome::Fail, "Two flag it."),
+                "⛔ **Stopped, @octo-cat.**",
+                "maintainer",
+            ),
+            (
+                source(Outcome::Human, "Claude read 3 files."),
+                "⛔ **Stopped, @octo-cat.**",
+                "maintainer",
+            ),
+            (
+                source(Outcome::Fail, "Claude read 3 files."),
+                "⛔ **Stopped, @octo-cat.**",
+                "maintainer",
+            ),
+        ];
+        for (check, first, turn) in cases {
+            let comment = alone(check, false);
+            let (top, checked) = comment
+                .split_once("<details><summary>What was checked</summary>\n\n")
+                .unwrap();
+            assert!(top.contains(&format!("## New app check\n\n{first}")), "{comment}");
+            assert!(top.contains(&format!("\n{TURN}{turn} -->\n")), "{comment}");
+            assert!(checked.contains("\n| Check | Result |\n"), "{comment}");
+            assert_eq!(
+                top.contains("**Do this:**"),
+                first.contains("Stopped") || turn == "author" && !top.contains("split it")
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_lines_leave_the_long_story_of_earlier_flags_to_the_table() {
+        let detail = "APEX flags `a.exe` (5 of 70 engines). Another app was flagged before. The same came back.";
+        let comment = alone(Check::new("VirusTotal", Outcome::Fail, detail), false);
+        let top = comment.split("<details>").next().unwrap();
         assert!(
-            v.comment
-                .contains("👀 A maintainer decides on:\n\n- **Source review**: Not run: another check needs"),
-            "{}",
-            v.comment
+            top.contains("(5 of 70 engines). Another app was flagged before.\\\n"),
+            "{top}"
         );
+        assert!(comment.contains(&format!("| VirusTotal | ❌ {detail} |")), "{comment}");
+    }
+
+    #[test]
+    fn what_stops_nothing_is_offered_below_and_asks_for_nothing() {
+        let mut a = app("tool", &[Outcome::Human]);
+        a.maker = Some("octo-cat".into());
+        let comment = verdict(vec![a], passed("tool"), false).unwrap().comment;
+        let (top, below) = comment.split_once("<details>").unwrap();
+        assert!(!top.contains('@') && !top.contains("Do this"), "{top}");
         assert!(
-            !v.comment.contains("- **Source review:** each finding"),
-            "{}",
-            v.comment
+            below.contains("#### @octo-cat, you make `tool`: what you can improve if you want to")
+                && below.contains("- **Provenance:** build the release files in GitHub Actions"),
+            "{below}"
         );
+        assert!(!below.contains("- **Sandbox run:**"), "{below}");
+    }
+
+    #[test]
+    fn the_workflow_words_the_comment_reads_are_the_ones_it_writes() {
+        let workflow = include_str!("../../../../../.github/workflows/review.yml");
+        for held in [DRAFT, ON_HOLD] {
+            let why = held.strip_prefix("Not run: ").unwrap();
+            assert!(workflow.contains(&format!("limit=\"{why}")), "{held}");
+        }
     }
 
     #[test]
@@ -1625,6 +1828,6 @@ unlink("x") = 0
         let mut odd = app("tool", &[Outcome::Human]);
         odd.maker = Some("x y".into());
         let v = verdict(vec![odd], parts(Outcome::Pass), false).unwrap();
-        assert!(!v.comment.contains("what would help"), "{}", v.comment);
+        assert!(!v.comment.contains("what you can improve"), "{}", v.comment);
     }
 }

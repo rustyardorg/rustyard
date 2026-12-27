@@ -212,7 +212,7 @@ mod tests {
         };
         accept(request(&[program]), answered(&["clean", "clean"], "clean"), &d).unwrap();
         let check = kept::read(&d, "owner/tool", SHA).unwrap();
-        assert_eq!((check.outcome, check.acceptable), (Outcome::Human, true));
+        assert_eq!(check.outcome, Outcome::Noted);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -61,8 +61,6 @@ pub struct Check {
     name: &'static str,
     outcome: Outcome,
     detail: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    acceptable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -299,7 +297,6 @@ impl Check {
             name,
             outcome,
             detail: detail.into(),
-            acceptable: false,
         }
     }
 }

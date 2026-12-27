@@ -34,6 +34,15 @@ test("what nobody can move yet is blocked", () => {
   assert.equal(label({ comments: [review("⏳ Waiting for VirusTotal.")] }), "blocked");
 });
 
+test("the New app check says whose turn it is", () => {
+  const says = (whose, ...rows) => label({ comments: [review(`<!-- rustyard-review-turn: ${whose} -->`, ...rows)] });
+  assert.equal(says("author", "✏️ **Your turn.**"), "waiting on author");
+  assert.equal(says("maintainer", "⏳ **Checking.** A maintainer finishes this part:"), "waiting on maintainer");
+  assert.equal(says("nobody", "⏳ **Checking.**"), "blocked");
+  const answer = { author: "ann", at: "2026-01-04T00:00:00Z", body: "Done" };
+  assert.equal(label({ comments: [review("<!-- rustyard-review-turn: author -->"), answer] }), "waiting on maintainer");
+});
+
 test("running checks leave the labels alone", () => {
   assert.equal(label({ checks: [{ name: "test", running: true }] }), undefined);
 });

@@ -1,3 +1,4 @@
+use crate::review::IMPORTANT_NOT_READ;
 use crate::{Check, Outcome, SOURCE};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -11,9 +12,11 @@ struct Kept {
     rules: u32,
     outcome: Outcome,
     detail: String,
-    #[serde(default)]
-    acceptable: bool,
+    #[serde(default, rename = "acceptable", skip_serializing)]
+    clean_with_unread_files: bool,
 }
+
+const EARLIER_NOT_READ: &str = "A maintainer looks at what it could not read:";
 
 pub const SHA256_COMMIT: usize = 64;
 
@@ -48,14 +51,17 @@ pub fn read(dir: &Path, repo: &str, commit: &str) -> Option<Check> {
     let kept: Kept = serde_json::from_str(&text)
         .ok()
         .filter(|k: &Kept| k.rules == REVIEW_RULES)?;
-    Some(Check {
-        acceptable: kept.acceptable,
-        ..Check::new(
-            SOURCE,
-            kept.outcome,
-            format!("From the last review of this release: {}", kept.detail),
-        )
-    })
+    let outcome = if kept.clean_with_unread_files {
+        Outcome::Noted
+    } else {
+        kept.outcome
+    };
+    let detail = kept.detail.replace(EARLIER_NOT_READ, IMPORTANT_NOT_READ);
+    Some(Check::new(
+        SOURCE,
+        outcome,
+        format!("From the last review of this release: {detail}"),
+    ))
 }
 
 pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
@@ -64,7 +70,7 @@ pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
     }
     let kept = Kept {
         rules: REVIEW_RULES,
-        acceptable: check.acceptable,
+        clean_with_unread_files: false,
         outcome: check.outcome,
         detail: check.detail.clone(),
     };
@@ -122,6 +128,27 @@ mod tests {
         let old = std::fs::read_to_string(&path).unwrap().replace("\"rules\":3,", "");
         std::fs::write(&path, old).unwrap();
         assert!(read(&d, "owner/app", SHA).is_none());
+    }
+
+    #[test]
+    fn a_clean_review_that_waited_for_a_maintainer_over_unread_files_no_longer_does() {
+        let d = dir("unread");
+        std::fs::create_dir_all(&d).unwrap();
+        let keep = |acceptable: &str| {
+            let json = format!(
+                r#"{{"rules":3,"outcome":"human","detail":"Claude read 12 files. {EARLIER_NOT_READ} 1 file: 'a.dll'."{acceptable}}}"#
+            );
+            std::fs::write(file(&d, "owner/app", SHA), json).unwrap();
+            read(&d, "owner/app", SHA).unwrap()
+        };
+        let clean = keep(r#","acceptable":true"#);
+        assert_eq!(clean.outcome, Outcome::Noted);
+        assert_eq!(
+            clean.detail,
+            "From the last review of this release: Claude read 12 files. Important and not read: 1 file: 'a.dll'."
+        );
+        assert_eq!(keep("").outcome, Outcome::Human);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
