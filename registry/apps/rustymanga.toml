@@ -1,0 +1,13 @@
+name = "RustyManga"
+repository = "https://github.com/Anerson-Auf/rustymanga"
+description = "Read manga on Windows from local archives or six online catalogs. Save chapters for offline reading. Signing in through an unofficial client may put your account at risk."
+category = "productivity"
+gui = true
+unofficial = "MangaLib, SlashLib, ReManga, MangaBuff, ReadManga and Com-X"
+icon = "https://raw.githubusercontent.com/Anerson-Auf/rustymanga/HEAD/crates/desktop/assets/fox.png"
+keywords = ["comics", "CBZ", "CBR", "ZIP", "bookmarks"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "RustyManga-*-windows-x64-setup.exe"
+arches = ["x86_64"]
