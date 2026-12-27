@@ -120,6 +120,27 @@ The checks run for a pull request that adds an app, points one at another reposi
 
 When you publish a new release while the pull request is open, it is checked again on its own, usually within a few hours, also when the last check failed. That happens once for each release. If you replace the files of a release instead, ask a maintainer to run the check again.
 
+### Good to know
+
+The source review also picks from a fixed list what people should know before they install the app. A point is not a fault and never stops a listing. The check's comment shows which ones it picked, and the app's page shows them once the app is listed, with the release they were found in.
+
+| Point | Picked when the app |
+| --- | --- |
+| `updates-itself` | Downloads and installs its own updates |
+| `administrator-rights` | Asks for administrator or root rights, or installs a part that runs with them |
+| `starts-with-computer` | Starts with the computer without the person choosing it |
+| `goes-online` | Contacts a server by itself for more than its main job and its updates |
+| `reads-other-apps` | Can record the screen, camera or microphone, or read keys pressed in other apps |
+| `ready-made-parts` | Comes with programs or libraries that its release does not build from source |
+
+To change what the page says, set `good_to_know` in your app's file, `registry/apps/<id>.toml`. Put it above the first `[table]`. The file wins over the review, and `[]` shows nothing:
+
+```toml
+good_to_know = ["updates-itself", "goes-online"]
+```
+
+While the pull request that adds the app is open, change the file there, and the check runs again without reading the source again. Once the app is listed, open a pull request with the change: **Change this in its file** on the app's page opens the file. A maintainer reads it.
+
 ### Releases
 
 Rustyard offers your latest stable release, the one GitHub marks as Latest, within a day of publishing it. Pre-releases and drafts are never offered.
@@ -240,6 +261,8 @@ kind = "application"         # or "library" / "framework": searchable, never ins
 unofficial = "Instagram"     # an unofficial client of this service
 keywords = ["slides", "pptx"]  # up to 12 words people search for that the name
                              # and description don't contain
+good_to_know = ["updates-itself"]  # what people should know before installing it, in
+                             # place of what the review found: see Good to know
 
 [packages]                   # package names, for people who use a package manager
 homebrew = "ripgrep"

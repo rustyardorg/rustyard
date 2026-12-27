@@ -1636,6 +1636,13 @@ impl Rustyard {
                 Tone::Warn,
             ));
         }
+        if let Some(g) = app.good_to_know() {
+            let mut known = column![text("Good to know").size(NOTICE_SIZE).font(style::SEMIBOLD)].spacing(4);
+            for p in &g.points {
+                known = known.push(notice_text(format!("\u{2022} {}", p.sentence())));
+            }
+            notices.push(notice(known.push(muted(g.from()).size(13)), Tone::Neutral));
+        }
         for fix in app.fixes() {
             notices.push(notice(
                 row![
@@ -2891,6 +2898,24 @@ mod tests {
         let (_, card) = lay_out(app.card(ripgrep, None, 315.0), Size::new(315.0, 1000.0), &renderer);
         assert!(card.iter().any(|(t, _)| t == "ripgrep"), "{card:?}");
         assert!(!mark(&card), "{card:?}");
+    }
+
+    #[test]
+    fn what_is_good_to_know_shows_on_the_apps_page() {
+        use rustyard_core::good_to_know::{GoodToKnow, Point};
+        let renderer = software_renderer();
+        let mut app = opened("good-to-know");
+        let index = Arc::make_mut(&mut app.index);
+        let ripgrep = index.apps.iter_mut().find(|a| a.id() == "ripgrep").unwrap();
+        ripgrep.meta.good_to_know = Some(GoodToKnow::new(Some("15.1.0"), &[Point::UpdatesItself]));
+        let texts = page_of(&app, "ripgrep", &renderer);
+        for said in [
+            "Good to know",
+            "\u{2022} Downloads and installs its own updates.",
+            "From our review of 15.1.0. Other versions can differ.",
+        ] {
+            assert!(texts.iter().any(|(t, _)| t == said), "{said}: {texts:?}");
+        }
     }
 
     #[test]

@@ -33,6 +33,8 @@ mod icon;
 mod incumbents_added;
 #[path = "rustyard-registry/json.rs"]
 mod json;
+#[path = "rustyard-registry/known_points.rs"]
+mod known_points;
 #[path = "rustyard-registry/new_projects.rs"]
 mod new_projects;
 #[path = "rustyard-registry/new_releases.rs"]

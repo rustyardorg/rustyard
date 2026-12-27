@@ -1006,6 +1006,13 @@ pub fn run(cmd: Command) -> Result<()> {
             if let Some(tested) = a.tested_summary() {
                 say!("  Checked:    {tested}");
             }
+            if let Some(g) = a.good_to_know() {
+                say!("  Good to know:");
+                for p in &g.points {
+                    say!("              {}", p.sentence());
+                }
+                say!("              {}", g.from());
+            }
             for alt in &a.manifest.alternatives_to {
                 say!(
                     "  Replaces:   {} ({}){}",

@@ -826,6 +826,7 @@ pub fn prepare(
             notes: String::new(),
             target: None,
             maker: None,
+            good_to_know: None,
         },
         unscanned: None,
     };
@@ -941,6 +942,7 @@ pub fn prepare(
         checks,
         notes: String::new(),
         maker,
+        good_to_know: app.manifest.good_to_know.clone(),
         target: Some(Target {
             owner: owner.to_string(),
             repo: repo.to_string(),
@@ -1237,6 +1239,7 @@ pub(super) mod tests {
                 notes: String::new(),
                 target: None,
                 maker: None,
+                good_to_know: None,
             };
             let source = Part {
                 app: "tool".into(),
@@ -1341,6 +1344,7 @@ pub(super) mod tests {
                 checks: vec![check],
                 notes: String::new(),
                 maker: None,
+                good_to_know: None,
                 target: Some(Target {
                     owner: "a".into(),
                     repo: id.into(),
@@ -1486,6 +1490,7 @@ pub(super) mod tests {
                 notes: String::new(),
                 target: None,
                 maker: None,
+                good_to_know: None,
             },
             unscanned: Some(Unscanned {
                 app: test_support::app("v1.0.0", Some(1), Some(2), &[]),

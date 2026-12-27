@@ -1,4 +1,5 @@
 use crate::assets::Asset;
+use crate::good_to_know::GoodToKnow;
 use crate::manifest::{Alternative, Manifest, Relation};
 use crate::paths::Paths;
 use crate::platform::Os;
@@ -209,6 +210,11 @@ pub struct Meta {
         deserialize_with = "crate::features::lenient"
     )]
     pub features: Vec<crate::features::Claim>,
+    /// What a person should know before installing: the manifest's
+    /// `good_to_know`, else what the source review found. `None` when neither
+    /// says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub good_to_know: Option<GoodToKnow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -269,6 +275,10 @@ impl App {
     }
     pub fn partial_rust(&self) -> bool {
         self.meta.partial_rust
+    }
+    /// What to know before installing it, when there is something.
+    pub fn good_to_know(&self) -> Option<&GoodToKnow> {
+        self.meta.good_to_know.as_ref().filter(|g| !g.points.is_empty())
     }
     pub fn new_project(&self) -> bool {
         self.meta.new_project

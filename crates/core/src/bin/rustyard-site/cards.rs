@@ -331,6 +331,26 @@ mod tests {
     }
 
     #[test]
+    fn an_apps_page_says_what_is_good_to_know_before_its_downloads() {
+        use rustyard_core::good_to_know::{GoodToKnow, Point};
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        let mut page = |points: &[Point]| {
+            let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();
+            app.meta.good_to_know = Some(GoodToKnow::new(Some("v1.4.0"), points));
+            let pages = pages(&index, &Faces::default(), &Requests::default());
+            pages.into_iter().find(|(path, _)| path == "apps/rustdesk/").unwrap().1
+        };
+        let rustdesk = page(&[Point::UpdatesItself, Point::ReadsOtherApps]);
+        let at = rustdesk
+            .find("<h2>Good to know</h2><ul><li>Downloads and installs its own updates.</li><li>")
+            .unwrap();
+        assert!(at < rustdesk.find("class=\"downloads\"").unwrap());
+        assert!(rustdesk.contains("From our review of 1.4.0. Other versions can differ."));
+        assert!(rustdesk.contains("/edit/main/registry/apps/rustdesk.toml\">Change this in its file</a>"));
+        assert!(!page(&[]).contains("Good to know"));
+    }
+
+    #[test]
     fn an_unverified_build_and_vulnerable_dependencies_are_labelled() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         let app = index.apps.iter_mut().find(|a| a.id() == "rustdesk").unwrap();

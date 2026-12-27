@@ -240,6 +240,7 @@ mod tests {
             checks: Vec::new(),
             notes: String::new(),
             maker: None,
+            good_to_know: None,
             target: Some(Target {
                 owner: "a".into(),
                 repo: "tool".into(),

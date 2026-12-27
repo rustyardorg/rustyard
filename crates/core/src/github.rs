@@ -635,6 +635,52 @@ pub fn run_jobs(owner: &str, name: &str, run: u64) -> Result<Vec<Job>> {
     Ok(jobs.map(|j| j.jobs).unwrap_or_default())
 }
 
+/// The newest commit on the default branch that changed the file at `path`.
+pub fn last_change(owner: &str, name: &str, path: &str) -> Result<Option<String>> {
+    let commits: Option<Vec<Commit>> = api(&format!(
+        "/repos/{owner}/{name}/commits?path={}&per_page=1",
+        path_segment(path)
+    ))?;
+    Ok(commits.and_then(|c| c.into_iter().next()).map(|c| c.sha))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PullRequest {
+    pub number: u64,
+    #[serde(default)]
+    pub merge_commit_sha: Option<String>,
+    #[serde(default)]
+    pub merged_at: Option<String>,
+}
+
+/// The pull request that `commit` came from when it was merged.
+pub fn merged_as(owner: &str, name: &str, commit: &str) -> Result<Option<PullRequest>> {
+    let pulls: Option<Vec<PullRequest>> =
+        api(&format!("/repos/{owner}/{name}/commits/{}/pulls", path_segment(commit)))?;
+    Ok(pulls
+        .unwrap_or_default()
+        .into_iter()
+        .find(|p| p.merged_at.is_some() && p.merge_commit_sha.as_deref() == Some(commit)))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Commenter {
+    pub login: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Comment {
+    pub user: Option<Commenter>,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+/// The first 100 comments on an issue or pull request, oldest first.
+pub fn comments(owner: &str, name: &str, number: u64) -> Result<Vec<Comment>> {
+    let comments: Option<Vec<Comment>> = api(&format!("/repos/{owner}/{name}/issues/{number}/comments?per_page=100"))?;
+    Ok(comments.unwrap_or_default())
+}
+
 fn path_segment(s: &str) -> String {
     s.bytes()
         .map(|b| match b {

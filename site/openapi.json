@@ -185,7 +185,7 @@
       },
       "App": {
         "type": "object",
-        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "language", "language_percent", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "archived", "repository", "packages", "page", "install", "keywords", "features"],
+        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "language", "language_percent", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "good_to_know", "archived", "repository", "packages", "page", "install", "keywords", "features"],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
@@ -207,6 +207,7 @@
           "new_project": { "type": "boolean", "description": "Under 1,000 stars, and under 100 stars or under six months old. Rustyard reviewed it when it was listed and checks where each release's files come from, but does not review each release's code, and few people use it yet." },
           "verified_build": { "type": ["boolean", "null"], "description": "true: every file Rustyard downloads came from GitHub Actions in the app's own repository (attested by GitHub, or uploaded from a tag on the default branch). false: at least one did not, so it may have been built on someone's own computer. null: it installs only through package managers, or was not looked up yet." },
           "advisories": { "type": "array", "description": "Crates in the offered release's Cargo.lock with a serious RustSec vulnerability (reachable over the network, high impact on confidentiality or integrity) that was public at least 90 days before the release came out.", "items": { "type": "object", "required": ["id", "crate", "version"], "properties": { "id": { "type": "string", "example": "RUSTSEC-2026-0649" }, "crate": { "type": "string" }, "version": { "type": "string" } } } },
+          "good_to_know": { "type": ["object", "null"], "description": "What a person should know before installing. With a `version`, our review of that release's source found it, and other releases can differ. Without one, it is from the app's file in the registry. null: not looked for. Empty points: nothing to say.", "required": ["version", "points"], "properties": { "version": { "type": ["string", "null"] }, "points": { "type": "array", "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string", "enum": ["updates-itself", "administrator-rights", "starts-with-computer", "goes-online", "reads-other-apps", "ready-made-parts"] }, "text": { "type": "string" } } } } } },
           "archived": { "type": "boolean" },
           "repository": { "type": "string", "format": "uri" },
           "homepage": { "type": ["string", "null"] },

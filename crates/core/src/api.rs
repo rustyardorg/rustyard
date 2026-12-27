@@ -50,6 +50,9 @@ pub struct AppRecord {
     /// Crates in the offered release with a serious vulnerability that was
     /// public at least 90 days before it came out.
     pub advisories: Vec<crate::registry::Advisory>,
+    /// What a person should know before installing, from the app's file in
+    /// the registry or else our review of the source. `None` when neither says.
+    pub good_to_know: Option<GoodToKnow>,
     pub archived: bool,
     pub repository: String,
     pub homepage: Option<String>,
@@ -62,6 +65,21 @@ pub struct AppRecord {
     /// Features the app is known to have or lack, from `features.json`. A
     /// feature not listed is unknown, not missing.
     pub features: Vec<HasFeature>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GoodToKnow {
+    /// The release that was reviewed; others can differ. `None` when the
+    /// points are from the app's file.
+    pub version: Option<String>,
+    /// Empty when there is nothing to say.
+    pub points: Vec<KnownPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KnownPoint {
+    pub id: &'static str,
+    pub text: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -382,6 +400,17 @@ pub fn record(index: &Index, app: &App) -> AppRecord {
         new_project: app.new_project(),
         verified_build: meta.verified_build,
         advisories: meta.advisories.clone(),
+        good_to_know: meta.good_to_know.as_ref().map(|g| GoodToKnow {
+            version: g.version.clone(),
+            points: g
+                .points
+                .iter()
+                .map(|p| KnownPoint {
+                    id: p.id(),
+                    text: p.sentence(),
+                })
+                .collect(),
+        }),
         archived: meta.archived,
         repository: m.repository.clone(),
         homepage: meta.homepage.clone().filter(|h| !h.is_empty()),

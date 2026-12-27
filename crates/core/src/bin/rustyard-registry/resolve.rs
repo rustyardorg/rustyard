@@ -135,6 +135,7 @@ pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Res
             assets: assets_kept,
             tested: Vec::new(),
             features: Vec::new(),
+            good_to_know: None,
             platforms,
             icon,
             unofficial: m.unofficial.clone(),

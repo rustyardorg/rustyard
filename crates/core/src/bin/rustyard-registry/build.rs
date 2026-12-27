@@ -5,7 +5,8 @@ use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
 use super::resolve::resolve_each;
 use super::validate::{features, read_languages, validate, without_blocked};
-use super::{advisories, review, rolling, verified};
+use super::{advisories, known_points, review, rolling, verified};
+use rustyard_core::good_to_know::Point;
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
@@ -33,6 +34,7 @@ pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
     known.unofficial.clone_from(&previous.meta.unofficial);
     known.keywords.clone_from(&previous.meta.keywords);
     known.language.clone_from(&previous.meta.language);
+    known.good_to_know.clone_from(&m.good_to_know);
     for (os, o) in &mut known.install {
         o.emulation = !previous.meta.native_only.contains(os);
     }
@@ -81,6 +83,10 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
     let (manifests, incumbents, policy) = validate(dir)?;
     let languages = read_languages(dir)?;
     let (features, mut claims) = features(dir, &manifests, &incumbents)?;
+    let mut in_files: BTreeMap<String, Vec<Point>> = manifests
+        .iter()
+        .filter_map(|m| Some((m.id.clone(), m.good_to_know.clone()?)))
+        .collect();
     let compat = match compat {
         Some(p) => {
             let at = |e: String| vec![format!("{}: {e}", p.display())];
@@ -114,8 +120,26 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         (apps, changed)
     };
     println!("{} applications unchanged, {} to look up", apps.len(), changed.len());
+    let new_or_edited = new_or_edited(&changed, &before);
     let mut alerts = Alerts::default();
-    let (mut resolved, failed) = resolve_each(changed, &languages, &policy);
+    let (mut resolved, mut failed) = resolve_each(changed, &languages, &policy);
+    let mut reviewed = BTreeMap::new();
+    resolved.retain(|r| {
+        let id = r.app.id();
+        if !new_or_edited.contains(id) {
+            return true;
+        }
+        match known_points::reviewed(id) {
+            Ok(found) => {
+                reviewed.extend(found.map(|g| (id.to_string(), g)));
+                true
+            }
+            Err(e) => {
+                failed.push((id.to_string(), e));
+                false
+            }
+        }
+    });
     apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
     let mut budget = verified::BUDGET;
     verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
@@ -159,6 +183,8 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         assets::prune(&a.manifest, &mut a.meta.assets);
         a.meta.tested = tests_of(a, compat.as_ref());
         a.meta.features = claims.remove(a.id()).unwrap_or_default();
+        let (file, review) = (in_files.remove(a.id()), reviewed.remove(a.id()));
+        a.meta.good_to_know = known_points::chosen(file.as_deref(), review, before.get(a.id()));
     }
     apps.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
     let sections = languages.sections(&mut apps);
@@ -188,6 +214,18 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         );
     }
     Ok(())
+}
+
+fn new_or_edited(manifests: &[Manifest], before: &BTreeMap<String, App>) -> BTreeSet<String> {
+    if before.is_empty() {
+        println!("no published index to start from, so no application gets its Good to know points");
+        return BTreeSet::new();
+    }
+    manifests
+        .iter()
+        .filter(|m| !before.get(&m.id).is_some_and(|prev| same_manifest(prev, m)))
+        .map(|m| m.id.clone())
+        .collect()
 }
 
 fn tests_of(app: &App, compat: Option<&compat::Results>) -> Vec<compat::Report> {
@@ -226,6 +264,21 @@ mod tests {
         assert!(same_manifest(&prev, &m));
         m.keywords.push("voice".into());
         assert!(!same_manifest(&prev, &m));
+    }
+
+    #[test]
+    fn only_new_and_edited_apps_have_their_review_read() {
+        let known = app("v1", Some(1), Some(9), &[]);
+        let before = BTreeMap::from([(known.manifest.id.clone(), known.clone())]);
+        let mut manifests = vec![known.manifest.clone(), known.manifest.clone()];
+        manifests[1].id = "new-app".into();
+        assert_eq!(
+            new_or_edited(&manifests, &before),
+            BTreeSet::from(["new-app".to_string()])
+        );
+        manifests[0].name.push('!');
+        assert_eq!(new_or_edited(&manifests, &before).len(), 2);
+        assert!(new_or_edited(&manifests, &BTreeMap::new()).is_empty());
     }
 
     #[test]

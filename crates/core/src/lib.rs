@@ -10,6 +10,7 @@ pub mod failed_search;
 pub mod features;
 pub mod funding;
 pub mod github;
+pub mod good_to_know;
 pub mod install;
 pub mod languages;
 pub mod manifest;

@@ -179,6 +179,9 @@ mod tests {
         assert_eq!(apps["items"].as_array().unwrap().len(), index.apps.len());
         let spec: Value = serde_json::from_slice(&files["api/v1/openapi.json"]).unwrap();
         assert_eq!(spec["openapi"], "3.1.0");
+        let known = &spec["components"]["schemas"]["App"]["properties"]["good_to_know"]["properties"]["points"];
+        let ids = rustyard_core::good_to_know::Point::ALL.map(|p| p.id());
+        assert_eq!(known["items"]["properties"]["id"]["enum"], serde_json::json!(ids));
     }
 
     #[test]

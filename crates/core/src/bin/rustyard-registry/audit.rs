@@ -1,3 +1,4 @@
+use rustyard_core::good_to_know::Point;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +33,8 @@ pub struct Check {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<Vec<Point>>,
 }
 
 impl Check {
@@ -41,6 +44,7 @@ impl Check {
             outcome,
             detail: detail.into(),
             until: None,
+            points: None,
         }
     }
 }
@@ -80,6 +84,8 @@ pub struct AppReview {
     pub target: Option<Target>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub good_to_know: Option<Vec<Point>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,6 +287,9 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
     if status > Status::Ready && !others.is_empty() {
         head.push_str(&format!("\n\n{merges}\n"));
     }
+    if status == Status::Ready {
+        head = format!("{}\n\n{}", head.trim_end(), super::known_points::said_in_comment(&apps));
+    }
     if let Some(t) = until.as_deref().filter(|_| status > Status::Checking) {
         head.push_str(&format!(
             "\nVirusTotal is not done, so this check runs again after {}.\n",
@@ -323,7 +332,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
         .map(|t| format!("{RECHECK}{t} -->\n"))
         .unwrap_or_default();
     let comment = format!(
-        "{MARKER}\n{recheck}{}{TURN}{} -->\n## New app check\n\n{}\n\n\
+        "{MARKER}\n{recheck}{}{}{TURN}{} -->\n## New app check\n\n{}\n\n\
          <details><summary>What was checked</summary>\n\n{body}\
          ⚠️ is worth knowing and ➖ could not be confirmed: neither stops the listing.\n\n\
          A new release is checked on its own, usually within a few hours. A maintainer adds the `recheck` label to run \
@@ -331,6 +340,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
          [How a new app is checked](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n\n\
          </details>\n{badges}",
         super::release_record::marker(&apps),
+        super::known_points::marker(&apps),
         whose_turn(status, outcome),
         head.trim_end(),
     );
@@ -999,6 +1009,7 @@ mod tests {
             notes: String::new(),
             target: None,
             maker: None,
+            good_to_know: None,
         }
     }
 

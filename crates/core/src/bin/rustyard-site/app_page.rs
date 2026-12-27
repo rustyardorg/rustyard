@@ -232,6 +232,22 @@ pub(super) fn callouts(app: &App) -> String {
             esc(&note)
         );
     }
+    if let Some(g) = app.good_to_know() {
+        let points: String = g
+            .points
+            .iter()
+            .map(|p| format!("<li>{}</li>", esc(p.sentence())))
+            .collect();
+        let _ = writeln!(
+            out,
+            "<section class=\"callout know\"><h2>Good to know</h2><ul>{points}</ul><p>{} Do you make {}? \
+             <a {TO_REPO} href=\"{REPO}/edit/main/registry/apps/{}.toml\">Change this in its file</a> \
+             (<a {TO_REPO} href=\"{REPO}/blob/main/CONTRIBUTING.md#good-to-know\">how</a>).</p></section>",
+            esc(&g.from()),
+            esc(&app.manifest.name),
+            esc(app.id())
+        );
+    }
     for fix in app.fixes() {
         let _ = writeln!(
             out,

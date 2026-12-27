@@ -15,6 +15,7 @@ mod sandbox;
 
 use collect::Collected;
 use request::{Request, Wanted};
+use rustyard_core::good_to_know::Point;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::ExitCode;
@@ -61,6 +62,8 @@ pub struct Check {
     name: &'static str,
     outcome: Outcome,
     detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    points: Option<Vec<Point>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -231,7 +234,9 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
             Some(m) => {
                 let repo = format!("{}/{}", target.owner, target.repo);
                 let release = reviews.as_deref().zip(m.commit.as_deref());
-                let earlier = release.and_then(|(dir, commit)| kept::read(dir, &repo, commit));
+                let earlier = release
+                    .and_then(|(dir, commit)| kept::read(dir, &repo, commit))
+                    .filter(|c| c.points.is_some() || request.is_none() || limit.is_some());
                 match (gate(held, limit.as_deref(), earlier), &client) {
                     (Some(held), _) => held,
                     (None, _) if m.collected.prompts.is_empty() => {
@@ -297,6 +302,7 @@ impl Check {
             name,
             outcome,
             detail: detail.into(),
+            points: None,
         }
     }
 }

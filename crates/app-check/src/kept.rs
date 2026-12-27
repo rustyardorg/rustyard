@@ -1,5 +1,6 @@
 use crate::review::IMPORTANT_NOT_READ;
 use crate::{Check, Outcome, SOURCE};
+use rustyard_core::good_to_know::Point;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,6 +13,8 @@ struct Kept {
     rules: u32,
     outcome: Outcome,
     detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    points: Option<Vec<Point>>,
     #[serde(default, rename = "acceptable", skip_serializing)]
     clean_with_unread_files: bool,
 }
@@ -57,11 +60,14 @@ pub fn read(dir: &Path, repo: &str, commit: &str) -> Option<Check> {
         kept.outcome
     };
     let detail = kept.detail.replace(EARLIER_NOT_READ, IMPORTANT_NOT_READ);
-    Some(Check::new(
-        SOURCE,
-        outcome,
-        format!("From the last review of this release: {detail}"),
-    ))
+    Some(Check {
+        points: kept.points,
+        ..Check::new(
+            SOURCE,
+            outcome,
+            format!("From the last review of this release: {detail}"),
+        )
+    })
 }
 
 pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
@@ -73,6 +79,7 @@ pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
         clean_with_unread_files: false,
         outcome: check.outcome,
         detail: check.detail.clone(),
+        points: check.points.clone(),
     };
     let Ok(json) = serde_json::to_string(&kept) else { return };
     if let Err(e) = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(file(dir, repo, commit), json)) {
