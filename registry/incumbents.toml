@@ -277,6 +277,21 @@ commands = ["zip", "unzip"]
 os = ["linux", "macos"]
 
 [[incumbent]]
+id = "7zip"
+name = "7-Zip"
+maker = "Igor Pavlov"
+aliases = ["7z"]
+commands = ["7z", "7zFM"]
+apps = ["7-Zip File Manager"]
+
+[[incumbent]]
+id = "winrar"
+name = "WinRAR"
+commands = ["winrar"]
+apps = ["WinRAR"]
+os = ["windows"]
+
+[[incumbent]]
 id = "entr"
 name = "entr"
 commands = ["entr"]
@@ -493,6 +508,14 @@ name = "OBS Studio"
 aliases = ["OBS"]
 commands = ["obs"]
 apps = ["OBS Studio", "OBS"]
+
+[[incumbent]]
+id = "screentogif"
+name = "ScreenToGif"
+aliases = ["screen to gif"]
+commands = ["ScreenToGif"]
+apps = ["ScreenToGif"]
+os = ["windows"]
 
 [[incumbent]]
 id = "nvidia-app"
@@ -732,6 +755,12 @@ name = "Dovecot"
 commands = ["dovecot"]
 
 [[incumbent]]
+id = "mailstore"
+name = "MailStore"
+aliases = ["MailStore Home", "MailStore Server"]
+apps = ["MailStore Home"]
+
+[[incumbent]]
 id = "zerotier"
 name = "ZeroTier"
 commands = ["zerotier-cli"]
@@ -933,6 +962,12 @@ apps = ["Ableton Live 12 Suite", "Ableton Live 12 Standard", "Logic Pro", "Pro T
 id = "ccache"
 name = "ccache"
 commands = ["ccache"]
+
+[[incumbent]]
+id = "sccache"
+name = "sccache"
+maker = "Mozilla"
+commands = ["sccache"]
 
 [[incumbent]]
 id = "tig"
@@ -2179,6 +2214,13 @@ commands = ["prismlauncher"]
 apps = ["Prism Launcher", "PrismLauncher"]
 
 [[incumbent]]
+id = "rainmeter"
+name = "Rainmeter"
+commands = ["Rainmeter"]
+apps = ["Rainmeter"]
+os = ["windows"]
+
+[[incumbent]]
 id = "wallpaper-engine"
 name = "Wallpaper Engine"
 maker = "Kristjan Skutta"
@@ -2384,4 +2426,33 @@ name = "Soundpad"
 maker = "Leppsoft"
 aliases = ["soundboard"]
 apps = ["Soundpad"]
+os = ["windows"]
+
+[[incumbent]]
+id = "signalrgb"
+name = "SignalRGB"
+maker = "WhirlwindFX"
+aliases = ["Signal RGB"]
+apps = ["SignalRGB"]
+os = ["windows"]
+
+[[incumbent]]
+id = "snipping-tool"
+name = "Snipping Tool"
+maker = "Microsoft"
+aliases = ["Snip & Sketch", "Windows Snipping Tool"]
+apps = ["Snipping Tool"]
+os = ["windows"]
+
+[[incumbent]]
+id = "glasswire"
+name = "GlassWire"
+apps = ["GlassWire"]
+os = ["windows"]
+
+[[incumbent]]
+id = "netlimiter"
+name = "NetLimiter"
+maker = "Locktime Software"
+apps = ["NetLimiter"]
 os = ["windows"]

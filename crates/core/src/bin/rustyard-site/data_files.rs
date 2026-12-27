@@ -78,6 +78,24 @@ pub(super) fn llms(index: &Index) -> String {
             plain(app.description())
         );
     }
+    for section in &index.sections {
+        let warning = section.warning.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "\n## Written in {}, not Rust\n\n{}{warning}\n",
+            section.language,
+            plain(&section.about)
+        );
+        for app in &section.apps {
+            let _ = writeln!(
+                out,
+                "- [{}]({SITE}/apps/{}/): {}",
+                app.manifest.name,
+                app.id(),
+                plain(app.description())
+            );
+        }
+    }
     out
 }
 
@@ -104,6 +122,10 @@ pub(super) fn api_files(index: &Index, raw: &[u8]) -> rustyard_core::Result<Vec<
             json(&api::List::new(index, api::categories(index)))?,
         ),
         (
+            "api/v1/languages.json".into(),
+            json(&api::List::new(index, api::sections(index)))?,
+        ),
+        (
             "api/v1/features.json".into(),
             json(&api::List::new(index, api::features(index)))?,
         ),
@@ -112,7 +134,7 @@ pub(super) fn api_files(index: &Index, raw: &[u8]) -> rustyard_core::Result<Vec<
             include_bytes!("../../../../../site/openapi.json").to_vec(),
         ),
     ];
-    for app in &index.apps {
+    for app in index.every_app() {
         out.push((
             format!("api/v1/apps/{}.json", app.id()),
             json(&api::detail(index, app))?,
@@ -157,6 +179,9 @@ mod tests {
         assert_eq!(apps["items"].as_array().unwrap().len(), index.apps.len());
         let spec: Value = serde_json::from_slice(&files["api/v1/openapi.json"]).unwrap();
         assert_eq!(spec["openapi"], "3.1.0");
+        let known = &spec["components"]["schemas"]["App"]["properties"]["good_to_know"]["properties"]["points"];
+        let ids = rustyard_core::good_to_know::Point::ALL.map(|p| p.id());
+        assert_eq!(known["items"]["properties"]["id"]["enum"], serde_json::json!(ids));
     }
 
     #[test]

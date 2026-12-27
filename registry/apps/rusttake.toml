@@ -1,0 +1,19 @@
+name = "RustTake"
+repository = "https://github.com/ShiroKSH/RustTake"
+description = "Windows screen recorder with a 30-second replay buffer, automatic click zoom and local text masking. Trim silent clips and export GIF or MP4 under a file size limit."
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/ShiroKSH/RustTake/HEAD/assets/icon.png"
+binaries = ["RustTake"]
+keywords = ["screen capture", "screen recording", "gif recorder", "instant replay", "redaction", "ocr", "gpui"]
+alternatives_to = [
+  { name = "screentogif", relation = "partial",
+    notes = "Records a screen region, trims clips and exports GIF or MP4. Keep ScreenToGif for webcam capture, sketchboard recording or editing individual frames.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "RustTake.exe"
+arches = ["x86_64"]

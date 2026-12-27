@@ -27,9 +27,9 @@ Any open-source app where Rust is the main language, or the second largest, can 
 
    That is all most apps need. Description, license, stars, releases and download files come from GitHub.
 
-2. **Open a pull request.** CI [checks the app](#how-a-new-app-is-checked) and comments with what Rustyard installs on each platform and what each check found. Read it: that is what people will get.
+2. **Open a pull request.** CI [checks the app](#how-a-new-app-is-checked) and writes one comment. Its first line says whether you need to do anything.
 
-When every other check is clear, Claude reads the source, and then a maintainer looks at the pull request and merges it. If you make the app (you own its repository, are a public member of the organisation that does, or uploaded its release files) and a check needs work, the comment mentions you with what would help it pass. When a check cannot decide, a maintainer looks. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
+A maintainer merges it once the comment says ✅ Ready. Once merged, the app is on [rustyard.store](https://rustyard.store) and in the app, with a **★ Star on GitHub** button on its page. The page also has a **Listed on Rustyard** badge to copy into the app's README.
 
 If the repository has a [funding file](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository) (`.github/FUNDING.yml`, `FUNDING.yml` or `docs/FUNDING.yml`, else the one in the owner's `.github` repository), the app's page also gets a **Support** box linking to those pages. The money goes straight to the project; Rustyard never handles it. The links come only from that file, which the project's makers control, so a manifest cannot add or change them. Custom links must be https.
 
@@ -38,6 +38,16 @@ To run CI's check yourself first:
 ```
 GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check registry <id>
 ```
+
+### Add a Zig, Blood or Rattle app
+
+Rustyard is a store for Rust apps. Zig, Blood and Rattle each have a section of their own under **Beyond Rust**, and their apps do not count towards the Rust catalog. Add one the same way, with one more line in the manifest:
+
+```toml
+language = "Zig"
+```
+
+The checks are the same as for a Rust app, with the share of code measured in that language. [`registry/languages.toml`](registry/languages.toml) lists the languages. GitHub counts Rattle code as Rust, so a maintainer also adds a Rattle app's id to `confirmed` there after looking at its source.
 
 ### What CI rejects
 
@@ -50,11 +60,14 @@ GITHUB_TOKEN=... cargo run -p rustyard-core --bin rustyard-registry -- check reg
 
 ### New projects
 
-A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**:
+A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**.
 
-- CI scans its files on VirusTotal when it is submitted, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong.
-- An established app is scanned too when GitHub Actions did not make its files, when it is not known which commit they were built from, or when the repository or its first release is less than 6 months old.
-- Later releases are not scanned on VirusTotal.
+CI scans the files of every app Rustyard does not list yet on VirusTotal, established or not, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong. Pointing a listed app at another repository counts as a new app.
+
+When a pull request changes the files or packages of an app Rustyard already lists, CI scans it if it is a New project, if GitHub Actions did not make its files, if it is not known which commit they were built from, or if the repository or its first release is less than 6 months old. Later releases are not scanned on VirusTotal.
+
+For a New project:
+
 - Each later release is compared with the one before: if its files were made less verifiably (a person uploaded them where GitHub Actions did before, or GitHub stopped attesting them), Rustyard keeps offering the previous release until a maintainer accepts it.
 - Rustyard labels it New project. Before installing, it shows people its stars, age, publisher, when the release came out if that was this week, and a link to the file on VirusTotal.
 - The label goes away once the repository is established.
@@ -71,24 +84,62 @@ The registry reads each release's `Cargo.lock` and compares it with the [RustSec
 
 ### How a new app is checked
 
-A pull request that adds an app, points one at another repository, or changes which files a listed app downloads (its `[install]` sections) or which packages it names (`[packages]`), gets these checks. Everything in `registry/apps/` must be a manifest named `<id>.toml`, and a pull request whose changed files GitHub does not list in full is not passed. Each one passes (✅), waits (⏳), needs a maintainer (👀) or fails (❌). Four things can stop it: VirusTotal, the source review, the package names and the source commit. For the last two, and for files the source review did not read, a maintainer looks and can accept them. The other checks inform and do not stop the listing. What they find is noted (⚠️): red flags, crates from outside crates.io that nothing compared, what a program does in the sandbox, a crate with a serious known vulnerability, and weaknesses the source review mentions. What could not be confirmed shows ➖: where the app comes from (Provenance, Publisher), whether its programs match the source (Build match), a sandbox with no Linux program to run, and an app VirusTotal was not asked about. The comment names the release and commit that were checked. Without a passing Provenance check the app is labelled [Unverified build](#verified-build). Other advisories and yanked crates are not reported.
+The check looks for one thing: whether the app would harm someone's computer. Bugs, weaknesses and missing proof of who built it do not stop a listing. The first line of its comment says where the pull request stands:
 
-| Check | What it looks at | Passes when |
+| Status | What you do |
+| --- | --- |
+| ✅ Ready | Nothing. A maintainer merges it |
+| ⏳ Checking | Nothing. The check goes on by itself, or a maintainer finishes it |
+| ✏️ Your turn | What the comment says under **Do this** |
+| ⛔ Stopped | VirusTotal or the source review found something. The comment says what, and how to go on |
+
+If the comment is wrong, reply to it and a maintainer decides. Everything that was checked is folded under the first lines, with the release and commit it was checked at.
+
+These can stop an app:
+
+| Check | What it looks at | What stops it |
 | --- | --- | --- |
-| Provenance | Where each release file came from | GitHub attests the build, or GitHub Actions uploaded the file from a tag on the default branch |
-| Source commit | The commit GitHub names for each release file: in its attestation, or by the GitHub Actions run that uploaded it | It is the commit the other checks read. Another commit needs a maintainer (👀). When GitHub does not say, it shows ➖. Files uploaded by hand have no row |
-| Publisher | The account that owns the repository (new projects, and repositories whose first release is less than 6 months old) | The account is at least 90 days old and has a track record: 10+ followers, or another repository of its own (not a fork) at least 90 days old |
-| Packages | The package names in `[packages]` and `[install]`, looked up at crates.io, Homebrew, winget, Scoop (Main and Extras), Flathub, Arch, Fedora and Debian | Each package's public data links to the app's repository or its homepage. A crate's owner must also own the repository or show membership of the organization that does. A formula or cask from someone's own Homebrew tap passes when the tap belongs to the repository's owner and every download is in the repository. Any other name needs a maintainer (👀), and so does one that could not be looked up |
-| VirusTotal | Each file, for [new projects](#new-projects) and the established apps named there. Other apps show ➖ and "Not scanned" | No engine flags it, or at most two engines other than Microsoft Defender. Defender alone needs a maintainer, and so does an app with an unresolved entry in the [flagged files](#flagged-files) |
-| Dependencies | `cargo-deny` on the source at the release tag, and each crate the app builds from a copy in its repository (`[patch]`, `[replace]` or `.cargo/config.toml`), compared with the crates.io release it says it is | Every crate is from crates.io or a copy of a crates.io release, and the source review reads what each copy changes. Anything else, and serious known vulnerabilities (reachable over the network, with high impact on the data the app handles), are noted (⚠️) |
-| Red flags | Fixed rules over the source: credential stores named in code that sends data out, request catchers (webhook.site and the like), build scripts or macros that reach the network or start a shell, scripts that run what they decode, long base64 or hex blobs | None of them matches, and every file was read. A match, a file over 2 MB or one that is not text is noted (⚠️) |
-| Build match | The crate paths compiled into each downloaded program, read without running it | Every crate is in the source's `Cargo.lock`, so the programs were built from what the other checks read. When it cannot tell, or a crate is missing, it shows ➖ and the app is listed as an Unverified build |
-| Source review | Once no other check has failed or waits, Claude reads the source at the release tag for signs of malware: build scripts, macros, install scripts, release workflows, code that uses the network, other programs or files, what each copied crate changes, the scripts and front-end code the app ships, code in C, C++, Objective-C, Swift, Go, Java and other compiled languages, and any file Rust code includes as source | Nothing looks like malware. Weaknesses, risky features and ordinary files it could not read are noted (⚠️). Suspicious code needs a maintainer (👀), and so do important files it could not read, which the comment names: build files, scripts, changed crates, macros, risky code (also in tests), Git submodules, programs kept in the repository, and source files that name one that is not there. Clear malware fails (❌) |
-| Sandbox run | The Linux x86-64 programs, run with `--help`, `--version` and no arguments, with no network and fake credentials (SSH keys, cloud and browser logins, wallets) in the home folder. It names each address a program tries to reach and each host name it looks up, and keeps the traces as the run's `sandbox-traces` artifact for 7 days | No network, no other programs, no startup files, and the fake credentials stay untouched. Anything else is noted (⚠️). With no Linux x86-64 program, or none that starts, it shows ➖ |
+| VirusTotal | Each file of every new app, and of the listed apps named under [New projects](#new-projects) | Three or more engines flag a file, or Microsoft Defender does, or an earlier entry in the [flagged files](#flagged-files) is not resolved. When only Defender flags it, a maintainer can accept it |
+| Source review | Claude reads the source at the release tag for signs of malware, once no other check has failed or waits. Of a large app it reads the riskiest files first, and the comment says so | Code that looks like malware. Weaknesses and files it could not read are noted (⚠️) and named, and do not stop it |
+| Packages | Whether each name in `[packages]` and `[install]` belongs to this app, by the links and owners in the package's public data | A name that belongs to something else or could not be looked up, until it is corrected or a maintainer accepts it |
+| Source commit | Whether GitHub built the release files from the commit the other checks read | Another commit, until there is a new release or a maintainer accepts it. When GitHub does not say, it shows ➖ |
+| Manifest | Whether the file in `registry/apps/` is a manifest named `<id>.toml` | A manifest that cannot be read |
 
-The checks read the source and download the files; none of them builds your code, and only the sandbox runs it. A pull request that only adds apps, with every check passed, ⚠️ or ➖, is ready for a maintainer to merge. It may also add the programs those apps replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
+These only inform, with ⚠️ for what is worth knowing and ➖ for what could not be confirmed:
+
+| Check | What it looks at |
+| --- | --- |
+| Provenance | Whether GitHub attests the release files, or GitHub Actions uploaded them from a tag on the default branch. Without it the app is labelled [Unverified build](#verified-build) |
+| Publisher | For new projects, and repositories whose first release is less than 6 months old: whether the account is at least 90 days old and has 10+ followers or another repository of its own that old |
+| Dependencies | `cargo-deny` on the source, and each crate copied into the repository compared with its crates.io release |
+| Red flags | Patterns malware uses, such as credential stores named in code that sends data out, and scripts that run what they decode |
+| Build match | Whether every crate compiled into the programs is in the source's `Cargo.lock` |
+| Sandbox run | What the Linux x86-64 programs do when run with `--help`, `--version` and no arguments, with no network and fake credentials in the home folder. The traces are kept for 7 days as the run's `sandbox-traces-<attempt>` artifact |
+
+The checks run for a pull request that adds an app, points one at another repository, or changes which files a listed app downloads (`[install]`) or which packages it names (`[packages]`). None of them builds your code, and only the sandbox runs it. A pull request that only adds apps may also add the programs they replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
 When you publish a new release while the pull request is open, it is checked again on its own, usually within a few hours, also when the last check failed. That happens once for each release. If you replace the files of a release instead, ask a maintainer to run the check again.
+
+### Good to know
+
+The source review also picks from a fixed list what people should know before they install the app. A point is not a fault and never stops a listing. The check's comment shows which ones it picked, and the app's page shows them once the app is listed, with the release they were found in.
+
+| Point | Picked when the app |
+| --- | --- |
+| `updates-itself` | Downloads and installs its own updates |
+| `administrator-rights` | Asks for administrator or root rights, or installs a part that runs with them |
+| `starts-with-computer` | Starts with the computer without the person choosing it |
+| `goes-online` | Contacts a server by itself for more than its main job and its updates |
+| `reads-other-apps` | Can record the screen, camera or microphone, or read keys pressed in other apps |
+| `ready-made-parts` | Comes with programs or libraries that its release does not build from source |
+
+To change what the page says, set `good_to_know` in your app's file, `registry/apps/<id>.toml`. Put it above the first `[table]`. The file wins over the review, and `[]` shows nothing:
+
+```toml
+good_to_know = ["updates-itself", "goes-online"]
+```
+
+While the pull request that adds the app is open, change the file there, and the check runs again without reading the source again. Once the app is listed, open a pull request with the change: **Change this in its file** on the app's page opens the file. A maintainer reads it.
 
 ### Releases
 
@@ -204,10 +255,14 @@ icon = "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/logo.png"
                              # (an `icons/` folder, `icon.png`, `<app>-icon.png`)
 binaries = ["rg"]            # programs to put on PATH (detected when left out)
 gui = true                   # a windowed app
+language = "Zig"             # when it is not Rust: a language in
+                             # registry/languages.toml
 kind = "application"         # or "library" / "framework": searchable, never installed
 unofficial = "Instagram"     # an unofficial client of this service
 keywords = ["slides", "pptx"]  # up to 12 words people search for that the name
                              # and description don't contain
+good_to_know = ["updates-itself"]  # what people should know before installing it, in
+                             # place of what the review found: see Good to know
 
 [packages]                   # package names, for people who use a package manager
 homebrew = "ripgrep"
@@ -359,7 +414,7 @@ Every open pull request carries one label that says who it waits on, once its ch
 
 | Label | Whose turn |
 | --- | --- |
-| `waiting on author` | The contributor's: a check failed, it conflicts with `main`, or a maintainer asked for changes. |
+| `waiting on author` | The contributor's: a check failed or the New app check asks for something, it conflicts with `main`, or a maintainer asked for changes. |
 | `waiting on maintainer` | A maintainer's: to review, decide what the check could not, or merge it. |
 | `blocked` | Nobody's yet: it is a draft, on `hold`, builds on another pull request, or VirusTotal stops it or is still analysing. |
 
@@ -371,9 +426,11 @@ Triage also gives a pull request that adds an app one star band (`0-100 stars`, 
 
 A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place.
 
-GitHub merges a pull request into `main` only with a green `Malware check` status, which the New app check sets. It is green when the pull request adds no app and changes no app's repository, download files or package names, when every check that decides passed, or when the source review found nothing suspicious and a maintainer accepted the rest with the `merge` label. A maintainer then merges with GitHub's button, or adds the `merge` label to have it merged when CI passes. With the label, it merges if it goes into `main`, only adds apps, no check failed (❌) or waits (⏳) and the source review found nothing suspicious. One that changes more than that is merged by hand, and the check's comment names the other files. Adding the label accepts everything else a maintainer was asked to decide (👀), such as a single antivirus engine flagging a file or an important file the source review could not read. A first-time contributor's CI runs wait for a maintainer's approval. For a pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`), the check approves the runs of the commit it checked, whatever its verdict is, since it changes only registry data and they run `main`'s code. For any other pull request, and for one that goes into another branch than `main`, a maintainer approves them. The merge also waits for the `Checks passed` status, described below: when every workflow has passed and that status is not green after about 20 minutes, it does not merge and says what the status says. Just before merging, it checks the pull request against the current `main` with `rustyard-registry fits-main`, because other merges may have made it a duplicate or a conflict. It also compares the app's current release with the tag, commit and file hashes the check's comment recorded: when they differ, it does not merge, takes the green status back and has the release checked again. When it does not merge, it comments why and takes the label off, so it can be added again once that is fixed. Before merging a registry pull request by hand, run the same check: `cargo run -q -p rustyard-core --bin rustyard-registry -- fits-main <number>`. To stop the merge, add the `hold` or `blocked` label or take `merge` off. To check a listed app again when its repository, download files and package names stay the same, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request whose app manifests are all new, add the `recheck` label: the check takes it off when it finishes, so it can be added again. A push that changes no manifest, such as merging `main` into the branch, keeps the last verdict instead of checking again. A check that waits runs again on its own (the New app recheck workflow, hourly). One run asks VirusTotal at most 160 times, and most new files take several requests: files past that wait until after midnight UTC, when the free quota starts over. A pull request with more than 160 files to scan does not finish, and the check asks to split it. The check's CI job fails only when a check fails (❌); when a maintainer decides (👀), it passes and the label says whose turn it is. The source review needs the `ANTHROPIC_API_KEY` secret and VirusTotal the `VIRUSTOTAL_API_KEY` secret; without them those checks ask for a maintainer. Claude is paid for, so the source review runs last, and not while a check of any app in the pull request has failed (❌) or waits (⏳). A check that needs a maintainer (👀) does not hold it back, so its result is there when the maintainer decides. It does not run when the pull request is a draft or on `hold` as the check starts. While another check waits, such as VirusTotal still scanning, the hourly re-run finishes the review, and a `merge` label stays on until then. Every run reuses the pull request's last review of the same release (the same repository and release commit), so a push, a re-run or adding `merge` does not pay for it twice. Reviews are kept for 30 days as an artifact of the run that made them.
+GitHub merges a pull request into `main` only with a green `Malware check` status, which the New app check sets. It is green when the pull request adds no app and changes no app's repository, download files or package names, when every check that decides passed, or when the source review found nothing suspicious and a maintainer accepted the rest with the `merge` label. A maintainer then merges with GitHub's button, or adds the `merge` label to have it merged when CI passes. With the label, it merges if it goes into `main`, only adds apps, no check failed (❌) or waits (⏳) and the source review found nothing suspicious. One that changes more than that is merged by hand, and the check's comment names the other files. Adding the label accepts everything else a maintainer was asked to decide (👀), such as a single antivirus engine flagging a file. A first-time contributor's CI runs wait for a maintainer's approval. For a pull request that only adds apps (and to `incumbents.toml` only programs those apps name in `alternatives_to`), the check approves the runs of the commit it checked, whatever its verdict is, since it changes only registry data and they run `main`'s code. For any other pull request, and for one that goes into another branch than `main`, a maintainer approves them. The merge also waits for the `Checks passed` status, described below: when every workflow has passed and that status is not green after about 20 minutes, it does not merge and says what the status says. Just before merging, it checks the pull request against the current `main` with `rustyard-registry fits-main`, because other merges may have made it a duplicate or a conflict. It also compares the app's current release with the tag, commit and file hashes the check's comment recorded: when they differ, it does not merge, takes the green status back and has the release checked again. When it does not merge, it comments why and takes the label off, so it can be added again once that is fixed. Before merging a registry pull request by hand, run the same check: `cargo run -q -p rustyard-core --bin rustyard-registry -- fits-main <number>`. To stop the merge, add the `hold` or `blocked` label or take `merge` off. To check a listed app again when its repository, download files and package names stay the same, open a pull request that changes its manifest and add the `recheck` label: the New app check then reviews it as if it were new, and the pull request waits for a maintainer. To run the New app check once more on a pull request whose app manifests are all new, add the `recheck` label: the check takes it off when it finishes, so it can be added again. With `recheck`, a file that is flagged and was last scanned more than 6 hours ago is also scanned again on VirusTotal, so a detection its vendor has removed goes away. A push that changes no manifest, such as merging `main` into the branch, keeps the last verdict instead of checking again. A check that waits runs again on its own (the New app recheck workflow, hourly). One run asks VirusTotal at most 160 times, and most new files take several requests: files past that wait until after midnight UTC, when the free quota starts over. A pull request with more than 160 files to scan does not finish, and the check asks to split it. The check's CI job fails only when a check fails (❌); when a maintainer decides (👀), it passes and the label says whose turn it is. VirusTotal needs the `VIRUSTOTAL_API_KEY` secret; without it that check asks for a maintainer. The source review runs last, and not while a check of any app in the pull request has failed (❌) or waits (⏳). A check that needs a maintainer (👀) does not hold it back, so its result is there when the maintainer decides. It does not run when the pull request is a draft or on `hold` as the check starts. While another check waits, such as VirusTotal still scanning, the hourly re-run finishes the review, and a `merge` label stays on until then. Every run reuses the pull request's last review of the same release (the same repository and release commit), so a push, a re-run or adding `merge` does not have it read twice. Reviews are kept for 30 days as an artifact of the run that made them.
 
-The New app recheck workflow also looks every hour for a newer release of the apps in each open pull request whose check passed, failed (❌) or needs a maintainer (👀). When one is out, it takes a green status back and the `merge` label off, and starts a new check. Because the source review is paid for, each release of an app starts at most one check in a pull request: the check's comment keeps a hidden list of the releases that started one. A release is its tag, so an app that publishes every build under one tag gets one, and after that a maintainer adds `recheck`. It starts none for a draft or a pull request on `hold` until that is over, and leaves one alone when its comment does not name the release that was checked.
+Claude reads the source on a maintainer's computer, with that maintainer's own Claude subscription. When a release has no review yet, the check says "Not run yet" and leaves what Claude should read in an artifact named `source-request`: the whole app when it fits in 10 parts of about 170,000 characters, and otherwise the 4 parts with the riskiest files. The important files left out are named in the comment and do not stop the app. A job on the computer looks for one every two minutes while it is on, has Claude read every part with no tools, and starts the Source review workflow with the answers. That workflow takes requests only from the New app check, wants an answer to every part, makes the verdict with the check's own rules, keeps it as the review of that release and runs the check's source review again. Only people with write access can start it. The Claude sign-in never leaves the computer. A push that changes no manifest has the release checked again as long as nobody has read its source. When no computer is on and it cannot wait, add `merge`: the check then reads the source itself with the `ANTHROPIC_API_KEY` secret, at most three parts of it, and names the important files it left out. Without that secret it asks for a maintainer.
+
+The New app recheck workflow also looks every hour for a newer release of the apps in each open pull request whose check passed, failed (❌) or needs a maintainer (👀). When one is out, it takes a green status back and the `merge` label off, and starts a new check. Because each source review costs, each release of an app starts at most one check in a pull request: the check's comment keeps a hidden list of the releases that started one. A release is its tag, so an app that publishes every build under one tag gets one, and after that a maintainer adds `recheck`. It starts none for a draft or a pull request on `hold` until that is over, and leaves one alone when its comment does not name the release that was checked.
 
 The check can also merge a pull request without a maintainer. This is off unless the repository variable `AUTO_MERGE_CLEAN_APPS` is `true`. It then merges one that only adds apps, three at most, when every row of the check's comment is ✅ (not ⚠️, ➖ or 👀) and VirusTotal scanned every app. It leaves the pull request to a maintainer when it is a draft, has the `hold`, `blocked` or `waiting on author` label, a person ever added `waiting on author`, a person took the `merge` label off, or a review asks for changes. Everything the `merge` label waits for and checks before the merge applies here too, with one difference: when GitHub does not answer about the current release, the check tries again for about two minutes, then leaves the pull request to a maintainer with its status still green. The squash commit then has the title `feat(registry): add <app>` and says that no maintainer merged it. To stop one, add `hold`, or take the `merge` label off if it has it. A check that is already running can still use the variable's old value, so switching it off may not stop that one.
 

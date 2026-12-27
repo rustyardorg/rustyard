@@ -39,8 +39,7 @@ fn shrink_icon(bytes: &[u8], side: u32) -> Option<Vec<u8>> {
 
 pub(super) fn local_icons(index: &mut Index, out: &Path) -> rustyard_core::Result<()> {
     let urls: BTreeSet<String> = index
-        .apps
-        .iter()
+        .every_app()
         .filter_map(|a| a.meta.icon.clone())
         .filter(|u| u.starts_with("https://"))
         .collect();
@@ -50,7 +49,7 @@ pub(super) fn local_icons(index: &mut Index, out: &Path) -> rustyard_core::Resul
     if pictures_setting() == "require" && !enough_logos(icons.len(), urls.len()) {
         rustyard_core::bail!("too few logos to publish: {} of {}", icons.len(), urls.len());
     }
-    for app in &mut index.apps {
+    for app in index.every_app_mut() {
         app.meta.icon = app
             .meta
             .icon

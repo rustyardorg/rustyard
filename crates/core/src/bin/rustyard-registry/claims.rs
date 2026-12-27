@@ -42,15 +42,14 @@ pub(super) fn suggest_claims(dir: &Path, index: &Path, o: &SuggestOptions) -> Re
     let missing: Vec<String> = o
         .ids
         .iter()
-        .filter(|id| !index.apps.iter().any(|a| a.manifest.id == **id))
+        .filter(|id| !index.every_app().any(|a| a.manifest.id == **id))
         .map(|id| format!("no application `{id}` in the index"))
         .collect();
     if !missing.is_empty() {
         return Err(missing);
     }
     let chosen = index
-        .apps
-        .iter()
+        .every_app()
         .filter(|a| o.ids.is_empty() || o.ids.contains(&a.manifest.id.as_str()));
     let (mut drafted, mut apps, mut errors) = (0, 0, Vec::new());
     for app in chosen {

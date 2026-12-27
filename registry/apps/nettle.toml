@@ -1,0 +1,14 @@
+name = "Nettle"
+repository = "https://github.com/hasi98/nettle"
+category = "system"
+gui = true
+icon = "https://raw.githubusercontent.com/hasi98/nettle/HEAD/ui/src-tauri/icons/128x128.png"
+keywords = ["firewall", "bandwidth", "network monitor", "data usage"]
+alternatives_to = [
+  { name = "glasswire", relation = "partial", notes = "Traffic graphs, app blocking, speed limits, data plan and device list. Missing: asking you before a new app connects.", compared_on = "windows", checked = "2026-12-26" },
+  { name = "netlimiter", relation = "partial", notes = "Per-app speed limits and blocking. Missing: priorities and time schedules. Keep NetLimiter if you need those.", compared_on = "windows", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Nettle_*_x64-setup.exe"

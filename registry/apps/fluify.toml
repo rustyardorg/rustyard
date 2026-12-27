@@ -1,0 +1,24 @@
+name = "Fluify"
+repository = "https://github.com/Heinrich23-1/fluify"
+description = "Lightweight player for your Spotify Premium account, with a native interface for Windows and Linux"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/Heinrich23-1/fluify/HEAD/docs/logo.png"
+keywords = ["music", "player", "spotify", "lyrics", "crossfade", "playlists", "mini player"]
+alternatives_to = [
+  { name = "spotify", relation = "partial",
+    notes = "Plays your Spotify library, playlists and search in its own window, through Spotify Soloist, Spotify's official player without a window. Needs Spotify Premium, your own app in Spotify's developer dashboard, and Soloist, which you download from Spotify and renew every 90 days. Missing: podcasts and offline downloads. It is an unofficial client: changes at Spotify can break it, and Spotify could restrict an account or developer app that uses it. Keep Spotify if you need those or want no setup.",
+    compared_on = "windows",
+    checked = "2026-12-25" },
+]
+unofficial = "Spotify"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "Fluify-*-instalador.exe"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Fluify-*-x86_64.AppImage"
+arches = ["x86_64"]

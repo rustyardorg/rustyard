@@ -1,0 +1,19 @@
+name = "Facet"
+repository = "https://github.com/candygoogy/facet"
+description = "Screenshots and short screen recordings for Windows 11 with Snipping Tool's keys: markup, text recognition, a colour picker, pins, trimming and GIF export."
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/candygoogy/facet/HEAD/site/public/media/facet.png"
+keywords = ["screen capture", "screen recorder", "annotation", "ocr", "color picker", "qr code"]
+alternatives_to = [
+  { name = "snipping-tool", relation = "partial",
+    notes = "Covers rectangle, window, full-screen and freeform screenshots, markup, text recognition and screen recording. Missing: scrolling screenshots, opening saved pictures, printing, the ruler, emoji, sharing, AI features, languages other than English and Windows on Arm. Keep Snipping Tool if you need any of those.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "facet-setup-*.exe"
+arches = ["x86_64"]
+emulation = false

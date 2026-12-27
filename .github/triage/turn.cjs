@@ -100,10 +100,12 @@ function appCheck(pr) {
   const body = comment?.body ?? "";
   const marked = (mark) => [...body.matchAll(/^\| ([^`|]+?) \| (\S+)/gmu)].filter((m) => m[2] === mark).map((m) => m[1]);
   const failed = marked("❌");
+  const whose = body.match(/^<!-- rustyard-review-turn: (author|maintainer|nobody) -->$/m)?.[1];
   return {
     url: comment?.url,
     open: [...new Set([...failed, ...marked("👀")])],
-    waits: /^⏳/m.test(body),
+    waits: whose ? whose === "nobody" : /^⏳/m.test(body),
+    asksAuthor: whose === "author",
     onlyVirusTotal: failed.length > 0 && failed.every((name) => name === "VirusTotal"),
   };
 }
@@ -136,6 +138,7 @@ function turn(pr) {
       : { label: fixer, why: `failed: ${failed.join(", ")}` };
   }
   if (app.waits) return { label: BLOCKED, why: "VirusTotal is still analysing" };
+  if (app.asksAuthor) return { label: fixer, why: "the New app check asks the author for something" };
   return { label: MAINTAINER, why: READY };
 }
 

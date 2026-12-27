@@ -1,0 +1,11 @@
+name = "Ravust"
+repository = "https://github.com/tahakuzgun/ravust"
+category = "development"
+icon = "https://raw.githubusercontent.com/tahakuzgun/ravust/HEAD/assets/icon-512.png"
+keywords = ["cargo", "rustc", "compile", "build cache", "incremental", "linker", "worktree"]
+alternatives_to = [
+  { name = "sccache", relation = "partial",
+    notes = "Covers reusing compiled Rust crates on one Windows computer. It also keeps crates above an edit that can't notice it and links dependencies once. Missing: Linux and macOS, a cache shared with a team, C, C++ and CUDA projects, and distributed builds. Keep sccache if you need any of those. Both can run together.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]

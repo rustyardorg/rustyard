@@ -1,0 +1,10 @@
+name = "odiff"
+repository = "https://github.com/dmtrKovalenko/odiff"
+language = "Zig"
+description = "Compares two images pixel by pixel and marks what changed."
+category = "development"
+keywords = ["image diff", "screenshot testing", "pixelmatch"]
+binaries = ["odiff"]
+
+[packages]
+homebrew = "odiff"

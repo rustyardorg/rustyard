@@ -1,0 +1,15 @@
+name = "kanban"
+repository = "https://github.com/kanban-rs/kanban"
+description = "Kanban boards in the terminal."
+category = "productivity"
+
+[packages]
+cargo = "kanban-cli"
+
+[install.macos]
+type = "cargo"
+package = "kanban-cli"
+
+[install.linux]
+type = "cargo"
+package = "kanban-cli"

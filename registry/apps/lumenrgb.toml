@@ -1,0 +1,15 @@
+name = "LumenRGB"
+repository = "https://github.com/HANDOFLORDD/lumenrgb"
+description = "Pure-Rust SignalRGB alternative for Windows supporting 708+ RGB devices, 4 DDR4/DDR5 SMBus RAM families via PawnIO, and Windows Dynamic Lighting at ~2-5 MB tray RAM."
+icon = "https://raw.githubusercontent.com/HANDOFLORDD/lumenrgb/HEAD/assets/lumen-logo.png"
+category = "system"
+gui = true
+keywords = ["rgb", "signalrgb", "openrgb", "lighting", "argb", "led", "icue", "aura", "mystic-light", "razer", "pawnio", "oled"]
+alternatives_to = [
+  { name = "signalrgb", relation = "partial", notes = "Synchronizes 708+ native USB HID motherboards, fan hubs, AIOs, keyboards, and mice plus 4 DDR4/DDR5 SMBus RAM families via PawnIO, Windows Dynamic Lighting (HID LampArray), QMK OpenRGB, JSON plugins, and an optional local OpenRGB SDK bridge with 24 scenes, 18 Oklab shaders, WASAPI audio visualizer, 16x9 screen ambilight, and GPU thermal mode at ~2-5 MB tray RAM. Ships without SignalRGB's paid Pro game integrations, fan-curve/macro suite, or cloud marketplace, and Windows builds are unsigned so SmartScreen may prompt on first run. Keep SignalRGB if you need per-game trigger packs, fan-speed curves, or macros.", compared_on = "windows", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "LumenRGB-v*-win64-portable.zip"
+arches = ["x86_64"]

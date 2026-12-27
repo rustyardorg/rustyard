@@ -47,6 +47,8 @@ pub struct Scan {
     pub defender: bool,
     /// What each engine that flags it calls it, by engine.
     pub flagged_by: BTreeMap<String, String>,
+    /// When VirusTotal last scanned it, in Unix seconds.
+    pub scanned_at: Option<u64>,
 }
 
 impl Scan {
@@ -83,6 +85,7 @@ impl Scan {
                 .count() as u32,
             defender: results.get("Microsoft").is_some_and(|r| flags(&category(r))),
             flagged_by,
+            scanned_at: attrs.get("last_analysis_date").and_then(Value::as_u64),
         })
     }
 
@@ -135,6 +138,20 @@ pub fn lookup(key: &str, sha256: &str) -> Result<Lookup> {
     }
     let report: Value = serde_json::from_slice(&resp.bytes()?)?;
     Ok(Scan::from_report(sha256, &report).map_or(Lookup::Pending, Lookup::Done))
+}
+
+/// Have a file VirusTotal already has scanned with today's engines. The result is read later with [`lookup`].
+#[cfg(feature = "net")]
+pub fn scan_again(key: &str, sha256: &str) -> Result<()> {
+    let resp = net::client()?
+        .post(format!("{API}/files/{sha256}/analyse"))
+        .header("x-apikey", key)
+        .body("")
+        .send()?;
+    if !resp.status().is_success() {
+        bail!("VirusTotal new scan of {sha256}: HTTP {}", resp.status());
+    }
+    Ok(())
 }
 
 /// Submit a file for analysis. The result is read later with [`lookup`].
@@ -190,6 +207,11 @@ pub fn lookup(_key: &str, sha256: &str) -> Result<Lookup> {
 }
 
 #[cfg(not(feature = "net"))]
+pub fn scan_again(_key: &str, sha256: &str) -> Result<()> {
+    bail!("VirusTotal new scan of {sha256}: built without networking")
+}
+
+#[cfg(not(feature = "net"))]
 pub fn upload(_key: &str, name: &str, _bytes: &[u8]) -> Result<()> {
     bail!("VirusTotal upload of {name}: built without networking")
 }
@@ -241,6 +263,7 @@ mod tests {
                 engines: 3,
                 defender: false,
                 flagged_by: BTreeMap::from([("Trapmine".into(), "Suspicious.low.ml.score".into())]),
+                scanned_at: None,
             }
         );
         assert!(scan.clean());
@@ -264,8 +287,19 @@ mod tests {
             engines: 60,
             defender: false,
             flagged_by: BTreeMap::new(),
+            scanned_at: None,
         };
         assert!(!many.clean());
+    }
+
+    #[test]
+    fn reads_when_it_was_scanned() {
+        let mut report = report(json!({ "Avast": { "category": "undetected" } }));
+        report["data"]["attributes"]["last_analysis_date"] = json!(1_797_000_000);
+        assert_eq!(
+            Scan::from_report(HASH, &report).unwrap().scanned_at,
+            Some(1_797_000_000)
+        );
     }
 
     #[test]

@@ -1,0 +1,21 @@
+name = "Zipturn"
+repository = "https://github.com/ShiroKSH/RustZip"
+category = "system"
+description = "Preview files in ZIP, 7z, RAR and TAR archives on Windows 11 and drag them to Explorer. You can undo the last extraction until you quit."
+gui = true
+keywords = ["rustzip", "compression", "unzip", "rar5", "gitignore"]
+alternatives_to = [
+  { name = "7zip", relation = "partial",
+    notes = "Opens unencrypted 7z archives and creates ZIPs. Keep 7-Zip to create 7z files or encrypt archives.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+  { name = "winrar", relation = "partial",
+    notes = "Extracts unencrypted RAR and RAR5 files. Keep WinRAR to create RAR archives or open encrypted or split volumes.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Zipturn-*-windows-x64.zip"
+arches = ["x86_64"]

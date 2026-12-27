@@ -1,5 +1,13 @@
 use crate::link::{Contributor, REPOSITORY};
 
+const CREW: [(u32, &str); 5] = [
+    (1, "Deckhand"),
+    (3, "Rigger"),
+    (10, "Crane operator"),
+    (25, "Foreman"),
+    (50, "Harbourmaster"),
+];
+
 pub struct Page {
     pub status: u16,
     title: &'static str,
@@ -15,7 +23,7 @@ impl Page {
                 status: 200,
                 title: "Linked, but no merged pull request yet",
                 text: format!(
-                    "{login} has no merged pull request in Rustyard. Once your first one is merged, link again to get the role."
+                    "{login} has no merged pull request in Rustyard. Once your first one is merged, link again to become a Deckhand."
                 ),
                 link: Some((
                     format!("https://github.com/{REPOSITORY}/blob/main/CONTRIBUTING.md"),
@@ -28,7 +36,8 @@ impl Page {
             status: 200,
             title: "Thank you for contributing",
             text: format!(
-                "{login} has {merged} merged {pull_requests} in Rustyard. Go back to Discord to finish getting the contributor role."
+                "{login} has {merged} merged {pull_requests} in Rustyard. {} Go back to Discord to finish.",
+                rank(*merged)
             ),
             link: None,
         }
@@ -83,7 +92,7 @@ impl Page {
         Self {
             status: 503,
             title: "Linking is not open yet",
-            text: "The contributor role cannot be claimed here yet.".into(),
+            text: "The crew roles cannot be claimed here yet.".into(),
             link: None,
         }
     }
@@ -110,6 +119,16 @@ impl Page {
     }
 }
 
+fn rank(merged: u32) -> String {
+    let earned = CREW.iter().rev().find(|(needed, _)| merged >= *needed);
+    let next = CREW.iter().find(|(needed, _)| merged < *needed);
+    let earned = earned.map_or(String::new(), |(_, role)| format!("That makes you {role}."));
+    match next {
+        Some((needed, role)) => format!("{earned} At {needed} you become {role}, so link again then."),
+        None => format!("{earned} That is the top of the crew."),
+    }
+}
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -133,6 +152,14 @@ mod tests {
     fn says_how_many_were_merged() {
         assert!(linked(1).contains("1 merged pull request in"));
         assert!(linked(2).contains("2 merged pull requests in"));
+    }
+
+    #[test]
+    fn names_the_role_and_the_next_one() {
+        assert!(linked(1).contains("That makes you Deckhand. At 3 you become Rigger"));
+        assert!(linked(9).contains("That makes you Rigger. At 10 you become Crane operator"));
+        assert!(linked(49).contains("That makes you Foreman. At 50 you become Harbourmaster"));
+        assert!(linked(50).contains("That makes you Harbourmaster. That is the top"));
     }
 
     #[test]

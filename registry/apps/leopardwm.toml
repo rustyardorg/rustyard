@@ -1,0 +1,15 @@
+name = "LeopardWM"
+repository = "https://github.com/jcardama/LeopardWM"
+category = "productivity"
+alternatives_to = [
+  { name = "fancyzones", relation = "partial", notes = "Tiles windows on a strip that scrolls sideways, in the style of niri, instead of snapping them to zones. Windows only. Compared from both projects' documentation, not by running them.", compared_on = "windows", checked = "2026-12-26" },
+]
+keywords = ["tiling", "window-manager", "niri", "scrolling"]
+
+[packages]
+winget = "jcardama.LeopardWM"
+scoop = "leopardwm"
+
+[install.windows]
+type = "msi"
+asset_pattern = "LeopardWM-*.msi"

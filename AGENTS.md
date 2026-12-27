@@ -38,7 +38,11 @@ test. The exceptions and their markers are in [docs/DEVELOPMENT.md](docs/DEVELOP
 
 ## Merging a pull request that adds an app
 
-The New app check decides whether an app is safe to list; an agent does not. Before merging such a
-pull request, read the check's comment and tell the user each check that is not ✅. Do not merge
-one whose VirusTotal or Source review is 👀 or ❌ until the user has read that list and still says
-to merge. The other checks only inform.
+The New app check decides whether an app is safe to list; an agent does not. Only malware stops an
+app: do not hold one back over weaknesses, unread files or missing proof of its build.
+
+Before merging such a pull request, read the first line of the check's comment:
+
+- ✅ Ready: it can be merged. Tell the user what is ⚠️ or ➖ in the table.
+- ⏳ Checking or ✏️ Your turn: do not merge it yet. Tell the user what is left.
+- ⛔ Stopped: do not merge it until the user has read what was found and still says to merge.

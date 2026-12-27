@@ -1,0 +1,7 @@
+name = "Term1zz"
+repository = "https://github.com/Den1zzDev/Term1zz"
+language = "Blood"
+description = "Sets up terminal tools, themes and dotfiles on Linux and macOS."
+category = "terminal"
+keywords = ["dotfiles", "setup"]
+binaries = ["term1zz"]

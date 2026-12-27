@@ -1,0 +1,7 @@
+name = "zmx"
+repository = "https://github.com/neurosnap/zmx"
+language = "Zig"
+description = "Keeps terminal sessions running so you can detach and come back."
+category = "terminal"
+keywords = ["tmux", "screen", "session"]
+binaries = ["zmx"]

@@ -1,0 +1,12 @@
+name = "VoltOpt"
+repository = "https://github.com/YounesBDz/voltopt"
+category = "system"
+gui = true
+binaries = ["voltopt"]
+icon = "https://raw.githubusercontent.com/YounesBDz/voltopt/HEAD/src-tauri/icons/icon.png"
+keywords = ["fps", "latency", "telemetry", "tweaks", "backup", "debloat", "power-plan", "vram"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "VoltOpt-*-Universal.zip"
+arches = ["x86_64"]

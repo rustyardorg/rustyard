@@ -1,0 +1,7 @@
+name = "bless"
+repository = "https://github.com/hyein-cbio/bless"
+language = "Blood"
+description = "Pager for large text files, gzip and piped input. The command is bls."
+category = "terminal"
+keywords = ["pager", "less", "terminal"]
+binaries = ["bls"]

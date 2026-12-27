@@ -1,13 +1,23 @@
 # link.rustyard.store
 
-A Cloudflare Worker that gives contributors the `contributor` role on the Rustyard Discord, through Discord's [Linked Roles](https://docs.discord.com/developers/tutorials/configuring-app-metadata-for-linked-roles).
+A Cloudflare Worker that gives contributors their crew role on the Rustyard Discord, through Discord's [Linked Roles](https://docs.discord.com/developers/tutorials/configuring-app-metadata-for-linked-roles).
 
 ## What a member does
 
 1. Connect GitHub in Discord, under **User Settings > Connections**.
-2. In the Rustyard server, open the server's menu, choose **Linked Roles**, then **contributor**, and authorize.
+2. In the Rustyard server, open the server's menu, choose **Linked Roles**, then a role, and authorize.
 
-Discord gives the role to anyone with at least one merged pull request in `rustyardorg/rustyard`. The count is taken when the member links. Someone who links before their first merge links again afterwards.
+The role follows the number of merged pull requests in `rustyardorg/rustyard`:
+
+| Role | Merged pull requests |
+|---|---|
+| Deckhand | 1 |
+| Rigger | 3 |
+| Crane operator | 10 |
+| Foreman | 25 |
+| Harbourmaster | 50 |
+
+The count is taken when the member links, so they link again to move up. The same numbers are in `CREW` in `src/page.rs`, which tells members how far they are from the next role.
 
 ## How it works
 
@@ -41,12 +51,9 @@ npx wrangler dev
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application. Under **OAuth2**, add the redirect `https://link.rustyard.store/callback`.
 2. Put the application's ID in `DISCORD_CLIENT_ID` in `wrangler.jsonc` and deploy.
 3. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) with read access to public repositories and no other permission. When it expires, linking fails until it is replaced.
-4. Store both secrets. Each command asks for the value:
+4. In this repository's **Settings > Secrets and variables > Actions**, add the application's client secret as `LINK_DISCORD_CLIENT_SECRET` and the GitHub token as `LINK_GITHUB_TOKEN`. Then run the **Link Worker** workflow on `main` with **Deploy** ticked, which copies both to the Worker. Run it again after changing either one.
 
-   ```sh
-   npx wrangler secret put DISCORD_CLIENT_SECRET
-   npx wrangler secret put GITHUB_TOKEN
-   ```
+   With access to the Cloudflare account, `npx wrangler secret put DISCORD_CLIENT_SECRET` and `npx wrangler secret put GITHUB_TOKEN` set them directly. The next deploy replaces them with the repository's, if those exist.
 
 5. Tell Discord which number the role can ask for. This needs the bot token from the application's **Bot** page, once. The Worker never has it:
 
@@ -57,8 +64,8 @@ npx wrangler dev
    ```
 
 6. In the application, set **General Information > Linked Roles Verification URL** to `https://link.rustyard.store`.
-7. Add the application to the server with the `bot` scope and no permissions.
-8. In the server, open **Server Settings > Roles > contributor > Links**, add the application as a requirement, and ask for 1 or more merged pull requests.
+7. Add the application to the server with the `bot` scope and no permissions. **Requires OAuth2 Code Grant** on the **Bot** page must be off, or Discord refuses.
+8. In the server, open **Server Settings > Roles**. For each role above, open **Links**, add the application as a requirement, and set its number of merged pull requests.
 
 ## Deploy
 

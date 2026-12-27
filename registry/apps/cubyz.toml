@@ -1,0 +1,7 @@
+name = "Cubyz"
+repository = "https://github.com/PixelGuys/Cubyz"
+language = "Zig"
+description = "Voxel sandbox game with a long view distance and generated worlds."
+category = "games"
+keywords = ["minecraft", "voxel", "sandbox"]
+gui = true

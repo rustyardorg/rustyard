@@ -6,7 +6,7 @@ use std::rc::Rc;
 use js_sys::{Array, JsString, Object};
 use rustyard_core::api::coverage;
 use rustyard_core::manifest::Relation;
-use rustyard_core::search::MOST_FEATURES;
+use rustyard_core::search::{MOST_FEATURES, Query};
 use wasm_bindgen::JsCast;
 use web_sys::{
     Document, Element, Event, FocusOptions, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, Node,
@@ -27,6 +27,13 @@ struct Card {
     names: String,
     partial: bool,
     cover: Option<HtmlElement>,
+}
+
+struct Section {
+    id: String,
+    el: HtmlElement,
+    grid: Element,
+    cards: HashMap<String, HtmlElement>,
 }
 
 struct Hit {
@@ -75,6 +82,7 @@ struct Catalog {
     suggest: Option<HtmlElement>,
     all: Vec<HtmlElement>,
     cards: HashMap<String, Card>,
+    sections: Vec<Section>,
     system: &'static str,
     search: Option<Search>,
     limit: Cell<usize>,
@@ -146,6 +154,7 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         filter,
         all,
         cards,
+        sections: sections(document),
         system,
         search,
         limit: Cell::new(PAGE),
@@ -177,6 +186,23 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         }
     }
     catalog.show();
+}
+
+fn sections(document: &Document) -> Vec<Section> {
+    elements::<HtmlElement>(document.query_selector_all("[data-section]"))
+        .into_iter()
+        .filter_map(|el| {
+            Some(Section {
+                id: data(&el, "section")?,
+                grid: first(el.query_selector(".grid"))?,
+                cards: elements::<HtmlElement>(el.query_selector_all(".card"))
+                    .into_iter()
+                    .filter_map(|card| Some((data(&card, "id")?, card)))
+                    .collect(),
+                el,
+            })
+        })
+        .collect()
 }
 
 fn load_search(document: &Document, fields: &[&HtmlInputElement]) -> Option<Search> {
@@ -394,15 +420,41 @@ impl Catalog {
         }
     }
 
-    fn found(&self, search: &Search, query: &str) -> Results {
-        let q = query_for(
+    fn asked(&self, query: &str) -> Query {
+        query_for(
             query,
             parse_os(self.system),
             &self.category.borrow(),
             parse_os(&self.os.borrow()),
             &self.need.borrow().join(","),
             self.include_unknown.get(),
-        );
+        )
+    }
+
+    fn show_sections(&self, query: &str) -> Vec<HtmlElement> {
+        let found = match &self.search {
+            Some(search) => search.also(&self.asked(query)),
+            None => Vec::new(),
+        };
+        let mut all = Vec::new();
+        for section in &self.sections {
+            let cards: Vec<HtmlElement> = found
+                .iter()
+                .filter(|(id, _)| *id == section.id)
+                .flat_map(|(_, apps)| apps)
+                .filter_map(|app| section.cards.get(app).cloned())
+                .collect();
+            section.el.set_hidden(cards.is_empty());
+            section
+                .grid
+                .replace_children_with_node(&cards.iter().collect::<Array>());
+            all.extend(cards);
+        }
+        all
+    }
+
+    fn found(&self, search: &Search, query: &str) -> Results {
+        let q = self.asked(query);
         let found = search.find(&q);
         let needed = search.needed(&q);
         let mut kept = 0;
@@ -465,7 +517,9 @@ impl Catalog {
             shown.push(card.el.clone());
         }
         let query = js_trim(&query);
-        self.offer(&query, &shown[..shown.len().min(3)], shown.len(), nothing.as_deref());
+        let beyond = self.show_sections(&query);
+        let top: Vec<HtmlElement> = shown.iter().chain(&beyond).take(3).cloned().collect();
+        self.offer(&query, &top, shown.len() + beyond.len(), nothing.as_deref());
         let key = |el: &HtmlElement, k: &str| data(el, k);
         match self.sort.as_ref().map(|s| s.value()).as_deref() {
             Some("stars") => shown.sort_by(|a, b| {
@@ -497,7 +551,7 @@ impl Catalog {
             let next = (PAGE as i64).min(n as i64 - limit as i64);
             more.set_text_content(Some(&format!("Show {next} more")));
         }
-        self.say_none(n == 0, nothing.as_deref());
+        self.say_none(n == 0 && beyond.is_empty(), nothing.as_deref());
         self.say_unknown(unknown);
         for shelf in &self.shelves {
             shelf.set_hidden(!query.is_empty());

@@ -1,0 +1,17 @@
+name = "GFiles"
+repository = "https://github.com/Musiker15/GFiles"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/Musiker15/GFiles/HEAD/assets/logo/GFiles-256.png"
+gui = true
+keywords = ["file-manager", "file-browser", "tabs", "tags", "sftp", "webdav", "quick-look", "archives"]
+alternatives_to = [
+  { name = "file-explorer", relation = "partial",
+    notes = "Browses, copies and searches files in tabs, with previews, tags, archives and SFTP or cloud connections. It can take over Win+E and opening folders if you turn that on. The desktop, the taskbar and the Open and Save dialogs of other apps stay with File Explorer. The setup is not code-signed yet, so Windows may warn before it runs.",
+    compared_on = "windows",
+    checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "GFiles_*_x64-setup.exe"
+arches = ["x86_64"]

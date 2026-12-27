@@ -1,0 +1,7 @@
+name = "Marrow"
+repository = "https://github.com/MarrowMC/marrow"
+language = "Blood"
+description = "Mod loader for Minecraft with live reload and tests that run without the game."
+category = "games"
+keywords = ["minecraft", "mods"]
+binaries = ["marrow"]

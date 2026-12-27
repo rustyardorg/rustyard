@@ -1,0 +1,7 @@
+name = "Lumiere"
+repository = "https://github.com/aduverger/lumiere"
+description = "Side-by-side terminal diff viewer with live two-way review threads for coding agents (Claude Code, Codex, OpenCode, Pi), Git, Jujutsu, and GitHub PRs."
+icon = "https://raw.githubusercontent.com/aduverger/lumiere-site/main/static/apple-touch-icon.png"
+category = "development"
+keywords = ["diff", "code review", "git", "jujutsu", "claude code", "codex"]
+binaries = ["lumiere"]

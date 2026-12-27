@@ -1,5 +1,6 @@
 use super::flagged;
 use rustyard_core::features::{Claim, Feature};
+use rustyard_core::languages::Languages;
 use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::{Policy, now_secs, rfc3339};
 use rustyard_core::registry::{Incumbent, normalize};
@@ -28,6 +29,10 @@ pub(super) fn print_valid(dir: &Path) -> Result<(), Vec<String>> {
     Ok(())
 }
 
+pub(super) fn read_languages(dir: &Path) -> Result<Languages, Vec<String>> {
+    Languages::read(dir).map_err(|e| vec![e.to_string()])
+}
+
 pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Policy), Vec<String>> {
     let mut errors = Vec::new();
     let mut manifests = Vec::new();
@@ -54,6 +59,17 @@ pub(super) fn validate(dir: &Path) -> Result<(Vec<Manifest>, Vec<Incumbent>, Pol
             Ok(m) => manifests.push(m),
             Err(e) => errors.push(format!("apps/{stem}.toml: {e}")),
         }
+    }
+
+    match Languages::read(dir) {
+        Ok(languages) => {
+            for m in &manifests {
+                if let Err(e) = languages.of(m) {
+                    errors.push(format!("apps/{}.toml: {e}", m.id));
+                }
+            }
+        }
+        Err(e) => errors.push(e.to_string()),
     }
 
     let mut repos: BTreeMap<String, &str> = BTreeMap::new();
@@ -174,7 +190,7 @@ pub(super) fn features(
         let parsed = std::fs::read_to_string(&path)
             .map_err(|e| vec![e.to_string()])
             .and_then(|t| rustyard_core::features::parse_claims(&t, app, &features));
-        let today = &rfc3339(now_secs())[..10];
+        let today = &latest_today(now_secs())[..];
         match parsed {
             Ok(c) if c.is_empty() => errors.push(format!("claims/{name}: no claims")),
             Ok(c) if c.iter().any(|c| c.checked.as_deref().is_some_and(|d| d > today)) => {
@@ -203,6 +219,13 @@ pub(super) fn select(manifests: Vec<Manifest>, ids: &[&str]) -> Result<Vec<Manif
         return Err(missing);
     }
     Ok(manifests.into_iter().filter(|m| ids.contains(&m.id.as_str())).collect())
+}
+
+// EXTERNAL: a new day starts first at UTC+14, in Kiribati.
+const FIRST_TO_A_NEW_DAY: u64 = 14 * 60 * 60;
+
+pub(super) fn latest_today(now: u64) -> String {
+    rfc3339(now + FIRST_TO_A_NEW_DAY)[..10].to_string()
 }
 
 pub(super) fn partials(base: &Path, dir: &Path, ids: &[&str], today: &str) -> Result<(), Vec<String>> {
@@ -318,6 +341,14 @@ mod tests {
                 "apps/edited.toml: the partial alternative `grep` needs `compared_on`, `checked`",
             ]
         );
+    }
+
+    #[test]
+    fn today_is_the_date_where_the_day_starts_first() {
+        let at = |t: &str| latest_today(rustyard_core::policy::unix_time(t).unwrap() as u64);
+        assert_eq!(at("2026-12-25T09:59:59Z"), "2026-12-25");
+        assert_eq!(at("2026-12-25T10:00:00Z"), "2026-12-26");
+        assert_eq!(at("2026-12-25T23:59:59Z"), "2026-12-26");
     }
 
     #[test]

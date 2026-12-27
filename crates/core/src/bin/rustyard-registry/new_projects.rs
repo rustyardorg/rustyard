@@ -141,7 +141,7 @@ fn scan_offered(app: &App, vt: &mut dyn review::Scanner, budget: &mut u32) -> Sc
             unscanned.push(f.name);
             continue;
         }
-        let verdict = review::scan_file(&f, vt, 0).1;
+        let verdict = review::look_up_or_upload(&f, vt).1;
         let requests = if matches!(verdict, review::Verdict::Done(_)) {
             1
         } else {
@@ -334,6 +334,9 @@ mod tests {
         fn upload(&mut self, _: &str, _: &[u8]) -> Result<(), String> {
             Ok(())
         }
+        fn scan_again(&mut self, sha: &str) -> Result<(), String> {
+            panic!("scanned {sha} again")
+        }
         fn wait(&mut self) {}
     }
 
@@ -354,6 +357,7 @@ mod tests {
             engines: 60,
             defender: false,
             flagged_by: BTreeMap::new(),
+            scanned_at: None,
         })
     }
 
@@ -380,6 +384,7 @@ mod tests {
             engines: 60,
             defender,
             flagged_by: BTreeMap::new(),
+            scanned_at: None,
         })
     }
 
@@ -420,6 +425,9 @@ mod tests {
             }
             fn upload(&mut self, name: &str, _: &[u8]) -> Result<(), String> {
                 panic!("uploaded {name}")
+            }
+            fn scan_again(&mut self, sha: &str) -> Result<(), String> {
+                panic!("scanned {sha} again")
             }
             fn wait(&mut self) {}
         }

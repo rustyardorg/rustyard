@@ -1,0 +1,24 @@
+name = "TeamSay"
+repository = "https://github.com/aloky/teamsay"
+description = "Voice chat for games on your own server. Windows and macOS get the app; Linux gets the server."
+category = "social"
+gui = true
+icon = "https://raw.githubusercontent.com/aloky/teamsay/HEAD/assets/logo/mark-512.png"
+keywords = ["voip", "teamspeak", "mumble", "push-to-talk", "self-hosted", "gaming"]
+alternatives_to = [
+  { name = "discord", relation = "partial", notes = "Covers voice rooms, text chat and roles on a server you run yourself. Missing: video, screen sharing, message history, bots and phone apps. Keep Discord if you need those or don't want to run a server.", compared_on = "windows", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "TeamSay.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "TeamSay-macos.dmg"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "teamsay-server-linux-x64.tar.gz"
+arches = ["x86_64"]

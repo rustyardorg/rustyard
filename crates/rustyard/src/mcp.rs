@@ -336,6 +336,7 @@ impl<R: BufRead, W: Write> Server<R, W> {
         let mut v = json!(api::List::new(index, items));
         v["query"] = json!(query.text);
         v["total"] = json!(found.hits.len());
+        v["also"] = json!(api::also(index, query, limit));
         v["features"] = json!(api::features_asked(index, &found, query));
         Answer::data(v)
     }
@@ -431,6 +432,7 @@ impl<R: BufRead, W: Write> Server<R, W> {
         ];
         about.extend(plan.command().map(|c| format!("Command: {c}")));
         about.extend(app.unofficial_note());
+        about.extend(ctx.index.language_note(app));
         about.extend(app.partial_rust_note());
         about.extend(plan.new_project_warning(app));
         about.extend(plan.notes.iter().cloned());

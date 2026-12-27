@@ -143,6 +143,14 @@
         "responses": { "200": { "description": "All categories.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryList" } } } } }
       }
     },
+    "/api/v1/languages.json": {
+      "servers": [{ "url": "https://rustyard.store" }],
+      "get": {
+        "operationId": "listLanguages",
+        "summary": "Apps written in other languages than Rust, by language",
+        "responses": { "200": { "description": "All sections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SectionList" } } } } }
+      }
+    },
     "/api/v1/features.json": {
       "servers": [{ "url": "https://rustyard.store" }],
       "get": {
@@ -177,7 +185,7 @@
       },
       "App": {
         "type": "object",
-        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "archived", "repository", "packages", "page", "install", "keywords", "features"],
+        "required": ["id", "name", "kind", "gui", "description", "replaces", "platforms", "stars", "language", "language_percent", "rust_percent", "partly_rust", "new_project", "verified_build", "advisories", "good_to_know", "archived", "repository", "packages", "page", "install", "keywords", "features"],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
@@ -191,12 +199,15 @@
           "released_at": { "type": ["string", "null"], "format": "date-time" },
           "stars": { "type": "integer" },
           "license": { "type": ["string", "null"] },
-          "rust_percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "language": { "type": "string", "description": "Rust, or the language of the section it is listed in." },
+          "language_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Share of the code that is in `language`." },
+          "rust_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Share of the code that is Rust. 0 for an app of another language, where it is not measured." },
           "partly_rust": { "type": "boolean", "description": "Rust is the second largest language, not the largest." },
           "unofficial": { "type": ["string", "null"], "description": "The service this is an unofficial client for." },
           "new_project": { "type": "boolean", "description": "Under 1,000 stars, and under 100 stars or under six months old. Rustyard reviewed it when it was listed and checks where each release's files come from, but does not review each release's code, and few people use it yet." },
           "verified_build": { "type": ["boolean", "null"], "description": "true: every file Rustyard downloads came from GitHub Actions in the app's own repository (attested by GitHub, or uploaded from a tag on the default branch). false: at least one did not, so it may have been built on someone's own computer. null: it installs only through package managers, or was not looked up yet." },
           "advisories": { "type": "array", "description": "Crates in the offered release's Cargo.lock with a serious RustSec vulnerability (reachable over the network, high impact on confidentiality or integrity) that was public at least 90 days before the release came out.", "items": { "type": "object", "required": ["id", "crate", "version"], "properties": { "id": { "type": "string", "example": "RUSTSEC-2026-0649" }, "crate": { "type": "string" }, "version": { "type": "string" } } } },
+          "good_to_know": { "type": ["object", "null"], "description": "What a person should know before installing. With a `version`, our review of that release's source found it, and other releases can differ. Without one, it is from the app's file in the registry. null: not looked for. Empty points: nothing to say.", "required": ["version", "points"], "properties": { "version": { "type": ["string", "null"] }, "points": { "type": "array", "items": { "type": "object", "required": ["id", "text"], "properties": { "id": { "type": "string", "enum": ["updates-itself", "administrator-rights", "starts-with-computer", "goes-online", "reads-other-apps", "ready-made-parts"] }, "text": { "type": "string" } } } } } },
           "archived": { "type": "boolean" },
           "repository": { "type": "string", "format": "uri" },
           "homepage": { "type": ["string", "null"] },
@@ -359,14 +370,28 @@
         "required": ["id", "apps"],
         "properties": { "id": { "type": "string" }, "apps": { "type": "integer" } }
       },
+      "Section": {
+        "type": "object",
+        "description": "Apps written in one other language than Rust.",
+        "required": ["id", "language", "about", "warning", "page", "apps"],
+        "properties": {
+          "id": { "type": "string" },
+          "language": { "type": "string" },
+          "about": { "type": "string" },
+          "warning": { "type": ["string", "null"], "description": "What to know before installing its apps. null when the language is not experimental." },
+          "page": { "type": "string", "format": "uri" },
+          "apps": { "type": "array", "items": { "$ref": "#/components/schemas/App" } }
+        }
+      },
       "SearchResponse": {
         "type": "object",
-        "required": ["schema", "generated_at", "query", "items", "features"],
+        "required": ["schema", "generated_at", "query", "items", "also", "features"],
         "properties": {
           "schema": { "const": 1 },
           "generated_at": { "type": "string", "format": "date-time", "description": "When the registry was built." },
           "query": { "type": "string" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/SearchResult" } },
+          "also": { "type": "array", "description": "What the search finds in the sections for other languages, best first in each. `items` holds only Rust apps.", "items": { "$ref": "#/components/schemas/Section" } },
           "features": { "$ref": "#/components/schemas/FeaturesAsked" }
         }
       },
@@ -479,6 +504,15 @@
           "schema": { "const": 1 },
           "generated_at": { "type": "string", "format": "date-time" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/Feature" } }
+        }
+      },
+      "SectionList": {
+        "type": "object",
+        "required": ["schema", "generated_at", "items"],
+        "properties": {
+          "schema": { "const": 1 },
+          "generated_at": { "type": "string", "format": "date-time" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Section" } }
         }
       },
       "CategoryList": {

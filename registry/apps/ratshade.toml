@@ -1,0 +1,7 @@
+name = "ratshade"
+repository = "https://github.com/ay27/ratshade"
+language = "Rattle"
+description = "Turns 3D files such as .blend, .glb and .fbx into preview pictures."
+category = "development"
+keywords = ["3d", "mesh", "render"]
+binaries = ["ratshade"]

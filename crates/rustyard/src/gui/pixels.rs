@@ -7,6 +7,9 @@ pub enum Ink {
     Orange,
     Rust,
     Char,
+    Zig,
+    Blood,
+    Rattle,
 }
 
 impl Ink {
@@ -15,14 +18,26 @@ impl Ink {
             Ink::Orange => [color!(0xfd5501), color!(0xc23e02), color!(0xff7f3a)],
             Ink::Rust => [color!(0xb5400f), color!(0x87300b), color!(0xd65a1e)],
             Ink::Char => [color!(0x3b3733), color!(0x26231f), color!(0x5a544d)],
+            Ink::Zig => [color!(0xe8940c), color!(0xb06d05), color!(0xf5ae3d)],
+            Ink::Blood => [color!(0xa5122a), color!(0x7a0b1e), color!(0xc92a44)],
+            Ink::Rattle => [color!(0x56752f), color!(0x3e5620), color!(0x749a43)],
         }
     }
 
     pub fn base(self, theme: &Theme) -> Color {
         let [base, _, light] = self.colors();
         match self {
-            Ink::Char if theme.extended_palette().is_dark => light,
+            Ink::Char | Ink::Blood | Ink::Rattle if theme.extended_palette().is_dark => light,
             _ => base,
+        }
+    }
+
+    pub fn for_language(language: &str) -> Option<Ink> {
+        match language {
+            "Zig" => Some(Ink::Zig),
+            "Blood" => Some(Ink::Blood),
+            "Rattle" => Some(Ink::Rattle),
+            _ => None,
         }
     }
 
@@ -501,6 +516,18 @@ pub const BOX: &[&str] = &[
     "#.......#",
     "#.......#",
     "#.......#",
+    "#########",
+];
+
+pub const CRATE: &[&str] = &[
+    "#########",
+    "#.......#",
+    "#########",
+    "#.#...#.#",
+    "#..#.#..#",
+    "#...#...#",
+    "#..#.#..#",
+    "#.#...#.#",
     "#########",
 ];
 

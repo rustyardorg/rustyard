@@ -1,3 +1,4 @@
+use super::place::WindowPlace;
 use iced::widget::{button, center, column, container, mouse_area, row, stack, text};
 use iced::window::{self, Direction};
 use iced::{Color, Element, Length, Size, Task, Theme, border, color, mouse};
@@ -5,6 +6,8 @@ use iced::{Color, Element, Length, Size, Task, Theme, border, color, mouse};
 pub const DRAWS_OWN_FRAME: bool = !cfg!(target_os = "macos");
 pub const TITLE_BAR_HEIGHT: f32 = if DRAWS_OWN_FRAME { 36.0 } else { 28.0 };
 const EDGE: f32 = 5.0;
+pub const SIZE: Size = Size::new(1180.0, 780.0);
+pub const MIN_SIZE: Size = Size::new(860.0, 560.0);
 
 #[derive(Debug, Clone, Copy)]
 pub enum Op {
@@ -25,11 +28,14 @@ pub fn apply<M: Send + 'static>(op: Op) -> Task<M> {
     })
 }
 
-pub fn settings() -> window::Settings {
+pub fn settings(saved: Option<WindowPlace>) -> window::Settings {
     #[allow(unused_mut)]
     let mut s = window::Settings {
-        size: Size::new(1180.0, 780.0),
-        min_size: Some(Size::new(860.0, 560.0)),
+        size: saved.map_or(SIZE, |s| s.normal_size),
+        min_size: Some(MIN_SIZE),
+        maximized: !cfg!(windows) && saved.is_some_and(|s| s.maximized),
+        visible: !cfg!(windows),
+        exit_on_close_request: false,
         decorations: !DRAWS_OWN_FRAME,
         icon: icon(),
         ..window::Settings::default()
@@ -170,7 +176,7 @@ mod tests {
 
     #[test]
     fn the_window_shows_where_it_ends() {
-        let window = settings().platform_specific;
+        let window = settings(None).platform_specific;
         assert!(window.undecorated_shadow);
         assert_eq!(
             window.corner_preference,

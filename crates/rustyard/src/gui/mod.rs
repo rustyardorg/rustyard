@@ -1,6 +1,7 @@
 mod actions;
 mod alternatives;
 mod apps;
+mod beyond;
 mod chrome;
 mod dates;
 mod dialog;
@@ -10,6 +11,7 @@ mod needs;
 mod onboard;
 mod own;
 mod pixels;
+mod place;
 mod progress;
 mod settings;
 #[cfg(windows)]
@@ -24,6 +26,7 @@ use iced::widget::{
     span, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length, Task, Theme, mouse, theme::Mode};
+use place::WindowPlace;
 use progress::{Run, Step};
 use rustyard_core::config::{Config, ThemeChoice};
 use rustyard_core::console::Output;
@@ -104,7 +107,9 @@ pub fn run() -> Result<(), String> {
         .default_font(style::UI)
         .theme(Rustyard::window_theme)
         .subscription(Rustyard::subscription)
-        .window(chrome::settings())
+        .window(chrome::settings(
+            Paths::detect().ok().and_then(|p| WindowPlace::load(&p)),
+        ))
         .run()
         .map_err(|e| e.to_string())
 }
@@ -113,6 +118,7 @@ pub fn run() -> Result<(), String> {
 enum Page {
     Discover,
     Browse,
+    Language,
     Oxidize,
     Apps,
     Settings,
@@ -149,6 +155,12 @@ enum OwnUpdate {
     Done,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leaving {
+    Close,
+    Restart,
+}
+
 #[derive(Debug, Clone)]
 struct Found {
     incumbent: String,
@@ -164,6 +176,7 @@ struct Searched {
     include_unknown: bool,
     index: std::sync::Weak<Index>,
     hits: Vec<(usize, Replaces)>,
+    also: Vec<(usize, Vec<usize>)>,
     unknown: needs::Unknown,
     words_find: bool,
 }
@@ -206,6 +219,7 @@ enum Message {
     Escape,
     FilterInstalled(String),
     Category(Option<String>),
+    Language(String),
     Need(String),
     ClearNeeds,
     IncludeUnknown(bool),
@@ -263,6 +277,7 @@ enum Message {
     HomebrewOffer(Option<self_update::Release>),
     ToggleOwnLog,
     Restart,
+    Leave(Leaving, WindowPlace),
     StartMenuDone(Result<Own, String>),
     AddPath,
     PathAdded(Result<String, String>),
@@ -295,6 +310,7 @@ struct Rustyard {
     browsed: std::cell::RefCell<Option<Browsed>>,
     installed_query: String,
     category: Option<String>,
+    section: String,
     released_at: std::cell::Cell<f32>,
     list_offset: f32,
     system_dark: Option<bool>,
@@ -324,6 +340,7 @@ struct Rustyard {
     pending: Vec<install::Update>,
     shown: usize,
     width: f32,
+    place: Option<WindowPlace>,
     run: Option<Run>,
     runs: u64,
     now: std::time::Instant,
@@ -644,7 +661,10 @@ fn trust_marks<'a>(app: &App, place: Place) -> [Option<Element<'a, Message>>; 2]
 }
 
 fn partly_rust<'a>(app: &App) -> Element<'a, Message> {
-    pill(format!("Partly Rust · {}%", app.meta.rust_percent), Tone::Rust)
+    pill(
+        format!("Partly {} · {}%", app.language(), app.meta.rust_percent),
+        Tone::Rust,
+    )
 }
 
 fn badge<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Message> {
@@ -891,6 +911,7 @@ impl Rustyard {
                 .as_deref()
                 .is_some_and(|e| !self_install::is_installed_copy(&paths, e))
             && managed.is_none();
+        let place = WindowPlace::load(&paths);
         let mut state = Rustyard {
             installable,
             start_menu: own,
@@ -912,6 +933,7 @@ impl Rustyard {
             browsed: std::cell::RefCell::new(None),
             installed_query: String::new(),
             category: None,
+            section: String::new(),
             released_at: std::cell::Cell::new(0.0),
             list_offset: 0.0,
             system_dark: None,
@@ -933,7 +955,8 @@ impl Rustyard {
             icon_loads: 0,
             pending,
             shown: PAGE,
-            width: 1180.0,
+            width: place.map_or(chrome::SIZE, |p| p.normal_size).width,
+            place,
             run: None,
             runs: 0,
             now: std::time::Instant::now(),
@@ -965,6 +988,7 @@ impl Rustyard {
             Task::done(Message::Recheck),
             Task::done(Message::Scan),
             state.load_icons(),
+            place::restore(place),
         ]);
         (state, tasks)
     }
@@ -977,6 +1001,7 @@ impl Rustyard {
         iced::Subscription::batch([
             iced::system::theme_changes().map(Message::SystemTheme),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size.width)),
+            iced::window::close_requests().map(|_| Message::Window(chrome::Op::Close)),
             iced::keyboard::listen().filter_map(shortcut),
             iced::event::listen_with(mouse_shortcut),
             if moving {
@@ -1021,7 +1046,7 @@ impl Rustyard {
     }
 
     fn load_icons(&mut self) -> Task<Message> {
-        let mut apps: Vec<&App> = self.index.apps.iter().collect();
+        let mut apps: Vec<&App> = self.index.every_app().collect();
         apps.sort_by_key(|a| std::cmp::Reverse(a.meta.stars));
         let mut urls = Vec::new();
         for url in apps.into_iter().filter_map(|a| a.meta.icon.as_ref()) {
@@ -1051,7 +1076,7 @@ impl Rustyard {
     }
 
     fn remove_unused_icons(&self) -> Task<Message> {
-        let urls: Vec<String> = self.index.apps.iter().filter_map(|a| a.meta.icon.clone()).collect();
+        let urls: Vec<String> = self.index.every_app().filter_map(|a| a.meta.icon.clone()).collect();
         let paths = self.paths.clone();
         work(move || icons::remove_unused(&paths, &urls), |()| Message::Nothing).discard()
     }
@@ -1189,6 +1214,7 @@ impl Rustyard {
             None => match self.page {
                 Page::Discover => self.discover(),
                 Page::Browse => self.browse(),
+                Page::Language => self.language_view(),
                 Page::Apps => self.installed(),
                 Page::Oxidize => self.oxidize_view(),
                 Page::Settings => self.settings(),
@@ -1667,6 +1693,7 @@ mod tests {
         for page in [
             Page::Discover,
             Page::Browse,
+            Page::Language,
             Page::Apps,
             Page::Oxidize,
             Page::Settings,
@@ -1818,7 +1845,7 @@ mod tests {
     #[test]
     fn logos_are_loaded_once_per_url() {
         let mut app = opened();
-        let urls: std::collections::HashSet<_> = app.index.apps.iter().filter_map(|a| a.meta.icon.clone()).collect();
+        let urls: std::collections::HashSet<_> = app.index.every_app().filter_map(|a| a.meta.icon.clone()).collect();
         assert_eq!(app.icons.len(), urls.len());
         app.icons.clear();
         assert_eq!(app.load_icons().units(), 1);

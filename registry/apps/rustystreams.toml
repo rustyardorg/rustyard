@@ -1,0 +1,16 @@
+name = "RustyStreams"
+repository = "https://github.com/HANDOFLORDD/rustystreams"
+description = "Native Rust desktop client for Stremio addons with libmpv playback, zero login, zero telemetry, and 1-click offline Stremio migration."
+icon = "https://raw.githubusercontent.com/HANDOFLORDD/rustystreams/HEAD/app/assets/logo.png"
+category = "productivity"
+gui = true
+unofficial = "Stremio"
+keywords = ["streaming", "stremio", "movies", "series", "mpv", "libmpv", "slint", "debrid", "real-debrid", "torrent", "oled", "media-player"]
+alternatives_to = [
+  { name = "stremio", relation = "partial", notes = "Supports Stremio addons, Debrid/HTTP and on-demand torrent playback via libmpv with HDR, Anime4K/FSR upscalers, spatial audio, and 1-click offline addon and library import from Stremio Desktop. Ships without Stremio cloud account sync, mobile or TV apps, or macOS and Linux release builds yet (Windows x64 only), and Windows builds are unsigned so SmartScreen prompts on first run. Keep Stremio if you need cloud sync across phones, TVs, or macOS.", compared_on = "windows", checked = "2026-12-25" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "RustyStreams-v*-win64-portable.zip"
+arches = ["x86_64"]

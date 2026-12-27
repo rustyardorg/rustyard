@@ -1,0 +1,21 @@
+name = "traypop"
+repository = "https://github.com/roninwuajkja/traypop"
+category = "system"
+icon = "https://raw.githubusercontent.com/roninwuajkja/traypop/HEAD/assets/icon.png"
+gui = true
+keywords = [
+  "taskbar",
+  "system tray",
+  "hot corners",
+  "volume mixer",
+  "media controls",
+  "desktop widget",
+  "clock",
+  "calendar",
+  "productivity",
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "traypop-*-windows-x86_64-portable.zip"
+arches = ["x86_64"]

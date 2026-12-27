@@ -16,6 +16,8 @@ mod generate;
 mod get_page;
 #[path = "rustyard-site/home.rs"]
 mod home;
+#[path = "rustyard-site/languages.rs"]
+mod languages;
 #[path = "rustyard-site/layout.rs"]
 mod layout;
 #[path = "rustyard-site/people.rs"]

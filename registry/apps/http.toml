@@ -1,0 +1,10 @@
+name = "http"
+repository = "https://github.com/thecoshman/http"
+description = "A small HTTP server for sharing a folder from the command line. Its command is httplz."
+category = "server"
+binaries = ["httplz"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "http-v*.exe"
+arches = ["x86_64"]

@@ -428,6 +428,7 @@ pub fn search_apps(index: &Index, p: &SearchParams) -> Result<Value, String> {
         "generated_at": index.generated_at,
         "query": p.query,
         "items": items,
+        "also": api::also(index, &query, p.limit),
         "features": api::features_asked(index, &found, &query),
     }))
 }

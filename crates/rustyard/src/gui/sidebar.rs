@@ -175,6 +175,8 @@ impl Rustyard {
                 pending.or_else(|| count(self.receipts.len())),
             ));
 
+        pages = pages.push(self.beyond_links());
+
         let dark = self.dark().unwrap_or(false);
         let switch = tooltip(
             button(center(pixels::glyph(

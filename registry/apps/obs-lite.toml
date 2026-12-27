@@ -1,9 +1,9 @@
-name = "Obs Lite"
-repository = "https://github.com/25Dark25/ObsLite"
-description = "Lightweight screen recorder with an OBS Studio-style layout: H.264 to MP4, desktop audio and microphone, webcam overlay, replay buffer and global hotkeys. Not made by the OBS Project."
+name = "Tinycorder"
+repository = "https://github.com/25Dark25/Tinycorder"
+description = "Lightweight screen recorder: H.264 to MP4, desktop audio and microphone, webcam overlay, replay buffer and global hotkeys."
 category = "productivity"
 gui = true
-icon = "https://raw.githubusercontent.com/25Dark25/ObsLite/HEAD/site/apple-touch-icon.png"
+icon = "https://raw.githubusercontent.com/25Dark25/Tinycorder/HEAD/site/apple-touch-icon.png"
 keywords = ["screen recorder", "screen recording", "screen capture", "replay buffer"]
 alternatives_to = [
   { name = "obs-studio", relation = "partial",

@@ -1,4 +1,5 @@
 use crate::assets::Format;
+use crate::good_to_know::Point;
 use crate::pkgmgr::Manager;
 use crate::platform::{Arch, Os};
 use serde::{Deserialize, Serialize};
@@ -36,14 +37,21 @@ pub struct Manifest {
     pub gui: bool,
     /// The service this is an unofficial client for (`"Instagram"`): made
     /// without that service's approval.
-    // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this and
-    // `keywords` from `Meta`.
+    // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this,
+    // `keywords`, `language` and `good_to_know` from `Meta`.
     #[serde(default, skip_serializing)]
     pub unofficial: Option<String>,
     /// Words people search for that are not in the name or description
     /// (`"slides"`, `"pptx"`).
     #[serde(default, skip_serializing)]
     pub keywords: Vec<String>,
+    /// The language in `languages.toml` it is written in, when that is not Rust.
+    #[serde(default, skip_serializing)]
+    pub language: Option<String>,
+    /// What people should know before installing it, in place of what the
+    /// source review found.
+    #[serde(default, skip_serializing)]
+    pub good_to_know: Option<Vec<Point>>,
     /// Package names in package managers, by manager key (`cargo`, `homebrew`, ...).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, String>,
@@ -540,6 +548,16 @@ category = "terminal"
         assert!(json["install"]["windows"].get("emulation").is_none(), "{json}");
         assert!(parse("[install.linux]\ntype = \"zip\"\nemulation = false").is_err());
         assert!(parse("[install.windows]\ntype = \"winget\"\npackage = \"A.X\"\nemulation = false").is_err());
+    }
+
+    #[test]
+    fn what_is_good_to_know_is_picked_from_the_list_and_stays_out_of_the_index() {
+        let text = |g: &str| format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n{g}");
+        let m = Manifest::parse(&text("good_to_know = [\"goes-online\"]\n"), "x").unwrap();
+        assert_eq!(m.good_to_know, Some(vec![Point::GoesOnline]));
+        assert!(serde_json::to_value(&m).unwrap().get("good_to_know").is_none());
+        assert_eq!(Manifest::parse(&text(""), "x").unwrap().good_to_know, None);
+        assert!(Manifest::parse(&text("good_to_know = [\"Buy my app!\"]\n"), "x").is_err());
     }
 
     #[test]

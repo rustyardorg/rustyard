@@ -15,6 +15,7 @@ on:
       - "!registry/claims/**"
       - "!registry/features.toml"
       - "!registry/incumbents.toml"
+      - "!registry/languages.toml"
       - "!site/**"
       - site/install.ps1
       - site/art/band.svg
@@ -47,6 +48,7 @@ on:
       - "!registry/claims/**"
       - "!registry/features.toml"
       - "!registry/incumbents.toml"
+      - "!registry/languages.toml"
       - "!site/**"
       - site/install.ps1
       - site/art/band.svg

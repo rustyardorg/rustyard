@@ -1,0 +1,12 @@
+name = "Aino"
+repository = "https://github.com/draukabez/aino"
+language = "Rattle"
+description = "Image editing with layers, masks and PSD export, from the command line or a local page."
+category = "productivity"
+keywords = ["image editor", "psd", "photoshop", "layers"]
+binaries = ["aino"]
+
+[install.linux]
+type = "zip"
+asset_pattern = "Aino-*-linux-x86_64.zip"
+arches = ["x86_64"]
