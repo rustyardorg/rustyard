@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/github/v/release/rustyardorg/rustyard?style=flat&colorA=1C1411&colorB=FD5501&label=release" alt="最新版本"></a>
   <a href="https://github.com/rustyardorg/rustyard/stargazers"><img src="https://img.shields.io/github/stars/rustyardorg/rustyard?style=flat&colorA=1C1411&colorB=FD5501&label=stars" alt="GitHub 星标数"></a>
-  <a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/github/downloads/rustyardorg/rustyard/total?style=flat&colorA=1C1411&colorB=FD5501&label=downloads" alt="总下载量"></a>
+  <a href="https://github.com/rustyardorg/rustyard/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Frustyard.store%2Fbadge%2Fdownloads.json&style=flat&labelColor=1C1411&color=FD5501" alt="总下载量"></a>
   <a href="https://rustyard.store/#apps"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Frustyard.store%2Fbadge%2Fapps.json&style=flat&labelColor=1C1411&color=FD5501" alt="注册表中的应用数"></a>
   <a href="../MCP.md"><img src="https://img.shields.io/badge/MCP-local%20%2B%20remote-FD5501?style=flat&labelColor=1C1411" alt="MCP 服务器，本地和远程"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-FD5501?style=flat&labelColor=1C1411" alt="MIT 许可证"></a>

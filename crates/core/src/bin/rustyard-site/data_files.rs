@@ -2,7 +2,7 @@ use crate::rustyard::{
     API, INSTALL, INSTALL_LINE, NOT_YET, REPLACES, REPO, SAFETY, SITE, has_setups, rustyard_downloads, rustyard_version,
 };
 use crate::static_files::BADGE;
-use crate::text::{listed, plain};
+use crate::text::{listed, plain, stars};
 use rustyard_core::manifest::Relation;
 use rustyard_core::registry::Index;
 use rustyard_core::{api, credits};
@@ -38,6 +38,7 @@ fn about_rustyard(index: &Index) -> String {
 
 // EXTERNAL: shields.io reads this file in its endpoint format: https://shields.io/badges/endpoint-badge
 pub(super) const APPS_BADGE: &str = "badge/apps.json";
+pub(super) const DOWNLOADS_BADGE: &str = "badge/downloads.json";
 
 pub(super) fn llms(index: &Index) -> String {
     let mut out = format!(
@@ -144,7 +145,15 @@ pub(super) fn api_files(index: &Index, raw: &[u8]) -> rustyard_core::Result<Vec<
 }
 
 pub(super) fn apps_badge(index: &Index) -> String {
-    json!({ "schemaVersion": 1, "label": "apps", "message": index.apps.len().to_string() }).to_string()
+    badge("apps", &index.apps.len().to_string())
+}
+
+pub(super) fn downloads_badge(downloads: u64) -> String {
+    badge("downloads", &stars(downloads))
+}
+
+fn badge(label: &str, message: &str) -> String {
+    json!({ "schemaVersion": 1, "label": label, "message": message }).to_string()
 }
 
 pub(super) fn json<T: serde::Serialize>(value: &T) -> rustyard_core::Result<Vec<u8>> {
@@ -191,6 +200,14 @@ mod tests {
         assert_eq!(badge["schemaVersion"], 1);
         assert_eq!(badge["label"], "apps");
         assert_eq!(badge["message"], index.apps.len().to_string());
+    }
+
+    #[test]
+    fn the_downloads_badge_shortens_the_count_for_shields() {
+        let badge: Value = serde_json::from_str(&downloads_badge(43_119)).unwrap();
+        assert_eq!(badge["schemaVersion"], 1);
+        assert_eq!(badge["label"], "downloads");
+        assert_eq!(badge["message"], "43.1k");
     }
 
     #[test]

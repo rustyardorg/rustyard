@@ -45,6 +45,7 @@ The whole [registry](REGISTRY.md) is published as JSON on rustyard.store and reb
 | [`/api/v1/features.json`](https://rustyard.store/api/v1/features.json) | [Features](#features) apps can have, with how many apps are known to have each |
 | [`/api/v1/index.json`](https://rustyard.store/api/v1/index.json) | The registry index Rustyard itself reads |
 | [`/badge/apps.json`](https://rustyard.store/badge/apps.json) | The number of apps, as a [shields.io endpoint](https://shields.io/badges/endpoint-badge) |
+| [`/badge/downloads.json`](https://rustyard.store/badge/downloads.json) | How often the files of Rustyard's own releases were downloaded, in the same format |
 | [`/badge.svg`](https://rustyard.store/badge.svg) | The **Listed on Rustyard** badge for app READMEs |
 | [`/api/v1/openapi.json`](https://rustyard.store/api/v1/openapi.json) | OpenAPI description of the files and the API |
 

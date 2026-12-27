@@ -1,7 +1,7 @@
 use crate::about::{about_page, agents_page, signing_page, why_page};
 use crate::alternatives::{alternatives_index, alternatives_page};
 use crate::app_page::app_page;
-use crate::data_files::{APPS_BADGE, api_files, apps_badge, llms};
+use crate::data_files::{APPS_BADGE, DOWNLOADS_BADGE, api_files, apps_badge, downloads_badge, llms};
 use crate::get_page::get_page;
 use crate::home::home;
 use crate::languages::{self, language_page, languages_page};
@@ -9,7 +9,7 @@ use crate::layout::{layout, with_script};
 use crate::people::{Faces, contributor_files, local_faces};
 use crate::pictures::{LOGO_NOTICES, local_icons, program_logos};
 use crate::requests::{self, Requests, requests_page};
-use crate::rustyard::{DISCORD_REDIRECT_TARGET, SITE};
+use crate::rustyard::{DISCORD_REDIRECT_TARGET, SITE, own_download_count};
 use crate::star_chart::{own_star_times, star_chart_files, unix_now};
 use crate::static_files::{FILES, GOOGLE_VERIFICATION, stylesheet, versioned};
 use rustyard_core::registry::{App, Index};
@@ -75,6 +75,9 @@ pub(super) fn build(index: &Path, out: &Path, web: Option<&Path>) -> rustyard_co
         let file = out.join(name);
         std::fs::create_dir_all(file.parent().expect("site files are in a folder"))?;
         std::fs::write(file, bytes)?;
+    }
+    if let Some(count) = own_download_count() {
+        std::fs::write(out.join(DOWNLOADS_BADGE), downloads_badge(count))?;
     }
     for (name, svg) in star_chart_files(&own_star_times(), unix_now())
         .into_iter()

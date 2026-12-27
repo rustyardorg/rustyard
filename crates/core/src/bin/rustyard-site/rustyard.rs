@@ -120,6 +120,11 @@ pub(super) fn own_stars() -> Option<u64> {
     std::env::var("RUSTYARD_STARS").ok()?.trim().parse().ok()
 }
 
+pub(super) fn own_download_count() -> Option<u64> {
+    let count = std::env::var("RUSTYARD_DOWNLOADS").ok()?.trim().parse().ok()?;
+    (count > 0).then_some(count)
+}
+
 pub(super) fn rustyard_downloads(index: &Index) -> Vec<(Platform, String)> {
     let releases = format!("{REPO}/releases/latest");
     let assets = index.rustyard.as_ref().map(|r| r.assets.as_slice()).unwrap_or_default();
