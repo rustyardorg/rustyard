@@ -1,0 +1,25 @@
+name = "Photoloft"
+repository = "https://github.com/saikatnjm/photoloft"
+category = "productivity"
+description = "Your photos, at home on your computer: a fast, private photo organizer in the spirit of Picasa. Free, offline, native Rust."
+icon = "https://raw.githubusercontent.com/saikatnjm/photoloft/HEAD/packaging/icon-1024.png"
+binaries = ["photoloft"]
+gui = true
+keywords = ["photos", "photo organizer", "photo viewer", "gallery", "google photos", "image editor", "photo backup", "duplicate photos"]
+alternatives_to = [
+  { name = "picasa", relation = "partial", notes = "Covers a library of your own folders, stars, one-click fixes, crop, slideshow, backup and duplicates, and reads the stars, rotations, crops and fixes Picasa saved in .picasa.ini files. Missing: face tags, collages, movies and map places. Google stopped supporting Picasa in 2016. Compared from both programs' documentation, not by running them.", compared_on = "windows", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "photoloft-windows-x86_64.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "zip"
+asset_pattern = "photoloft-macos-universal.zip"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "photoloft-linux-x86_64.tar.gz"
+arches = ["x86_64"]

@@ -2463,3 +2463,10 @@ name = "Roblox Studio"
 maker = "Roblox"
 apps = ["Roblox Studio"]
 os = ["windows", "macos"]
+
+[[incumbent]]
+id = "picasa"
+name = "Picasa"
+maker = "Google"
+aliases = ["Picasa 3", "Google Picasa"]
+apps = ["Picasa", "Picasa 3"]
