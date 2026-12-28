@@ -56,13 +56,37 @@ impl StillRunning {
     }
 }
 
-#[cfg(not(windows))]
-pub(super) use elsewhere::*;
+#[cfg(not(any(unix, windows)))]
+pub(super) use nowhere::*;
+#[cfg(unix)]
+pub(super) use on_unix::*;
 #[cfg(windows)]
 pub(super) use on_windows::*;
 
-#[cfg(not(windows))]
-mod elsewhere {
+#[cfg(not(any(unix, windows)))]
+mod nowhere {
+    use super::{Closed, Result};
+
+    #[derive(Debug, Clone)]
+    pub struct Program;
+
+    impl Program {
+        pub fn hold(_: u32) -> Option<Program> {
+            None
+        }
+
+        pub fn needs_admin(&self) -> bool {
+            false
+        }
+    }
+
+    pub fn close(_: &[Program]) -> Result<Closed> {
+        Ok(Closed::Yes)
+    }
+}
+
+#[cfg(unix)]
+mod on_unix {
     use super::{Closed, Result, bail};
     use std::time::{Duration, Instant};
 
