@@ -34,7 +34,7 @@ use place::WindowPlace;
 use progress::{Run, Step};
 use rustyard_core::config::{Config, LanguageChoice, Locale, ThemeChoice};
 use rustyard_core::console::Output;
-use rustyard_core::install::{self, Action, Host, Plan, Progress};
+use rustyard_core::install::{self, Action, Closed, Host, Plan, Progress, StillRunning};
 use rustyard_core::manifest::{Kind, Relation};
 use rustyard_core::paths::Paths;
 use rustyard_core::pkgmgr::{Manager, Task as Job};
@@ -249,6 +249,7 @@ enum Message {
         update: bool,
         installs: Vec<(String, Result<Receipt, String>)>,
         notes: Vec<String>,
+        still_open: Vec<StillRunning>,
     },
     Restore(String),
     Renamed(String, Result<String, String>),
@@ -259,6 +260,9 @@ enum Message {
     StopManaging(String),
     Unmanaged(String, Result<String, String>),
     Launch(String),
+    RestartApp(String),
+    AppClosed(String, Result<Closed, String>),
+    LeaveOpen(String),
     Url(String),
     Sync,
     Recheck,
@@ -330,6 +334,7 @@ struct Rustyard {
     waiting: VecDeque<Dialog>,
     show_tech: bool,
     notice: Option<(String, bool)>,
+    still_open: Vec<StillOpen>,
     syncing: bool,
     auto_updated: bool,
     sync_status: SyncStatus,
@@ -365,6 +370,17 @@ struct Rustyard {
     search_filters: SearchFilters,
     categories_open: bool,
     featured: usize,
+}
+
+struct StillOpen {
+    app: StillRunning,
+    closing: bool,
+}
+
+impl StillOpen {
+    fn new(app: StillRunning) -> StillOpen {
+        StillOpen { app, closing: false }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -465,6 +481,40 @@ fn throttled(id: &str, send: impl Fn(Message)) -> impl FnMut(Progress) {
         last = bytes.then(Instant::now);
         send(Message::Progress(id.clone(), p));
     }
+}
+
+const MOST_RESTART_CARDS: usize = 3;
+
+fn toast<'a>(content: impl Into<Element<'a, Message>>, error: bool, close: Message) -> Element<'a, Message> {
+    let cross = text("\u{d7}")
+        .size(16)
+        .line_height(1.0)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .width(FILL)
+        .height(FILL);
+    let toast = container(
+        row![
+            container(content).width(FILL),
+            button(cross)
+                .width(26)
+                .height(26)
+                .padding(0)
+                .style(style::toast_button)
+                .on_press(close)
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .padding(iced::Padding {
+        top: 12.0,
+        right: 14.0,
+        bottom: 12.0,
+        left: 16.0,
+    })
+    .max_width(420)
+    .style(style::toast(error));
+    opaque(toast)
 }
 
 #[cfg(test)]
@@ -1011,6 +1061,7 @@ impl Rustyard {
             waiting: VecDeque::new(),
             show_tech: false,
             notice: None,
+            still_open: Vec::new(),
             syncing: false,
             auto_updated: false,
             sync_status: SyncStatus::Cached,
@@ -1318,44 +1369,47 @@ impl Rustyard {
         )
     }
 
+    fn toasts(&self) -> Vec<Element<'_, Message>> {
+        let t = self.t();
+        let said = self.notice.iter().map(|(msg, error)| {
+            let words = t.text(msg.as_str()).size(13.5).wrapping(text::Wrapping::WordOrGlyph);
+            toast(words, *error, Message::Dismiss)
+        });
+        let open = self.still_open.iter().take(MOST_RESTART_CARDS).map(|s| {
+            let StillRunning { id, name, old, new, .. } = &s.app;
+            let words = if s.app.admin {
+                t.actions_still_open_admin(name, old, new)
+            } else {
+                t.actions_still_open(name, old, new)
+            };
+            let label = if s.closing {
+                t.actions_restarting().into()
+            } else {
+                t.actions_restart_app(name)
+            };
+            let restart = button(text(label).size(13).font(t.semibold_font()))
+                .padding([7, 14])
+                .style(style::toast_button)
+                .on_press_maybe((!s.closing).then(|| Message::RestartApp(id.clone())));
+            toast(
+                column![t.text(words).size(13.5), restart].spacing(10),
+                false,
+                Message::LeaveOpen(id.clone()),
+            )
+        });
+        said.chain(open).collect()
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let (base, bar_shown) = match &self.walk {
             Some(walk) => (opaque(self.walk_view(walk)), false),
             None => self.body(),
         };
         let mut layers = stack![base].width(FILL).height(FILL);
-        if let Some((msg, error)) = &self.notice {
-            let t = self.t();
-            let toast = container(
-                row![
-                    t.text(msg.as_str()).size(13.5).width(FILL),
-                    button(
-                        text("\u{d7}")
-                            .size(16)
-                            .line_height(1.0)
-                            .align_x(Alignment::Center)
-                            .align_y(Alignment::Center)
-                            .width(FILL)
-                            .height(FILL)
-                    )
-                    .width(26)
-                    .height(26)
-                    .padding(0)
-                    .style(style::toast_button)
-                    .on_press(Message::Dismiss)
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-            )
-            .padding(iced::Padding {
-                top: 12.0,
-                right: 14.0,
-                bottom: 12.0,
-                left: 16.0,
-            })
-            .max_width(420)
-            .style(style::toast(*error));
-            let toast = container(opaque(toast))
+        let toasts = self.toasts();
+        if !toasts.is_empty() {
+            let toast = Column::with_children(toasts).spacing(10).align_x(Alignment::End);
+            let toast = container(toast)
                 .width(FILL)
                 .height(FILL)
                 .align_x(Alignment::End)
@@ -1572,6 +1626,7 @@ mod tests {
             update: false,
             installs: vec![(id.into(), Ok(receipt(id)))],
             notes: Vec::new(),
+            still_open: Vec::new(),
         }
     }
 

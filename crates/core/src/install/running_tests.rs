@@ -93,7 +93,7 @@ fn update(paths: &Paths, program: &Path) {
 fn note_after_it_ended(running: &Running, new: &Receipt) -> Option<String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let note = running.note_with(new, &pids());
+        let note = running.still_with(new, &pids()).map(|s| s.note());
         if note.is_none() || Instant::now() >= deadline {
             return note;
         }
@@ -112,11 +112,11 @@ fn an_update_says_that_the_old_version_still_runs() {
     update(&paths, &program);
 
     assert_eq!(
-        running.note_with(&new, &pids()).as_deref(),
+        running.still_with(&new, &pids()).map(|s| s.note()).as_deref(),
         Some("Tool 1.0.0 is still running. Quit it and open it again to use 2.0.0.")
     );
     assert_eq!(
-        running.note_with(&old, &pids()),
+        running.still_with(&old, &pids()).map(|s| s.note()),
         None,
         "the same version was installed again"
     );
@@ -139,9 +139,35 @@ fn a_copy_elsewhere_counts_and_is_named() {
         Running::among(|| programs_in(&dir), &receipt(&paths, "1.0.0"), &paths).expect("the copy was not found");
     update(&paths, &program);
 
-    let note = running.note_with(&receipt(&paths, "2.0.0"), &pids()).unwrap();
+    let still = running.still_with(&receipt(&paths, "2.0.0"), &pids()).unwrap();
+    let note = still.note();
     assert!(note.starts_with("Tool 1.0.0 is still running from a copy"), "{note}");
     assert!(note.contains("own-copy"), "{note}");
+}
+
+#[test]
+fn the_old_version_is_closed_and_nothing_else() {
+    let (dir, paths, program) = installed("running-close");
+    let elsewhere = dir.0.join(format!("own-copy{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(&program, &elsewhere).unwrap();
+    let other = dir.0.join(format!("other{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(&program, &other).unwrap();
+    let (mut tool, mut copy, mut other) = (start(&program), start(&elsewhere), start(&other));
+    let without_other = || {
+        let mut found = programs_in(&dir);
+        found.retain(|(pid, _)| *pid != other.0.id());
+        found
+    };
+    let running = Running::among(without_other, &receipt(&paths, "1.0.0"), &paths).expect("the tool was not found");
+    update(&paths, &program);
+    let still = running.still_with(&receipt(&paths, "2.0.0"), &pids()).unwrap();
+
+    assert!(!still.admin, "this user started it");
+    assert_eq!(still.close().unwrap(), Closed::Yes);
+    assert!(tool.0.try_wait().unwrap().is_some(), "the old version still runs");
+    assert!(copy.0.try_wait().unwrap().is_some(), "the copy still runs");
+    assert!(other.0.try_wait().unwrap().is_none(), "another program was closed");
+    assert_eq!(still.close().unwrap(), Closed::Yes, "it is closed already");
 }
 
 #[test]
@@ -208,6 +234,6 @@ fn a_whole_update_ends_with_the_message() {
 
     assert_eq!(done.receipt.version, "2.0.0");
     assert_eq!(fs::read_to_string(&program).unwrap(), "version 2");
-    let note = done.note.unwrap_or_default();
+    let note = done.notes().unwrap_or_default();
     assert!(note.starts_with("Tool 1.0.0 is still running"), "{note}");
 }

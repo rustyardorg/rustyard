@@ -279,6 +279,7 @@ fn an_app_found_here_can_be_managed_until_it_has_a_receipt() {
         update: false,
         installs: vec![(id.clone(), Ok(receipt(&id, &[])))],
         notes: Vec::new(),
+        still_open: Vec::new(),
     });
     assert!(app.star_offer.is_none(), "Rustyard did not install it");
     assert!(app.notice.as_ref().unwrap().0.starts_with("Rustyard now manages"));
@@ -595,4 +596,74 @@ fn russian_batch_confirmation_keeps_all_twenty_one_plans() {
     let _ = app.view();
     let _ = app.update(Message::Cancel);
     assert!(app.dialog.is_none() && app.busy.is_empty());
+}
+
+fn updated_while_open(app: &mut Rustyard, id: &str) {
+    let _ = app.update(Message::Done {
+        run: 0,
+        update: true,
+        installs: vec![(id.into(), Ok(receipt(id, &[])))],
+        notes: Vec::new(),
+        still_open: vec![StillRunning::new(id, id, "0.9", "1")],
+    });
+}
+
+#[test]
+fn an_app_updated_while_open_offers_to_restart_it() {
+    let (_home, mut app) = opened("still-open");
+    let id = ids(&app, 1).remove(0);
+    updated_while_open(&mut app, &id);
+    assert!(app.notice.is_none(), "the card says it: {:?}", app.notice);
+    assert_eq!(app.still_open.len(), 1);
+
+    assert_eq!(app.update(Message::RestartApp(id.clone())).units(), 1);
+    assert_eq!(app.update(Message::RestartApp(id.clone())).units(), 0, "asked once");
+
+    for (closed, says) in [
+        (Ok(Closed::Declined), "did not get permission"),
+        (Ok(Closed::Asking), "still open"),
+        (Err("no such program".into()), "no such program"),
+    ] {
+        assert_eq!(app.update(Message::AppClosed(id.clone(), closed)).units(), 0);
+        let (msg, error) = app.notice.take().expect("why it was not restarted");
+        assert!(msg.contains(says) && error, "{msg}");
+        assert!(!app.still_open[0].closing, "it can be tried again");
+    }
+
+    assert_eq!(
+        app.update(Message::AppClosed(id.clone(), Ok(Closed::Yes))).units(),
+        1,
+        "the new version opens"
+    );
+    assert!(app.still_open.is_empty());
+}
+
+#[test]
+fn a_restart_offer_can_be_closed_and_the_next_update_replaces_it() {
+    let (_home, mut app) = opened("still-open-close");
+    let id = ids(&app, 1).remove(0);
+    updated_while_open(&mut app, &id);
+    updated_while_open(&mut app, &id);
+    assert_eq!(app.still_open.len(), 1, "one offer for each app");
+    let _ = app.update(Message::LeaveOpen(id.clone()));
+    assert!(app.still_open.is_empty());
+    assert_eq!(app.update(Message::RestartApp(id)).units(), 0);
+}
+
+#[test]
+fn the_restart_of_rustyard_says_what_it_waits_for() {
+    let (_home, mut app) = opened("restart-waits");
+    assert_eq!(app.restart_waits_for(), None);
+    let two = ids(&app, 2);
+    let name = app.index.app(&two[0]).unwrap().manifest.name.clone();
+    app.busy.insert(two[0].clone(), "Updating…");
+    assert_eq!(
+        app.restart_waits_for(),
+        Some(format!("You can restart when {name} is done"))
+    );
+    app.busy.insert(two[1].clone(), "Updating…");
+    assert_eq!(
+        app.restart_waits_for().as_deref(),
+        Some("You can restart when 2 apps are done")
+    );
 }

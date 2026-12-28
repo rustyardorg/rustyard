@@ -7,6 +7,7 @@ mod launcher;
 mod layout_tests;
 mod place;
 mod plan;
+mod restart;
 mod running;
 #[cfg(test)]
 mod running_tests;
@@ -26,6 +27,7 @@ pub use plan::{
 };
 #[cfg(test)]
 use plan::{adopt_if_present, adopting, plan_with};
+pub use restart::{Closed, StillRunning};
 
 use crate::archive::{self, Extracted};
 use crate::assets::{self, Asset, Filter, Format, Resolution};
@@ -219,9 +221,20 @@ fn keeps_promise(planned: Verification, actual: Verification, file_name: &str) -
 #[derive(Debug, Clone)]
 pub struct Installed {
     pub receipt: Receipt,
-    /// What the user should know: old names that still open the old version, or
-    /// that the old version is still running.
+    /// What the user should know, such as old names that still open the old version.
     pub note: Option<String>,
+    pub still_running: Option<StillRunning>,
+}
+
+impl Installed {
+    /// Everything the user should know, in words.
+    pub fn notes(&self) -> Option<String> {
+        let still = self.still_running.as_ref().map(StillRunning::note);
+        [self.note.clone(), still]
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| format!("{a} {b}"))
+    }
 }
 
 /// A finished download in a staging folder of its own. Nothing about it is
@@ -471,11 +484,7 @@ pub fn complete(
         }
     };
     let mut done = finish(paths, receipt, app)?;
-    let still = running.and_then(|r| r.note(&done.receipt));
-    done.note = [done.note, still]
-        .into_iter()
-        .flatten()
-        .reduce(|a, b| format!("{a} {b}"));
+    done.still_running = running.and_then(|r| r.still(&done.receipt));
     Ok(done)
 }
 
@@ -498,7 +507,11 @@ fn finish(paths: &Paths, mut receipt: Receipt, app: &App) -> Result<Installed> {
     });
     let why = why.map(|why| format!("The old names could not be moved to the new version of {name}. {why}"));
     let note = [kept, why].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
-    Ok(Installed { receipt, note })
+    Ok(Installed {
+        receipt,
+        note,
+        still_running: None,
+    })
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]

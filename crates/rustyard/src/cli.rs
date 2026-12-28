@@ -727,8 +727,8 @@ fn approve(app: &registry::App, plan: &Plan, yes: bool, verb: &str) -> Result<bo
 }
 
 fn say_installed(ctx: &Ctx, plan: &Plan, done: Installed, new: bool, verb: &str) {
-    let Installed { receipt: r, note } = done;
-    warn_of(note);
+    warn_of(done.notes());
+    let r = done.receipt;
     let first = new && !matches!(r.method, Method::Assisted { .. });
     if let Method::Package { manager, .. } = &r.method {
         if plan.adopts() {
@@ -1232,9 +1232,10 @@ pub fn run(cmd: Command) -> Result<()> {
                         )
                     });
                     match done {
-                        Ok(Installed { receipt: r, note }) => {
+                        Ok(done) => {
+                            let r = &done.receipt;
                             say!("{} updated to {}.", r.name, version::display(&r.version));
-                            warn_of(note);
+                            warn_of(done.notes());
                         }
                         Err(e) => failed.add(&plan.name, &e),
                     }

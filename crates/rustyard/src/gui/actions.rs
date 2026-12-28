@@ -53,6 +53,7 @@ impl Rustyard {
             let step = |i: usize, s: Step| drop(tx.unbounded_send(Message::Step(run, i, s)));
             let mut results = Vec::new();
             let mut notes: Vec<String> = Vec::new();
+            let mut still_open = Vec::new();
             let report = |i: usize| {
                 let mut last = None;
                 let mut card = throttled(&jobs[i].0.id, |m| drop(tx.unbounded_send(m)));
@@ -70,7 +71,13 @@ impl Rustyard {
                     install::complete(plan, app, &host, &paths, d, install::Console::Watched, &mut report(i))
                 });
                 let (mut r, note) = match r {
-                    Ok(done) => (Ok(done.receipt), done.note),
+                    Ok(mut done) => {
+                        if done.receipt.gui {
+                            still_open.extend(done.still_running.take());
+                        }
+                        let note = done.notes();
+                        (Ok(done.receipt), note)
+                    }
                     Err(e) => (Err(e), None),
                 };
                 let mut said = vec![note];
@@ -110,6 +117,7 @@ impl Rustyard {
                 update,
                 installs: results,
                 notes,
+                still_open,
             });
         });
         Task::run(rx, |m| m)
@@ -309,6 +317,30 @@ impl Rustyard {
         self.star_offer = None;
         self.config.star_asked = true;
         self.save_config();
+    }
+
+    fn app_closed(&mut self, id: &str, closed: Result<Closed, String>) -> Task<Message> {
+        let Some(at) = self.still_open.iter().position(|s| s.app.id == id) else {
+            return Task::none();
+        };
+        let t = self.t();
+        self.still_open[at].closing = false;
+        let old = self.still_open[at].app.clone();
+        match closed {
+            Ok(Closed::Yes) => {
+                self.still_open.remove(at);
+                if old.admin {
+                    self.notify(t.actions_restarted_admin(&old.name, &old.new), false);
+                } else {
+                    self.notice = None;
+                }
+                return Task::done(Message::Launch(id.into()));
+            }
+            Ok(Closed::Declined) => self.notify(t.actions_restart_declined(&old.name), true),
+            Ok(Closed::Asking) => self.notify(t.actions_restart_asking(&old.name), true),
+            Err(e) => self.notify(t.actions_restart_app_failed(&old.name, e), true),
+        }
+        Task::none()
     }
 
     pub(super) fn notify(&mut self, msg: impl Into<String>, error: bool) {
@@ -778,6 +810,7 @@ impl Rustyard {
                 update,
                 installs: results,
                 notes,
+                still_open,
             } => {
                 let total = results.len();
                 let first_new = results.iter().find_map(|(id, r)| {
@@ -827,8 +860,14 @@ impl Rustyard {
                         toast = format!("{toast} {n}");
                     }
                     let error = !failed.is_empty() || !notes.is_empty();
-                    self.notify(toast, error);
+                    let card_says_it = !error && total == 1 && !still_open.is_empty();
+                    if !card_says_it {
+                        self.notify(toast, error);
+                    }
                 }
+                self.still_open
+                    .retain(|old| !installed.iter().any(|r| r.id == old.app.id));
+                self.still_open.extend(still_open.into_iter().map(StillOpen::new));
                 let open = self.detail.clone().map_or_else(Task::none, |id| self.plan(id));
                 return Task::batch([open, self.show_next()]);
             }
@@ -869,6 +908,19 @@ impl Rustyard {
                 }
                 return self.receipt_gone(&id, res);
             }
+            Message::RestartApp(id) => {
+                let Some(old) = self.still_open.iter_mut().find(|s| s.app.id == id && !s.closing) else {
+                    return Task::none();
+                };
+                old.closing = true;
+                let app = old.app.clone();
+                return work(
+                    move || app.close().map_err(|e| e.to_string()),
+                    move |r| Message::AppClosed(id.clone(), r),
+                );
+            }
+            Message::AppClosed(id, closed) => return self.app_closed(&id, closed),
+            Message::LeaveOpen(id) => self.still_open.retain(|s| s.app.id != id),
             Message::Launch(id) => {
                 if let Some(r) = self.receipt(&id)
                     && let Err(e) = install::launch(r, self.index.app(&id), crate::renderer::own_variables())

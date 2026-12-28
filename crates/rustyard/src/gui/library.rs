@@ -64,6 +64,20 @@ impl Rustyard {
         })
     }
 
+    pub(super) fn restart_waits_for(&self) -> Option<String> {
+        let t = self.t();
+        let mut busy = self.busy.keys();
+        let id = busy.next()?;
+        Some(match busy.count() {
+            0 => {
+                let name = self.index.app(id).map(|a| a.manifest.name.as_str());
+                let name = name.or_else(|| self.receipt(id).map(|r| r.name.as_str()));
+                t.library_restart_waits_one(name.unwrap_or(id))
+            }
+            more => t.library_restart_waits_many(more + 1),
+        })
+    }
+
     fn own_update_head(&self) -> Option<Element<'_, Message>> {
         let t = self.t();
         if self.own_update == OwnUpdate::Done {
@@ -71,7 +85,7 @@ impl Rustyard {
             return Some(notice(
                 t,
                 t.library_updated().into(),
-                None,
+                self.restart_waits_for(),
                 Some((t.library_restart().into(), restart)),
                 None,
             ));

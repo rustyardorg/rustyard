@@ -1,3 +1,4 @@
+use super::restart::{Program, StillRunning};
 use crate::net;
 use crate::paths::Paths;
 use crate::receipts::{Method, Receipt};
@@ -7,10 +8,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(super) struct Running {
+    id: String,
     name: String,
     version: String,
     inside: Vec<u32>,
     copies: Vec<(u32, PathBuf)>,
+    held: Vec<Program>,
 }
 
 impl Running {
@@ -24,10 +27,12 @@ impl Running {
         }
         let dir = paths.apps.join(&old.id);
         let mut found = Running {
+            id: old.id.clone(),
             name: old.name.clone(),
             version: old.version.clone(),
             inside: Vec::new(),
             copies: Vec::new(),
+            held: Vec::new(),
         };
         let mut old_programs = OldPrograms::in_dir(&dir);
         let owned: Vec<&PathBuf> = old.files.iter().chain([&dir]).collect();
@@ -36,20 +41,26 @@ impl Running {
         for (pid, path) in programs() {
             let ours = homes.iter().any(|home| is_below(&path, home))
                 || old.executables.iter().any(|link| same_path(&path, link));
+            if !ours && !old_programs.include(&path) {
+                continue;
+            }
+            found
+                .held
+                .extend(Program::hold(pid).filter(|_| program_of(pid).as_ref() == Some(&path)));
             if ours {
                 found.inside.push(pid);
-            } else if old_programs.include(&path) {
+            } else {
                 found.copies.push((pid, path));
             }
         }
         (!found.inside.is_empty() || !found.copies.is_empty()).then_some(found)
     }
 
-    pub(super) fn note(&self, new: &Receipt) -> Option<String> {
-        self.note_with(new, &pids())
+    pub(super) fn still(&self, new: &Receipt) -> Option<StillRunning> {
+        self.still_with(new, &pids())
     }
 
-    pub(super) fn note_with(&self, new: &Receipt, now: &[u32]) -> Option<String> {
+    pub(super) fn still_with(&self, new: &Receipt, now: &[u32]) -> Option<StillRunning> {
         if version::display(&new.version) == version::display(&self.version) {
             return None;
         }
@@ -58,17 +69,12 @@ impl Running {
         if copy.is_none() && !self.inside.iter().any(runs) {
             return None;
         }
-        let (name, old, new) = (
-            &self.name,
-            version::display(&self.version),
-            version::display(&new.version),
-        );
-        Some(match copy {
-            Some(path) => format!(
-                "{name} {old} is still running from a copy that Rustyard does not update: {}. Quit it and open {name} from Rustyard. If it still says {old}, look in its settings for a way to update that copy.",
-                path.display()
-            ),
-            None => format!("{name} {old} is still running. Quit it and open it again to use {new}."),
+        let (old, new) = (version::display(&self.version), version::display(&new.version));
+        Some(StillRunning {
+            copy: copy.cloned(),
+            admin: self.held.iter().any(Program::needs_admin),
+            programs: self.held.clone(),
+            ..StillRunning::new(&self.id, &self.name, old, new)
         })
     }
 }

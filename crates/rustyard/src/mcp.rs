@@ -2,7 +2,7 @@ use crate::cli::{
     Ctx, MOST_COMPARED_APPS, MOST_COMPARED_FEATURES, MOST_NEEDED, category_named, compared_apps, local_detail,
 };
 use rustyard_core::features::CATEGORIES;
-use rustyard_core::install::{self, Action, Installed, Plan, Progress};
+use rustyard_core::install::{self, Action, Plan, Progress};
 use rustyard_core::pkgmgr::{Manager, Task};
 use rustyard_core::receipts::{self, Method};
 use rustyard_core::registry::Index;
@@ -470,7 +470,7 @@ impl<R: BufRead, W: Write> Server<R, W> {
                 let _ = out.write_all(&line).and_then(|_| out.flush());
             }
         };
-        let Installed { receipt: r, note } = install::execute(
+        let done = install::execute(
             &plan,
             app,
             &ctx.host,
@@ -478,6 +478,8 @@ impl<R: BufRead, W: Write> Server<R, W> {
             install::Console::Detached,
             &mut report,
         )?;
+        let note = done.notes();
+        let r = done.receipt;
 
         let mut lines = vec![format!(
             "{} {} {}.",
