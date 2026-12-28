@@ -1,0 +1,22 @@
+name = "Honeydew"
+repository = "https://github.com/daijro/honeydew"
+description = "A Rust music studio for composing, arranging, recording and mixing music."
+category = "productivity"
+binaries = ["honeydew-native"]
+gui = true
+keywords = ["music production", "DAW", "audio", "MIDI", "synthesizer", "FL Studio Mobile"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "honeydew-v*-windows-x86_64-no-sounds.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "honeydew-v*-macos-arm64-no-sounds.tar.gz"
+arches = ["aarch64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "honeydew-v*-linux-x86_64-no-sounds.tar.gz"
+arches = ["x86_64"]
