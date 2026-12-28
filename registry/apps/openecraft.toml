@@ -1,0 +1,66 @@
+name = "OpenECraft"
+repository = "https://github.com/nilres/OpenECraft"
+category = "productivity"
+description = "Electrical CAD for control panels and machines: schematics, live reports and panel layout in 3D, with a command line and an MCP server for AI agents."
+icon = "https://raw.githubusercontent.com/nilres/OpenECraft/HEAD/assets/icon.png"
+keywords = ["electrical cad", "ecad", "electrical engineering", "wiring diagram", "control panel", "control cabinet", "panel layout", "plc", "iec 60617", "terminal diagram", "wire harness", "single-line diagram"]
+alternatives_to = [
+  { name = "eplan-electric-p8", relation = "partial",
+    notes = "Covers device-oriented schematics, macros, terminal, cable and PLC reports and a project check. Opens the schematic pages of EPLAN .epj exports and imports EDZ and EPLAN XML parts; wires, potentials and page structure are not read. Missing: opening or writing EPLAN's own projects and EPLAN's large parts portal. Keep EPLAN if customers ask for its project files. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "eplan-pro-panel", relation = "partial",
+    notes = "Covers enclosure layout in 3D, wire routing with duct fill, drilling and NC data, and export to STEP. Missing: opening Pro Panel projects, whose layouts an .epj import leaves out, and EPLAN's large parts portal. Keep Pro Panel if your workshop or customers work from EPLAN projects. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "autocad-electrical", relation = "partial",
+    notes = "Covers schematics with cross references, wire numbers, PLC I/O, reports and panel layout, with NFPA / JIC and IEC symbols. Missing: AutoCAD itself and opening AutoCAD Electrical projects; DWG and DXF drawings come in as plain graphics. Keep AutoCAD Electrical if customers ask for its project files. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "see-electrical", relation = "partial",
+    notes = "Covers schematics, reports, cabinet layout in 3D and installation plans. Missing: opening SEE Electrical projects, which have to be drawn again, and a large catalog of manufacturer parts. Keep SEE Electrical if customers ask for its files or you need vendor support. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "wscad", relation = "partial",
+    notes = "Covers schematics, cabinets in 3D, P&ID, fluid power and electrical installation. Missing: opening WSCAD projects, which have to be drawn again, and a parts library the size of wscaduniverse.com. Keep WSCAD if customers ask for its files or you need vendor support. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "e3-series", relation = "partial",
+    notes = "Covers schematics, cables, fluid power, panel layout in 3D, and harnesses with nailboard drawings and KBL export. Missing: opening E3.series projects, which have to be drawn again, and vendor support. Keep E3.series for large harness work or when customers ask for its files. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "solidworks-electrical", relation = "partial",
+    notes = "Covers schematics, reports, panel layout in 3D and harnesses without a mechanical CAD program; the panel exports to STEP and Parasolid. Missing: a live link to SOLIDWORKS models and opening SOLIDWORKS Electrical projects. Keep it if the electrical design has to live in your SOLIDWORKS assemblies. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "pcschematic", relation = "partial",
+    notes = "Covers schematics, parts lists, terminal and cable plans, and pneumatic and hydraulic diagrams. Missing: opening PC|SCHEMATIC projects, which have to be drawn again, and the maker's component portal. Keep PC|SCHEMATIC if you rely on its component data or its existing projects. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "proficad", relation = "partial",
+    notes = "Covers schematics, cross references, wire, terminal and cable lists and the bill of materials, and adds panel layout in 3D. Missing: opening ProfiCAD drawings, which have to be drawn again. Keep ProfiCAD if you want a simpler drawing program for Windows or already have drawings in it. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "qelectrotech", relation = "partial",
+    notes = "Covers schematics, cross references, terminal strips and parts lists, and adds a project check and panel layout in 3D. Missing: opening QElectroTech projects and its large collection of community elements. Keep QElectroTech if you want a long-established program or already have projects in it. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+  { name = "kanzonascad", relation = "partial",
+    notes = "Covers schematics, wire numbers, PLC I/O, terminal strips, reports and panel layout, and reads and writes DXF and DWG. Missing: opening .kzcad projects and drafting from an AutoCAD-style command line. Keep KanzonasCAD if you want to draw the way AutoCAD does. Full replacement is the project's goal. Compared from documentation and public product information, not by running them.",
+    compared_on = "windows",
+    checked = "2026-12-27" },
+]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "OpenECraft-*-setup.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "OpenECraft-*-macos-universal.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "OpenECraft-*-linux-x86_64.AppImage"
