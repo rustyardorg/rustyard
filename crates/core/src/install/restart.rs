@@ -137,12 +137,13 @@ mod on_unix {
     #[cfg(not(target_os = "macos"))]
     fn started(pid: i32) -> Option<u64> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
-        let state = fields.next()?;
-        if matches!(state, "Z" | "X") {
+        let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        let (state, threads, started) = (fields.first()?, fields.get(17)?, fields.get(19)?);
+        // EXTERNAL: Linux shows a program as ended when its main thread is, while its other threads still run.
+        if matches!(*state, "Z" | "X") && matches!(*threads, "0" | "1") {
             return None;
         }
-        fields.nth(18)?.parse().ok()
+        started.parse().ok()
     }
 
     pub fn close(programs: &[Program]) -> Result<Closed> {

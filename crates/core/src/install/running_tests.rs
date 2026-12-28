@@ -145,6 +145,17 @@ fn a_copy_elsewhere_counts_and_is_named() {
     assert!(note.contains("own-copy"), "{note}");
 }
 
+fn ended(program: &mut Started) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while program.0.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
 #[test]
 fn the_old_version_is_closed_and_nothing_else() {
     let (dir, paths, program) = installed("running-close");
@@ -164,8 +175,8 @@ fn the_old_version_is_closed_and_nothing_else() {
 
     assert!(!still.admin, "this user started it");
     assert_eq!(still.close().unwrap(), Closed::Yes);
-    assert!(tool.0.try_wait().unwrap().is_some(), "the old version still runs");
-    assert!(copy.0.try_wait().unwrap().is_some(), "the copy still runs");
+    assert!(ended(&mut tool), "the old version still runs");
+    assert!(ended(&mut copy), "the copy still runs");
     assert!(other.0.try_wait().unwrap().is_none(), "another program was closed");
     assert_eq!(still.close().unwrap(), Closed::Yes, "it is closed already");
 }
