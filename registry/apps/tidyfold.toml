@@ -1,0 +1,27 @@
+name = "Tidyfold"
+repository = "https://github.com/saikatnjm/tidyfold"
+category = "system"
+description = "Small native file manager with a Clean screen: free up space, find duplicate and large files, search and preview everything. Free, offline."
+icon = "https://raw.githubusercontent.com/saikatnjm/tidyfold/HEAD/packaging/icons/tidyfold-512.png"
+binaries = ["tidyfold"]
+gui = true
+keywords = ["file explorer", "disk cleaner", "duplicate finder", "large files", "free up space", "storage cleaner", "quick look", "media player"]
+alternatives_to = [
+  { name = "file-explorer", relation = "partial", notes = "Covers browsing, tabs, search across all files, previews, copy and move, zip, and deleting to the Recycle Bin with Undo. It does not take File Explorer's place in Windows: open and save dialogs, the desktop, network places and shell extensions still use File Explorer. Keep it for those. Compared from both programs' documentation, not by running them.", compared_on = "windows", checked = "2026-12-26" },
+  { name = "finder", relation = "partial", notes = "Covers browsing, tabs, search across all files, a Space-bar preview, and deleting to the Trash with Undo. Missing: AirDrop, iCloud Drive, tags, column view, and a place in open and save dialogs. Keep Finder for those. Compared from both programs' documentation, not by running them.", compared_on = "macos", checked = "2026-12-26" },
+  { name = "dupeguru", relation = "partial", notes = "Finds exact duplicates byte for byte and suggests which copy to keep; the optional Photos screen also finds look-alike pictures. Missing: matching by similar file name and by music tags. Keep dupeGuru if you use those. Compared from both programs' documentation, not by running them.", compared_on = "linux", checked = "2026-12-26" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Tidyfold-windows-x64.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Tidyfold-macos-*.dmg"
+
+[install.linux]
+type = "deb"
+asset_pattern = "Tidyfold-linux-x86_64.deb"
+arches = ["x86_64"]
