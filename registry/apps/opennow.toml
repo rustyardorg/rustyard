@@ -1,0 +1,19 @@
+name = "OpenNOW"
+repository = "https://github.com/OpenCloudGaming/OpenNOW"
+description = "An open-source desktop client for streaming games through GeForce NOW."
+category = "games"
+gui = true
+unofficial = "GeForce NOW"
+keywords = ["cloud gaming", "game streaming", "GeForce NOW", "game library", "Steam Deck", "NVIDIA"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "OpenNOW-Qt-*-Windows-*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "OpenNOW-Qt-*-Darwin-*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "OpenNOW-Qt-*-Linux-*.AppImage"
