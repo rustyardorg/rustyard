@@ -250,7 +250,7 @@ The Worker is Rust compiled to WebAssembly: `worker/` is a thin shell around `cr
 | App bundles | – | `~/Applications` | – |
 | Receipts | `…\rustyard\receipts` | `…/rustyard/receipts` | `…/rustyard/receipts` |
 
-Set `RUSTYARD_HOME` to keep everything in one directory (portable mode). `rustyard path --add`, or **Add to PATH** in Settings, adds the bin directory to your PATH when it is not there yet; Rustyard never edits PATH without being asked.
+Set `RUSTYARD_HOME` to keep everything in one directory (portable mode). `rustyard path --add`, or **Add to PATH** in Settings, adds the bin directory to your PATH when it is not there yet; Rustyard never edits PATH without being asked. On Linux and macOS it adds a line to `~/.profile`, to `.zprofile` for zsh and to `~/.bash_profile` when bash uses one. Fish reads none of those, so for fish it writes `~/.config/fish/conf.d/rustyard.fish` (under `XDG_CONFIG_HOME` when that is set).
 
 ## Known limitations
 

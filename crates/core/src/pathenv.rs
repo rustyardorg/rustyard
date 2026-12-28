@@ -34,17 +34,21 @@ fn add_dir(bin: &str) -> Result<String> {
 #[cfg(not(windows))]
 fn add_dir(bin: &str) -> Result<String> {
     let home = dirs::home_dir().ok_or_else(|| crate::Error::new("no home directory"))?;
-    let mut files = vec![home.join(".profile")];
-    if cfg!(target_os = "macos") || std::env::var("SHELL").is_ok_and(|s| s.ends_with("zsh")) {
-        files.push(zsh_dir(&home).join(".zprofile"));
-    }
-    if std::env::var("SHELL").is_ok_and(|s| s.ends_with("bash")) && home.join(".bash_profile").exists() {
-        files.push(home.join(".bash_profile"));
-    }
+    let shell = std::env::var("SHELL").unwrap_or_default();
     let quoted = bin.replace('"', "\\\"");
-    let line = format!("\n{MARKER}\nexport PATH=\"{quoted}:$PATH\"\n");
+    let sh_lines = format!("{MARKER}\nexport PATH=\"{quoted}:$PATH\"\n");
+    let mut files = vec![(home.join(".profile"), sh_lines.clone())];
+    if cfg!(target_os = "macos") || shell.ends_with("zsh") {
+        files.push((zsh_dir(&home).join(".zprofile"), sh_lines.clone()));
+    }
+    if shell.ends_with("bash") && home.join(".bash_profile").exists() {
+        files.push((home.join(".bash_profile"), sh_lines));
+    }
+    if let Some(dir) = fish_dir(&home, &shell) {
+        files.push((dir.join("conf.d").join("rustyard.fish"), fish_lines(bin)));
+    }
     let mut changed = Vec::new();
-    for f in files {
+    for (f, lines) in files {
         let existing = std::fs::read_to_string(&f).unwrap_or_default();
         if existing.contains(MARKER) {
             continue;
@@ -52,12 +56,13 @@ fn add_dir(bin: &str) -> Result<String> {
         if let Some(dir) = f.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let gap = if existing.is_empty() { "" } else { "\n" };
         use std::io::Write;
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&f)?
-            .write_all(line.as_bytes())?;
+            .write_all(format!("{gap}{lines}").as_bytes())?;
         changed.push(f.display().to_string());
     }
     Ok(if changed.is_empty() {
@@ -68,6 +73,23 @@ fn add_dir(bin: &str) -> Result<String> {
             changed.join(", ")
         )
     })
+}
+
+// EXTERNAL: fish reads none of the sh profiles, and runs each file in the `conf.d` folder of its configuration on start.
+#[cfg(not(windows))]
+fn fish_dir(home: &Path, shell: &str) -> Option<std::path::PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let dir = config.join("fish");
+    (shell.ends_with("fish") || dir.exists()).then_some(dir)
+}
+
+#[cfg(not(windows))]
+fn fish_lines(bin: &str) -> String {
+    let q = crate::replace::fish_quote(bin);
+    format!("{MARKER}\nif not contains -- {q} $PATH\n    set -gx PATH {q} $PATH\nend\n")
 }
 
 // EXTERNAL: zsh reads its startup files from the folder in ZDOTDIR instead of the home folder.
