@@ -1,0 +1,21 @@
+name = "Pleco"
+repository = "https://github.com/pleco-rs/Pleco"
+description = "UCI-compatible chess engine and Rust chess library derived from Stockfish."
+category = "games"
+binaries = ["pleco"]
+keywords = ["chess", "chess-engine", "uci", "stockfish", "board", "ai"]
+
+[packages]
+cargo = "pleco_engine"
+
+[install.windows]
+type = "cargo"
+package = "pleco_engine"
+
+[install.macos]
+type = "cargo"
+package = "pleco_engine"
+
+[install.linux]
+type = "cargo"
+package = "pleco_engine"
