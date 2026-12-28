@@ -2621,3 +2621,11 @@ apps = ["OmniStats"]
 id = "bakkesmod"
 name = "BakkesMod"
 apps = ["BakkesMod"]
+
+[[incumbent]]
+id = "notepad-plus-plus"
+name = "Notepad++"
+aliases = ["notepad++", "npp"]
+commands = ["notepad++"]
+apps = ["Notepad++"]
+os = ["windows"]

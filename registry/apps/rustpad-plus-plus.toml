@@ -1,0 +1,14 @@
+name = "Rustpad++"
+repository = "https://github.com/bariskisir/rustpad-plus-plus"
+description = "Cross-platform text and code editor built with Rust and GPUI, with tabs, split views, syntax highlighting, regex search, and session recovery."
+icon = "https://raw.githubusercontent.com/bariskisir/rustpad-plus-plus/HEAD/build/icon.png"
+category = "development"
+alternatives_to = [
+  { name = "notepad-plus-plus", relation = "partial",
+    notes = "Cross-platform tabbed text and code editor with syntax highlighting, split and cloned views, regex search, Find in Files, column selection, encodings, macros, themes, localization, and session snapshots. Missing: Notepad++'s native DLL plugin ecosystem (Plugins Admin), a full graphical User Defined Language designer, and Scintilla-specific plugins such as hex editing; it is also an early v0.1 beta. Keep Notepad++ on Windows if you depend on its plugins.",
+    compared_on = "windows",
+    checked = "2026-12-28" },
+]
+binaries = ["rustpad-plus-plus"]
+gui = true
+keywords = ["notepad", "notepad++", "npp", "plain text", "multi-tab", "column mode", "macros", "encoding"]
