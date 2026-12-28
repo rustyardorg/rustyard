@@ -260,15 +260,12 @@ impl Rustyard {
                     t.settings_version(VERSION),
                     vec![
                         muted(t, t.settings_license_platform(self.host.platform)).size(12),
-                        faint(t, self.paths.data.display().to_string()).size(11).font(style::MONO),
+                        faint(t, self.paths.data.display().to_string())
+                            .size(11)
+                            .font(style::MONO),
                         // EXTERNAL: CC-BY 4.0 asks for credit where the logo is distributed.
-                        faint(
-                            t,
-                            "Rust logo © Rust Foundation, CC-BY 4.0, from rust-lang/rust-artwork (converted to PNG and recoloured). \
-                             Rustyard is not affiliated with or endorsed by the Rust Foundation."
-                        )
-                        .size(11),
-                        faint(t, "Geist and Geist Mono by Vercel, SIL Open Font License 1.1.").size(11),
+                        faint(t, t.settings_logo_credit()).size(11),
+                        faint(t, t.settings_font_credit()).size(11),
                     ],
                     Some(star(t, t.common_star_rustyard(), REPO).into()),
                 ),

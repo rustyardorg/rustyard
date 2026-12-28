@@ -1,6 +1,8 @@
 use crate::paths::Paths;
 use crate::{Result, bail};
 use std::path::Path;
+#[cfg(not(windows))]
+use std::path::PathBuf;
 
 pub fn bin_on_path(paths: &Paths) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| same_dir(&d, &paths.bin)))
@@ -34,31 +36,22 @@ fn add_dir(bin: &str) -> Result<String> {
 #[cfg(not(windows))]
 fn add_dir(bin: &str) -> Result<String> {
     let home = dirs::home_dir().ok_or_else(|| crate::Error::new("no home directory"))?;
-    let mut files = vec![home.join(".profile")];
-    if cfg!(target_os = "macos") || std::env::var("SHELL").is_ok_and(|s| s.ends_with("zsh")) {
-        files.push(zsh_dir(&home).join(".zprofile"));
-    }
-    if std::env::var("SHELL").is_ok_and(|s| s.ends_with("bash")) && home.join(".bash_profile").exists() {
-        files.push(home.join(".bash_profile"));
-    }
-    let quoted = bin.replace('"', "\\\"");
-    let line = format!("\n{MARKER}\nexport PATH=\"{quoted}:$PATH\"\n");
     let mut changed = Vec::new();
-    for f in files {
-        let existing = std::fs::read_to_string(&f).unwrap_or_default();
-        if existing.contains(MARKER) {
+    for (file, line) in profile_lines(&home, bin) {
+        let existing = std::fs::read(&file).unwrap_or_default();
+        if String::from_utf8_lossy(&existing).lines().any(|l| l.trim() == line) {
             continue;
         }
-        if let Some(dir) = f.parent() {
+        if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
         use std::io::Write;
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&f)?
-            .write_all(line.as_bytes())?;
-        changed.push(f.display().to_string());
+            .open(&file)?
+            .write_all(format!("\n{MARKER}\n{line}\n").as_bytes())?;
+        changed.push(file.display().to_string());
     }
     Ok(if changed.is_empty() {
         "Your shell profile already adds Rustyard's bin directory to PATH.".into()
@@ -70,13 +63,54 @@ fn add_dir(bin: &str) -> Result<String> {
     })
 }
 
-// EXTERNAL: zsh reads its startup files from the folder in ZDOTDIR instead of the home folder.
 #[cfg(not(windows))]
-fn zsh_dir(home: &Path) -> std::path::PathBuf {
-    std::env::var_os("ZDOTDIR")
-        .map(std::path::PathBuf::from)
-        .filter(|d| d.is_absolute())
-        .unwrap_or_else(|| home.to_path_buf())
+fn profile_lines(home: &Path, bin: &str) -> Vec<(PathBuf, String)> {
+    let shell = std::env::var("SHELL").unwrap_or_default();
+    let export = format!("export PATH=\"{}:$PATH\"", escaped_in_double_quotes(bin));
+    let mut out = vec![(home.join(".profile"), export.clone())];
+    if cfg!(target_os = "macos") || shell.ends_with("zsh") {
+        let dir = folder_from_env("ZDOTDIR").unwrap_or_else(|| home.to_path_buf());
+        out.push((dir.join(".zprofile"), export.clone()));
+    }
+    if shell.ends_with("bash") {
+        out.extend(bash_login_file(home).map(|file| (file, export)));
+    }
+    if shell.ends_with("fish") {
+        let config = folder_from_env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let dir = crate::replace::fish_quote(bin);
+        out.push((
+            config.join("fish").join("config.fish"),
+            format!("contains -- {dir} $PATH; or set -gx PATH {dir} $PATH"),
+        ));
+    }
+    out
+}
+
+// EXTERNAL: bash reads only the first of these that exists, and .profile when there is neither.
+#[cfg(not(windows))]
+fn bash_login_file(home: &Path) -> Option<PathBuf> {
+    [".bash_profile", ".bash_login"]
+        .map(|name| home.join(name))
+        .into_iter()
+        .find(|file| file.exists())
+}
+
+// EXTERNAL: zsh and fish read their startup files from the folder in ZDOTDIR and XDG_CONFIG_HOME when it is set.
+#[cfg(not(windows))]
+fn folder_from_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|d| d.is_absolute())
+}
+
+#[cfg(not(windows))]
+fn escaped_in_double_quotes(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if matches!(c, '\\' | '"' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 // EXTERNAL: Windows ignores case and a trailing `\` in PATH entries.

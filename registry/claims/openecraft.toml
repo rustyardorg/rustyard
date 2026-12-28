@@ -1,0 +1,54 @@
+[localization]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/README.md"
+quote = "English, German, French, Spanish and 16 more, switched while the editor runs"
+
+[mcp]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/README.md"
+quote = "a command line, an MCP server for AI agents and plugins in any language"
+
+[plugins]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/README.md"
+quote = "a command line, an MCP server for AI agents and plugins in any language"
+
+[webassembly]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/README.md"
+quote = "the full editor in the browser, nothing to install"
+
+[pdf]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/docs/features/data-exchange.md"
+quote = "with bookmarks per page, clickable cross references and report rows"
+
+[ai-assistant]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/docs/user-interface.md"
+quote = "opens a chat beside the page with an AI model of your choice"
+
+[bring-your-own-key]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/docs/user-interface.md"
+quote = "you connect services with your own key"
+
+[auto-update]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/docs/releasing.md"
+quote = "The editor updates itself from the latest published release"
+
+[collaboration]
+state = "partial"
+source = "extracted"
+evidence = "https://github.com/nilres/OpenECraft/blob/7161e099a33c281091e9a100e5ff5dd0612219a3/docs/project-server.md"
+quote = "Several users open the same project at the same time and work on different pages; a page is edited by one user at a time."
+note = "Needs the project server, a separate program."

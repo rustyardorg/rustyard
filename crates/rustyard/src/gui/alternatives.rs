@@ -120,7 +120,14 @@ impl Rustyard {
             );
         }
         let note = container(faint(t, t.oxidize_scan_note()).size(12.5)).max_width(620);
-        let col = column![column![top, note].spacing(12)].spacing(22);
+        let mut col = column![column![top, note].spacing(12)].spacing(22);
+        if !self.config.hidden_programs.is_empty() {
+            col = col.push(
+                button(text(t.oxidize_show_hidden()).size(13))
+                    .style(style::secondary)
+                    .on_press(Message::ShowHiddenPrograms),
+            );
+        }
         let Some(found) = &self.found else {
             return col
                 .push(panel(
@@ -147,7 +154,7 @@ impl Rustyard {
         }
         let os = self.host.platform.os;
         let mut groups = column![].spacing(10);
-        for f in found {
+        for f in self.visible_programs() {
             let mut alts = column![].spacing(4);
             for (id, rel, notes) in &f.alternatives {
                 let Some(app) = self.index.app(id) else { continue };
@@ -226,6 +233,10 @@ impl Rustyard {
                     .size(12)
                     .font(style::MONO)
                     .wrapping(text::Wrapping::Glyph),
+                button(text(t.common_hide()).size(13))
+                    .padding(0)
+                    .style(style::link)
+                    .on_press(Message::HideProgram(f.incumbent_id.clone())),
             ]
             .spacing(2)
             .width(220);

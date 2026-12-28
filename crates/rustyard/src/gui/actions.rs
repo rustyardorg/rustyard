@@ -12,6 +12,8 @@ impl Rustyard {
         watch: bool,
     ) -> Task<Message> {
         let t = self.t();
+        #[cfg(test)]
+        flow_tests::preview::require_live("installing applications");
         let label = if update { "Updating…" } else { "Installing…" };
         let (running, plans): (Vec<Plan>, Vec<Plan>) = plans.into_iter().partition(|p| self.busy.contains_key(&p.id));
         if !running.is_empty() {
@@ -869,7 +871,7 @@ impl Rustyard {
             }
             Message::Launch(id) => {
                 if let Some(r) = self.receipt(&id)
-                    && let Err(e) = install::launch(r, self.index.app(&id))
+                    && let Err(e) = install::launch(r, self.index.app(&id), crate::renderer::own_variables())
                 {
                     self.notify(e.to_string(), true);
                 }
@@ -933,6 +935,7 @@ impl Rustyard {
                         oxidize::scan(&index)
                             .into_iter()
                             .map(|f| Found {
+                                incumbent_id: f.incumbent.id.clone(),
                                 incumbent: f.incumbent.name.clone(),
                                 path: f.found_at.display().to_string(),
                                 commands: f.commands.clone(),
@@ -957,7 +960,17 @@ impl Rustyard {
             Message::Scanned(_) if self.walk.as_ref().is_some_and(onboard::Walk::scanned) => {}
             Message::Scanned(found) => {
                 self.found = Some(found);
+                self.keep_visible_picks();
                 self.walk_scanned();
+            }
+            Message::HideProgram(id) => {
+                self.config.hidden_programs.insert(id);
+                self.keep_visible_picks();
+                self.save_config();
+            }
+            Message::ShowHiddenPrograms => {
+                self.config.hidden_programs.clear();
+                self.save_config();
             }
             Message::Pick(id, on) => {
                 if on {

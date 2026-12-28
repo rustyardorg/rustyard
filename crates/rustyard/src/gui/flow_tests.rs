@@ -1,3 +1,5 @@
+pub(super) mod preview;
+
 use super::*;
 use rustyard_core::assets::Format;
 use rustyard_core::install::Check;
@@ -24,6 +26,7 @@ fn opened(name: &str) -> (Home, Rustyard) {
 
 fn found(program: &str, id: &str, rel: Relation, note: Option<&str>) -> Found {
     Found {
+        incumbent_id: program.into(),
         incumbent: program.into(),
         path: format!("/usr/bin/{program}"),
         commands: vec![program.into()],
@@ -111,6 +114,51 @@ fn escape(repeat: bool) -> iced::keyboard::Event {
 fn press_escape(app: &mut Rustyard) {
     let message = shortcut(escape(false)).expect("Escape does something");
     let _ = app.update(message);
+}
+
+#[test]
+fn hiding_a_program_survives_rescans_and_restarts_until_restored() {
+    let (_home, mut app) = opened("hidden-programs");
+    let id = ids(&app, 1).remove(0);
+    let scan = || Message::Scanned(vec![found("grep", &id, Relation::Direct, None)]);
+    let _ = app.update(scan());
+    let _ = app.update(Message::Pick(id.clone(), true));
+    let _ = app.update(Message::HideProgram("grep".into()));
+    assert!(app.picked_ids().is_empty());
+    assert!(app.suggested().is_empty());
+    let _ = app.oxidize_view();
+    let _ = app.update(scan());
+    assert!(app.swap_rows().is_empty());
+
+    let mut restarted = Rustyard::boot_in(app.paths.clone()).0;
+    let mut renamed = found("grep", &id, Relation::Direct, None);
+    renamed.incumbent = "GNU grep".into();
+    renamed.path = "/opt/bin/grep".into();
+    let _ = restarted.update(Message::Scanned(vec![renamed]));
+    assert!(restarted.suggested().is_empty());
+    let _ = restarted.update(Message::ShowHiddenPrograms);
+    assert_eq!(restarted.swap_rows()[0].0, "GNU grep");
+    assert!(restarted.picked_ids().is_empty());
+    assert!(Config::load(&restarted.paths).hidden_programs.is_empty());
+}
+
+#[test]
+fn a_shared_alternative_only_replaces_visible_programs() {
+    let (_home, mut app) = opened("hidden-shared");
+    let id = ids(&app, 1).remove(0);
+    let _ = app.update(Message::Scanned(vec![
+        found("grep", &id, Relation::Direct, None),
+        found("find", &id, Relation::Partial, Some("Only files.")),
+    ]));
+    let _ = app.update(Message::Pick(id.clone(), true));
+    let _ = app.update(Message::HideProgram("grep".into()));
+    assert_eq!(app.picked_ids(), [id.as_str()]);
+    assert_eq!(app.old_names(&id), ["find"]);
+    assert_eq!(app.standing(&id), (Relation::Partial, Some("Only files.".into())));
+    assert_eq!(app.swap_rows()[0].0, "find");
+    let _ = app.update(Message::HideProgram("find".into()));
+    let _ = app.update(Message::ShowHiddenPrograms);
+    assert!(app.picked_ids().is_empty());
 }
 
 #[test]

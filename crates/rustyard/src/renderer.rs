@@ -36,8 +36,19 @@ pub enum Choice {
     Software { last_start_died: bool },
 }
 
+const VARIABLES: [&str; 2] = ["WGPU_BACKEND", "ICED_BACKEND"];
+
 pub fn user_chose(set: impl Fn(&str) -> bool) -> bool {
-    ["WGPU_BACKEND", "ICED_BACKEND"].into_iter().any(set)
+    VARIABLES.into_iter().any(set)
+}
+
+impl Choice {
+    fn own_variables(self) -> &'static [&'static str] {
+        match self {
+            Choice::User => &[],
+            Choice::Dx12 | Choice::Software { .. } => &VARIABLES,
+        }
+    }
 }
 
 impl Marks {
@@ -200,6 +211,7 @@ pub fn log_line(path: &Path, message: &str) -> io::Result<()> {
 }
 
 struct State {
+    choice: Choice,
     marks: Marks,
     log: PathBuf,
 }
@@ -210,10 +222,15 @@ pub fn install(data: PathBuf, user_chose: bool) -> Choice {
     let marks = Marks::new(&data);
     let choice = marks.choose(user_chose);
     let _ = STATE.set(State {
+        choice,
         marks,
         log: log_path(&data),
     });
     choice
+}
+
+pub fn own_variables() -> &'static [&'static str] {
+    STATE.get().map_or(&[], |s| s.choice.own_variables())
 }
 
 pub fn log_file() -> Option<&'static Path> {

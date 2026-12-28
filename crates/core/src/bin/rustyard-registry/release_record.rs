@@ -1,6 +1,6 @@
 use super::audit::{AppReview, plain};
 use super::resolve::enrich;
-use super::review::{File, files, with_hashes};
+use super::review::{File, to_check, with_hashes};
 use super::source_commit::short;
 use super::validate::read_languages;
 use rustyard_core::github;
@@ -212,7 +212,11 @@ fn changed(
 fn current(path: &Path, languages: &Languages, policy: &Policy) -> Result<Record, String> {
     let id = path.file_stem().and_then(|s| s.to_str()).ok_or("not a manifest")?;
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let resolved = enrich(Manifest::parse(&text, id)?, languages, policy)?.ok_or("every recent release is blocked")?;
+    let manifest = Manifest::parse(&text, id)?;
+    let resolved = match enrich(manifest.clone(), languages, policy) {
+        Ok(found) => found.ok_or("every recent release is blocked")?,
+        Err(why) => return only_the_tag(&manifest).ok_or(why),
+    };
     let app = &resolved.app;
     let (owner, repo) = app.manifest.github().ok_or("not a GitHub repository")?;
     let tag = app.meta.latest_version.as_deref();
@@ -220,11 +224,17 @@ fn current(path: &Path, languages: &Languages, policy: &Policy) -> Result<Record
         Some(tag) => github::tag_commit(owner, repo, tag).map_err(|e| e.to_string())?,
         None => None,
     };
-    let files: Vec<File> = with_hashes(files(&app.manifest, &app.meta.assets), &mut |url| {
+    let files: Vec<File> = with_hashes(to_check(app, resolved.release.as_ref()).files, &mut |url| {
         virustotal::download(url).map_err(|e| e.to_string())
     });
     let files: Vec<_> = files.into_iter().map(|f| (f.name, f.sha256)).collect();
     Ok(Record::new(id, tag, commit.as_deref(), &files))
+}
+
+fn only_the_tag(m: &Manifest) -> Option<Record> {
+    let (owner, repo) = m.github()?;
+    let release = github::latest_release(owner, repo).ok().flatten()?;
+    Some(Record::new(&m.id, Some(&release.tag_name), None, &[]))
 }
 
 #[cfg(test)]
@@ -326,6 +336,18 @@ mod tests {
         let known = [now("v1", Some("c1"), &files[..1])];
         let same = changed(&known, &["tool.toml"], &mut |_| Ok(known[0].clone()));
         assert_eq!(same, Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_new_release_the_entry_cannot_choose_a_file_from_is_checked_again() {
+        let checked = [now("v1", Some("c1"), &[("a.zip", Some("11"))])];
+        let run = |tag| {
+            changed(&checked, &["x/tool.toml"], &mut |_| {
+                Ok(Record::new("tool", Some(tag), None, &[]))
+            })
+        };
+        assert_eq!(run("v2").map(|c| c.len()), Ok(1));
+        assert!(run("v1").is_err(), "the same release says nothing new");
     }
 
     #[test]

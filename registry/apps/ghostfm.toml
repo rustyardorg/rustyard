@@ -1,0 +1,14 @@
+name = "GhostFM"
+repository = "https://github.com/Walkoud/GhostFM"
+description = "Pauses your Windows music when a Valorant or Counter-Strike 2 round starts and resumes the exact same session when you die."
+icon = "https://raw.githubusercontent.com/Walkoud/GhostFM/HEAD/assets/logo.png"
+category = "games"
+gui = true
+binaries = ["ghostfm", "ghostfm-cli"]
+keywords = ["valorant", "cs2", "counter-strike", "spotify", "music", "audio", "gsmtc", "pause", "media-control", "fps", "game-utility"]
+good_to_know = ["updates-itself", "reads-other-apps"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "GhostFM-*-windows-x64-portable.zip"
+arches = ["x86_64"]

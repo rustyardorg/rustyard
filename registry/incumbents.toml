@@ -698,17 +698,31 @@ commands = ["newman"]
 apps = ["Postman", "Insomnia"]
 
 [[incumbent]]
+id = "picasa"
+name = "Picasa"
+maker = "Google"
+aliases = ["Picasa 3", "Google Picasa"]
+apps = ["Picasa", "Picasa 3"]
+
+[[incumbent]]
 id = "i3"
 name = "i3"
 aliases = ["sway"]
 commands = ["i3"]
 
 [[incumbent]]
+id = "powertoys"
+name = "PowerToys"
+maker = "Microsoft"
+aliases = ["Microsoft PowerToys"]
+apps = ["PowerToys", "PowerToys (Preview)"]
+os = ["windows"]
+
+[[incumbent]]
 id = "fancyzones"
 name = "FancyZones"
 maker = "Microsoft"
-aliases = ["PowerToys"]
-apps = ["PowerToys", "PowerToys (Preview)"]
+os = ["windows"]
 
 [[incumbent]]
 id = "lazydocker"
@@ -2465,8 +2479,79 @@ apps = ["Roblox Studio"]
 os = ["windows", "macos"]
 
 [[incumbent]]
-id = "picasa"
-name = "Picasa"
-maker = "Google"
-aliases = ["Picasa 3", "Google Picasa"]
-apps = ["Picasa", "Picasa 3"]
+id = "eplan-electric-p8"
+name = "EPLAN Electric P8"
+aliases = ["EPLAN", "EPLAN P8", "EPLAN Electric"]
+apps = ["EPLAN Electric P8"]
+os = ["windows"]
+
+[[incumbent]]
+id = "eplan-pro-panel"
+name = "EPLAN Pro Panel"
+aliases = ["Pro Panel"]
+apps = ["EPLAN Pro Panel"]
+os = ["windows"]
+
+[[incumbent]]
+id = "autocad-electrical"
+name = "AutoCAD Electrical"
+maker = "Autodesk"
+aliases = ["ACADE"]
+apps = ["AutoCAD Electrical", "AutoCAD Electrical 2024", "AutoCAD Electrical 2025", "AutoCAD Electrical 2026", "AutoCAD Electrical 2027"]
+os = ["windows"]
+
+[[incumbent]]
+id = "see-electrical"
+name = "SEE Electrical"
+maker = "IGE+XAO"
+aliases = ["SEE Electrical Expert"]
+apps = ["SEE Electrical"]
+os = ["windows"]
+
+[[incumbent]]
+id = "wscad"
+name = "WSCAD"
+aliases = ["WSCAD ELECTRIX", "WSCAD SUITE"]
+apps = ["WSCAD ELECTRIX", "WSCAD SUITE"]
+os = ["windows"]
+
+[[incumbent]]
+id = "e3-series"
+name = "E3.series"
+maker = "Zuken"
+aliases = ["Zuken E3", "E3.schematic"]
+apps = ["E3.series"]
+os = ["windows"]
+
+[[incumbent]]
+id = "solidworks-electrical"
+name = "SOLIDWORKS Electrical"
+maker = "Dassault Systèmes"
+aliases = ["SolidWorks Electrical Schematic"]
+apps = ["SOLIDWORKS Electrical"]
+os = ["windows"]
+
+[[incumbent]]
+id = "pcschematic"
+name = "PC|SCHEMATIC Automation"
+aliases = ["PCSCHEMATIC", "PC SCHEMATIC"]
+apps = ["PCSCHEMATIC Automation"]
+os = ["windows"]
+
+[[incumbent]]
+id = "proficad"
+name = "ProfiCAD"
+apps = ["ProfiCAD"]
+os = ["windows"]
+
+[[incumbent]]
+id = "qelectrotech"
+name = "QElectroTech"
+aliases = ["QET"]
+commands = ["qelectrotech"]
+apps = ["QElectroTech"]
+
+[[incumbent]]
+id = "kanzonascad"
+name = "KanzonasCAD"
+apps = ["KanzonasCAD"]

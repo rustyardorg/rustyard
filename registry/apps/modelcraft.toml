@@ -1,0 +1,9 @@
+name = "ModelCraft"
+repository = "https://github.com/Felzow47/ModelCraft"
+category = "productivity"
+gui = true
+keywords = ["cad", "solidworks", "step", "revit", "ifc", "stl"]
+
+[install.windows]
+type = "github-release"
+asset_pattern = "ModelCraft-*-portable.exe"

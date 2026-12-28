@@ -7,7 +7,7 @@ icon = "https://raw.githubusercontent.com/candygoogy/facet/HEAD/site/public/medi
 keywords = ["screen capture", "screen recorder", "annotation", "ocr", "color picker", "qr code"]
 alternatives_to = [
   { name = "snipping-tool", relation = "partial",
-    notes = "Covers rectangle, window, full-screen and freeform screenshots, markup, text recognition and screen recording. Missing: scrolling screenshots, opening saved pictures, printing, the ruler, emoji, sharing, AI features, languages other than English and Windows on Arm. Keep Snipping Tool if you need any of those.",
+    notes = "Covers rectangle, window, full-screen and freeform screenshots, opening saved pictures, markup, text recognition and screen recording. Missing: scrolling screenshots, printing, the ruler, emoji, sharing, AI features, languages other than English in the interface and Windows on Arm. Keep Snipping Tool if you need any of those.",
     compared_on = "windows",
     checked = "2026-12-27" },
 ]

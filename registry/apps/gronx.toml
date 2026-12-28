@@ -1,6 +1,7 @@
 name = "gronx"
 repository = "https://github.com/GabrielMatozo/gronx"
 description = "A Rust port of gron: flatten JSON into greppable assignments and rebuild it with --ungron."
+icon = "https://raw.githubusercontent.com/GabrielMatozo/gronx/HEAD/assets/gronx-icon.png"
 category = "terminal"
 alternatives_to = ["gron"]
 binaries = ["gronx"]

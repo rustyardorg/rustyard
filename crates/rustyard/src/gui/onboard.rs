@@ -53,6 +53,11 @@ impl Walk {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn opened_at(&self) -> Instant {
+        self.opened
+    }
+
     pub(super) fn settled(&self) -> bool {
         match self.stage {
             Stage::Welcome => self.t > 2.0 && self.clock > 1.3,
@@ -167,9 +172,7 @@ impl Rustyard {
 
     fn scan_rows(&self) -> Vec<(String, Option<&App>)> {
         let os = self.host.platform.os;
-        self.found
-            .iter()
-            .flatten()
+        self.visible_programs()
             .map(|f| {
                 let app = f.alternatives.iter().find_map(|(id, ..)| {
                     self.index

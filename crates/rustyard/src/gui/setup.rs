@@ -571,10 +571,20 @@ fn detail<'a>(words: text::Text<'a>) -> Element<'a, Message> {
 }
 
 #[cfg(test)]
+pub(super) fn preview<R>(locale: rustyard_core::config::Locale, render: impl FnOnce(Element<'_, ()>, Size) -> R) -> R {
+    let paths = Paths {
+        isolated: true,
+        ..Paths::under(PathBuf::from(r"C:\Users\Test (User)\AppData\Local"))
+    };
+    let setup = Setup::new_with_locale(paths, Arc::default(), true, locale);
+    render(setup.view().map(|_| ()), SIZE)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use iced::Rectangle;
-    use iced::advanced::{Layout, Shell, clipboard, layout, renderer::Headless, widget, widget::Tree};
+    use iced::advanced::{Layout, Shell, clipboard, layout, widget, widget::Tree};
     use iced::keyboard::{Location, Modifiers, key};
 
     fn opened() -> Setup {
@@ -988,13 +998,7 @@ mod tests {
     }
 
     fn renderer_for(locale: rustyard_core::config::Locale) -> iced::Renderer {
-        let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
-        for font in style::FONTS {
-            fonts.load_font(font.into());
-        }
-        drop(fonts);
-        let renderer = <iced::Renderer as Headless>::new(I18n::new(locale).ui_font(), 16.0.into(), Some("tiny-skia"));
-        iced::futures::executor::block_on(renderer).expect("a software renderer")
+        crate::gui::visual::renderer_for(I18n::new(locale).ui_font())
     }
 
     fn limits() -> layout::Limits {

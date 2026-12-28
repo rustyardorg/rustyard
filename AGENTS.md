@@ -1,5 +1,12 @@
 # Agent instructions
 
+## Desktop screenshots
+
+Run `cargo xtask gui-preview --list --json` from the workspace root to find screens and app IDs.
+For example, `cargo xtask gui-preview --screen settings --locale ja --json` renders the iced
+view without opening a window. Read `png` for the image and `metadata` for visible text, bounds
+and action points. See [desktop previews](docs/DEVELOPMENT.md#desktop-previews) for steps and setup.
+
 ## Rewriting code in Rust
 
 Every rewrite, port or migration of code into Rust in this repository uses
@@ -35,6 +42,13 @@ test. The exceptions and their markers are in [docs/DEVELOPMENT.md](docs/DEVELOP
 - `EXTERNAL:` is for facts we cannot change. Never use it to get a comment about our own code past
   the check: fix the code, or delete the comment.
 - Do not loosen the check in `crates/xtask/src/comments.rs` to make a change pass.
+
+## Desktop text
+
+Use the current `I18n` for desktop text, including setup, tooltips and errors. Add each key to
+`crates/rustyard/locales/{en,zh-CN,ja,ru}.toml` with the same placeholders. Pass values from the
+app, config or registry as arguments. Keep labels out of Rust literals and out of program logic.
+Run the [desktop text checks](docs/DEVELOPMENT.md#desktop-text) before finishing a GUI change.
 
 ## Merging a pull request that adds an app
 

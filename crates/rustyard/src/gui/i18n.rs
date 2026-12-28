@@ -321,11 +321,10 @@ impl I18n {
             } => {
                 let host = url.split('/').nth(2).unwrap_or(url);
                 let mb = if *size > 0 {
-                    let text = self.decimal(*size as f64 / 1_048_576.0);
+                    let size = self.common_mb(self.decimal(*size as f64 / 1_048_576.0));
                     match self.locale {
-                        Locale::En | Locale::Ru => format!(" ({})", self.common_mb(text)),
-                        Locale::ZhCn => format!("（{text} MB）"),
-                        Locale::Ja => format!("（{text} MB）"),
+                        Locale::En | Locale::Ru => format!(" ({size})"),
+                        Locale::ZhCn | Locale::Ja => format!("（{size}）"),
                     }
                 } else {
                     String::new()

@@ -1,41 +1,62 @@
 [themes]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "six looks (Liquid Glass, Clear, Frosted, Midnight, Black, White) with your accent colour, tint, blur and opacity."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "Windows 10, 8.1 and 7 come with their own Start menu, tray and panels. Your color, your accent, your corners, and glass or liquid glass"
 
 [localization]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "English, Español, Deutsch, Français, Italiano, Português, Nederlands, Polski, Türkçe, Русский, Українська, 日本語, 中文 and 한국어."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "English and Spanish built in; more of them are a text file."
 
 [full-text-search]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "Search finds apps, Settings pages, files and folders, and the text inside files."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/CHANGELOG.md"
+quote = "Type > before your words in the Start menu to look for them inside your files."
+
+[ai-assistant]
+state = "partial"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "Lumbi (alpha): tell your PC what to do, in writing or out loud. Off until you turn it on."
+note = "In alpha, and off until you turn it on."
+
+[bring-your-own-key]
+state = "partial"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/CHANGELOG.md"
+quote = "OpenAI, Anthropic, Gemini, OpenRouter and more with a key; or Ollama and LM Studio on your PC."
+note = "For Lumbi, the assistant, which is in alpha and off until you turn it on."
+
+[local-models]
+state = "partial"
+source = "author"
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/CHANGELOG.md"
+quote = "OpenAI, Anthropic, Gemini, OpenRouter and more with a key; or Ollama and LM Studio on your PC."
+note = "For Lumbi, the assistant, which is in alpha and off until you turn it on. Ollama or LM Studio runs the model."
 
 [no-account]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "MIT licensed, no accounts, no telemetry, every release built in the open."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "No accounts, no telemetry."
 
 [no-telemetry]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
 quote = "No accounts, no telemetry."
 
 [auto-update]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "lumbak tells you when a new version is out and updates itself in one click."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "When there is a new version it tells you, and installs it if you say so."
 
 [single-binary]
 state = "yes"
 source = "author"
-evidence = "https://github.com/Joansitoh/lumbak/blob/0cd4737a3c6b1ffdb3b8448e9e867bcacd2df9bb/README.md"
-quote = "One exe in Rust + Slint: no web view, ~26 MB of memory, 0 % CPU when nothing moves."
+evidence = "https://github.com/Joansitoh/lumbak/blob/f6fa09b7dd60b8aabd251a78ffca4a97be5d53b2/README.md"
+quote = "One file, drawn by Windows' own compositor, with no UI toolkit and nothing to install beside it."

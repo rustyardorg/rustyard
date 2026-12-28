@@ -1,14 +1,13 @@
 name = "SparkClip"
 repository = "https://github.com/rostikowb/sparkclip"
-description = "Native Windows 11 clipboard manager with pinned snippets, offline WinRT OCR, text transforms, and bilingual emoji picker."
 icon = "https://raw.githubusercontent.com/rostikowb/sparkclip/HEAD/assets/logo.png"
 category = "productivity"
 gui = true
-keywords = ["clipboard", "clipboard-history", "win-v", "snippets", "ocr", "emoji", "symbols", "paste", "windows-11"]
+keywords = ["clipboard-history", "win-v", "qrcode", "search-filters", "json", "unicode", "symbols", "paste", "tray", "terminal", "slint", "directcomposition"]
 alternatives_to = [
-  { name = "windows-clipboard", notes = "Replaces Win+V with ~4-6 MB idle RAM, offline OCR, and search. Windows Clipboard sync across Microsoft accounts is not included." },
+  { name = "windows-clipboard", notes = "Replaces Windows' 25-item volatile Win+V & Win+. with ~5-6 MB idle RAM, persistent history (500 to unlimited), structured search, named snippets, text transforms, offline OCR & QR, and 30-language emoji search. Works over Admin windows, terminals, and native GPU apps. Cloud sync across Microsoft accounts is not included." },
   "ditto",
-  { name = "copyq", relation = "partial", notes = "Faster native Windows 11 UI with much lower RAM; CopyQ offers cross-platform support and custom scripting.", compared_on = "windows", checked = "2026-12-19" },
+  { name = "copyq", relation = "partial", notes = "Faster native Windows 11 UI with much lower RAM; CopyQ offers cross-platform support and custom scripting.", compared_on = "windows", checked = "2026-12-28" },
 ]
 
 [install.windows]

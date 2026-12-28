@@ -21,6 +21,8 @@ mod sidebar;
 mod smooth;
 mod style;
 mod takeover;
+#[cfg(test)]
+mod visual;
 
 use i18n::{I18n, SyncStatus};
 use iced::widget::{
@@ -165,6 +167,7 @@ enum Leaving {
 
 #[derive(Debug, Clone)]
 struct Found {
+    incumbent_id: String,
     incumbent: String,
     path: String,
     commands: Vec<String>,
@@ -264,6 +267,8 @@ enum Message {
     Scanned(Vec<Found>),
     Present(Vec<oxidize::Present>),
     Pick(String, bool),
+    HideProgram(String),
+    ShowHiddenPrograms,
     SetTheme(ThemeChoice),
     SetLanguage(LanguageChoice),
     UsePackageManagers(bool),
@@ -438,6 +443,8 @@ fn work<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
     to: impl Fn(T) -> Message + Send + 'static,
 ) -> Task<Message> {
+    #[cfg(test)]
+    flow_tests::preview::require_live("background work");
     let (tx, rx) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
@@ -935,13 +942,49 @@ impl Rustyard {
                 .is_some_and(|e| !self_install::is_installed_copy(&paths, e))
             && managed.is_none();
         let place = WindowPlace::load(&paths);
-        let mut state = Rustyard {
-            installable,
-            start_menu: own,
+        let mut state = Self::initial_state(paths, config, system_locale, host, index, receipts, place);
+        state.installable = installable;
+        state.start_menu = own;
+        state.exe = exe;
+        state.managed = managed;
+        state.notice = notice.map(|n| (n, true));
+        state.pending = pending;
+        if !state.config.oxidize_seen {
+            state.walk = Some(onboard::Walk::new());
+        }
+        let replaced = state.receipts.iter().any(|r| !r.replaces.is_empty());
+        let paths = state.paths.clone();
+        let tasks = Task::batch([
+            if replaced || replace::behind(&state.paths) {
+                work(move || drop(replace::sync(&paths)), |()| Message::Nothing).discard()
+            } else {
+                Task::none()
+            },
+            iced::system::theme().map(Message::SystemTheme),
+            Task::done(Message::Recheck),
+            Task::done(Message::Scan),
+            state.load_icons(),
+            place::restore(place),
+        ]);
+        (state, tasks)
+    }
+
+    fn initial_state(
+        paths: Paths,
+        config: Config,
+        system_locale: Locale,
+        host: Host,
+        index: Arc<Index>,
+        receipts: Vec<Receipt>,
+        place: Option<WindowPlace>,
+    ) -> Self {
+        Rustyard {
+            installable: false,
+            start_menu: None,
             own_update: OwnUpdate::Idle,
             own_run: None,
-            exe,
-            managed,
+            exe: None,
+            managed: None,
             homebrew_offer: None,
             paths,
             config,
@@ -967,7 +1010,7 @@ impl Rustyard {
             dialog: None,
             waiting: VecDeque::new(),
             show_tech: false,
-            notice: notice.map(|n| (n, true)),
+            notice: None,
             syncing: false,
             auto_updated: false,
             sync_status: SyncStatus::Cached,
@@ -977,7 +1020,7 @@ impl Rustyard {
             path_status: None,
             icons: HashMap::new(),
             icon_loads: 0,
-            pending,
+            pending: Vec::new(),
             shown: PAGE,
             width: place.map_or(chrome::SIZE, |p| p.normal_size).width,
             place,
@@ -996,25 +1039,7 @@ impl Rustyard {
             search_filters: SearchFilters::default(),
             categories_open: false,
             featured: 0,
-        };
-        if !state.config.oxidize_seen {
-            state.walk = Some(onboard::Walk::new());
         }
-        let replaced = state.receipts.iter().any(|r| !r.replaces.is_empty());
-        let paths = state.paths.clone();
-        let tasks = Task::batch([
-            if replaced || replace::behind(&state.paths) {
-                work(move || drop(replace::sync(&paths)), |()| Message::Nothing).discard()
-            } else {
-                Task::none()
-            },
-            iced::system::theme().map(Message::SystemTheme),
-            Task::done(Message::Recheck),
-            Task::done(Message::Scan),
-            state.load_icons(),
-            place::restore(place),
-        ]);
-        (state, tasks)
     }
 
     fn subscription(&self) -> iced::Subscription<Message> {
@@ -1070,6 +1095,8 @@ impl Rustyard {
     }
 
     fn load_icons(&mut self) -> Task<Message> {
+        #[cfg(test)]
+        flow_tests::preview::require_live("icon downloads");
         let mut apps: Vec<&App> = self.index.every_app().collect();
         apps.sort_by_key(|a| std::cmp::Reverse(a.meta.stars));
         let mut urls = Vec::new();
@@ -1161,8 +1188,24 @@ impl Rustyard {
         self.pending = install::updates(&self.index, &self.receipts);
     }
 
+    fn visible_programs(&self) -> impl Iterator<Item = &Found> + Clone {
+        self.found
+            .iter()
+            .flatten()
+            .filter(|f| !self.config.hidden_programs.contains(&f.incumbent_id))
+    }
+
+    fn keep_visible_picks(&mut self) {
+        self.picked = self
+            .visible_programs()
+            .flat_map(|f| &f.alternatives)
+            .filter(|(id, ..)| self.picked.contains(id))
+            .map(|(id, ..)| id.clone())
+            .collect();
+    }
+
     fn old_names(&self, id: &str) -> Vec<String> {
-        let found = self.found.iter().flatten().filter_map(|f| {
+        let found = self.visible_programs().filter_map(|f| {
             let (_, rel, _) = f.alternatives.iter().find(|(a, ..)| a == id)?;
             Some((*rel, f.commands.as_slice()))
         });
@@ -1170,7 +1213,7 @@ impl Rustyard {
     }
 
     fn standing(&self, id: &str) -> (Relation, Option<String>) {
-        let listing = self.found.iter().flatten().filter_map(|f| {
+        let listing = self.visible_programs().filter_map(|f| {
             let (_, rel, note) = f.alternatives.iter().find(|(a, ..)| a == id)?;
             Some((f, *rel, note.as_deref()))
         });
@@ -1708,6 +1751,7 @@ mod tests {
         let mut app = opened();
         let first = app.index.apps[0].id().to_string();
         app.found = Some(vec![Found {
+            incumbent_id: "grep".into(),
             incumbent: "grep".into(),
             path: "/usr/bin/grep".into(),
             commands: vec!["grep".into()],
@@ -1744,6 +1788,7 @@ mod tests {
         let runs = |a: &&App| a.manifest.kind == Kind::Application && a.supports(os);
         let id = app.index.apps.iter().find(runs).unwrap().id().to_string();
         let found = |name: &str, commands: &[&str], rel, note: Option<&str>| Found {
+            incumbent_id: name.into(),
             incumbent: name.into(),
             path: format!("/usr/bin/{name}"),
             commands: commands.iter().map(|c| c.to_string()).collect(),
@@ -1804,6 +1849,7 @@ mod tests {
         let (first, second) = (ids.next().unwrap(), ids.next().unwrap());
         drop(ids);
         let found = |name: &str, alternatives: &[(&String, Relation)]| Found {
+            incumbent_id: name.into(),
             incumbent: name.into(),
             path: format!("/usr/bin/{name}"),
             commands: vec![name.into()],
@@ -1841,6 +1887,7 @@ mod tests {
         let (first, second) = (ids.next().unwrap(), ids.next().unwrap());
         drop(ids);
         let found = |name: &str, commands: &[&str], alternatives: &[(&String, Relation)]| Found {
+            incumbent_id: name.into(),
             incumbent: name.into(),
             path: format!("/usr/bin/{name}"),
             commands: commands.iter().map(|c| c.to_string()).collect(),
@@ -1978,6 +2025,7 @@ mod tests {
         let mut app = opened();
         let first = app.index.apps[0].id().to_string();
         app.found = Some(vec![Found {
+            incumbent_id: "grep".into(),
             incumbent: "grep".into(),
             path: "/usr/bin/grep".into(),
             commands: vec!["grep".into()],

@@ -1,6 +1,7 @@
 mod checksums;
 mod comments;
 mod e2e;
+mod gui_preview;
 mod macos_app;
 mod merge_thanks;
 mod packages;
@@ -18,6 +19,7 @@ const USAGE: &str = "usage:
   cargo xtask set-version <version>   set the version in Cargo.toml, server.json and each Cargo.lock
   cargo xtask comments [<path>...]    find comments that the code should replace
   cargo xtask e2e <path-to-rustyard>  install, update and remove real applications
+  cargo xtask gui-preview [options]   render GUI tests offline, without opening a window
   cargo xtask packages <tag> <target> <rustyard> <out-dir>
                                       build the .deb and .rpm packages with nFPM
   cargo xtask macos-app <version> <aarch64-rustyard> <x86_64-rustyard> <out-dir>
@@ -41,6 +43,9 @@ const USAGE: &str = "usage:
 e2e installs into your own folders unless RUSTYARD_HOME points elsewhere. With CI set
 it also tests `replace`, which edits your shell profile, and on Windows `path --add`,
 which edits your user PATH.
+
+gui-preview writes each run to a fresh directory under target/gui-preview or --out <dir>.
+Use `cargo xtask gui-preview --help` for scenarios and rendering options.
 
 site-web needs the wasm32-unknown-unknown target. It installs the wasm-bindgen CLI
 of the version Cargo.lock holds when that one is missing.
@@ -68,6 +73,7 @@ fn main() -> ExitCode {
         ["set-version", version] => set_version::run(&workspace_root(), version),
         ["comments", paths @ ..] => comments::run(&workspace_root(), paths),
         ["e2e", rustyard] => e2e::run(Path::new(rustyard)).map_err(|e| format!("FAILED: {e}")),
+        ["gui-preview", args @ ..] => gui_preview::run(&workspace_root(), args),
         ["packages", tag, target, rustyard, out] => {
             packages::run(&workspace_root(), tag, target, Path::new(rustyard), Path::new(out))
         }

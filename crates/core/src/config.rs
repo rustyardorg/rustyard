@@ -149,6 +149,8 @@ pub struct Config {
     pub star_asked: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub oxidize_seen: bool,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_programs: BTreeSet<String>,
     /// Set when config.toml holds settings that were neither loaded nor kept.
     /// Only `load_noting` can set it; visible so `..Config::default()` works.
     #[doc(hidden)]
@@ -231,6 +233,7 @@ impl Default for Config {
             start_menu_answered: false,
             star_asked: false,
             oxidize_seen: false,
+            hidden_programs: BTreeSet::new(),
             unsaved: Unsaved(None),
         }
     }

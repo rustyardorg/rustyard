@@ -64,7 +64,7 @@ code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; font-fe
 .i .fill { fill: currentColor; stroke: none; }
 .gh { width: 16px; height: 16px; flex: none; fill: currentColor; }
 .st { color: var(--orange); }
-.skip { position: absolute; left: 12px; top: -48px; z-index: 20; padding: 8px 14px; border-radius: 10px; background: var(--button); color: var(--on-button); font-weight: 600; }
+.skip { position: absolute; left: 12px; top: -48px; z-index: 31; padding: 8px 14px; border-radius: 10px; background: var(--button); color: var(--on-button); font-weight: 600; }
 .skip:focus { top: 12px; color: var(--on-button); }
 .wrap { max-width: var(--wide); margin-inline: auto; padding-inline: 32px; }
 

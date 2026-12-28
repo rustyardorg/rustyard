@@ -530,9 +530,7 @@ impl Rustyard {
     pub(super) fn suggested(&self) -> Vec<(&App, Listed<'_>)> {
         let os = self.host.platform.os;
         let fits = |app: &&App| app.manifest.kind == Kind::Application && app.supports(os);
-        self.found
-            .iter()
-            .flatten()
+        self.visible_programs()
             .filter_map(|f| {
                 f.alternatives.iter().find_map(|(id, rel, note)| {
                     let app = self.index.app(id).filter(fits)?;
@@ -2309,7 +2307,8 @@ fn donate<'a>(t: I18n, app: &'a App) -> Option<Element<'a, Message>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::advanced::{Layout, layout, renderer::Headless, widget};
+    use crate::gui::visual::{lay_out, load_fonts, software_renderer};
+    use iced::advanced::{Layout, layout, widget};
     use iced::{Rectangle, Size};
 
     #[test]
@@ -2411,13 +2410,6 @@ mod tests {
         assert_eq!(clip("for a b", 6), "for a…");
     }
 
-    fn load_fonts() {
-        let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
-        for font in style::FONTS {
-            fonts.load_font(font.into());
-        }
-    }
-
     fn assert_cut_to_fit(s: &str, room: f32) {
         let cut = fit_line(s, room);
         let start = cut.strip_suffix('…').expect("cut with an ellipsis");
@@ -2430,39 +2422,6 @@ mod tests {
 
     fn default_line() -> f32 {
         columns(page_width(chrome::settings(None).size.width)).1 - 44.0
-    }
-
-    fn software_renderer() -> iced::Renderer {
-        load_fonts();
-        let renderer = <iced::Renderer as Headless>::new(style::UI, 16.0.into(), Some("tiny-skia"));
-        iced::futures::executor::block_on(renderer).expect("a software renderer")
-    }
-
-    struct Texts(Vec<(String, Rectangle)>);
-
-    impl widget::Operation for Texts {
-        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn widget::Operation)) {
-            operate(self);
-        }
-
-        fn text(&mut self, _: Option<&widget::Id>, bounds: Rectangle, text: &str) {
-            self.0.push((text.to_string(), bounds));
-        }
-    }
-
-    fn lay_out(
-        mut element: Element<'_, Message>,
-        room: Size,
-        renderer: &iced::Renderer,
-    ) -> (layout::Node, Vec<(String, Rectangle)>) {
-        let mut tree = widget::Tree::new(&element);
-        let limits = layout::Limits::new(Size::ZERO, room);
-        let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
-        let mut texts = Texts(Vec::new());
-        element
-            .as_widget_mut()
-            .operate(&mut tree, Layout::new(&node), renderer, &mut texts);
-        (node, texts.0)
     }
 
     #[test]
