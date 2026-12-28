@@ -107,7 +107,7 @@ These can stop an app:
 | Source review | Claude reads the source at the release tag for signs of malware, once no other check has failed or waits. Of a large app it reads the riskiest files first, and the comment says so | Code that looks like malware. Weaknesses and files it could not read are noted (⚠️) and named, and do not stop it |
 | Packages | Whether each name in `[packages]` and `[install]` belongs to this app, by the links and owners in the package's public data | A name that belongs to something else or could not be looked up, until it is corrected or a maintainer accepts it |
 | Source commit | Whether GitHub built the release files from the commit the other checks read | Another commit, until there is a new release or a maintainer accepts it. When GitHub does not say, it shows ➖ |
-| Manifest | Whether the file in `registry/apps/` is a manifest named `<id>.toml` | A manifest that cannot be read |
+| Manifest | Whether the file in `registry/apps/` is a manifest named `<id>.toml`, and whether it finds something to install in the latest release | A manifest that cannot be read, or an app with no package and no release file that fits. The files the release does have are scanned anyway, and the comment names them |
 
 These only inform, with ⚠️ for what is worth knowing and ➖ for what could not be confirmed:
 

@@ -72,7 +72,7 @@ pub(super) fn compare(prev: &App, fresh: &App, policy: &Policy) -> Verdict {
     v
 }
 
-fn installable(name: &str) -> bool {
+pub(super) fn installable(name: &str) -> bool {
     let t = assets::classify(name);
     !t.excluded && t.format.is_some()
 }
