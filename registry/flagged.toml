@@ -11,6 +11,7 @@ file = "cleannet_8.1.1_x64-setup.exe"
 sha256 = "768a15bec46b40bfdf153b6e617a345f613b85578b623e59c1dcedbb7ad7edef"
 date = "2026-12-22"
 pull_request = 406
+resolved = "Not cleared by the vendors, but Rustyard does not install this file. CleanNet is listed with the MSI from v8.1.2, which no engine on VirusTotal flags."
 
 [flagged.engines]
 APEX = "Malicious"
