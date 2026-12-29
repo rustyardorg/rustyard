@@ -83,7 +83,7 @@ function render({ turns, waiting, alerts, failing, suggestions, now = Date.now()
   return [
     "What needs a maintainer now. The Whose turn workflow writes this page, so an edit here is lost.",
     "",
-    "A job on a maintainer's computer merges app listings that have been green for 12 hours. They are listed as ready here only when it has not merged them within a day.",
+    "A job on a maintainer's computer merges app listings that have been green for 15 minutes. They are listed as ready here only when it has not merged them within a day.",
     "",
     ...section("Ready to merge", ready),
     ...section("Needs a decision", decide),
