@@ -1,0 +1,25 @@
+name = "ctxbuf"
+repository = "https://github.com/chronostrophe/ctxbuf"
+description = "Local indexed context buffer for AI coding agents: SQLite FTS5/zstd recall, tree-sitter chunking, diagnostic diffs, secret/SSRF/IPI guards, and bounded MCP output."
+category = "development"
+icon = "https://raw.githubusercontent.com/chronostrophe/ctxbuf/HEAD/assets/logo.png"
+binaries = ["ctxbuf"]
+keywords = ["mcp", "claude code", "codex", "context buffer", "fts5", "zstd", "sarif", "llm"]
+
+[packages]
+cargo = "ctxbuf"
+
+[install.windows]
+type = "zip"
+asset_pattern = "ctxbuf-*-x86_64-pc-windows-msvc.zip"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "ctxbuf-*-aarch64-apple-darwin.tar.gz"
+arches = ["aarch64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "ctxbuf-*-x86_64-unknown-linux-gnu.tar.gz"
+arches = ["x86_64"]
