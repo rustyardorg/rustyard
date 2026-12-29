@@ -59,25 +59,25 @@ fn same_version(a: &str, b: &str) -> bool {
 
 /// A checked change of repository, owner, release or file: the registry
 /// follows it instead of holding the application at its previous release.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Accept {
     pub app: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_id: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<u64>,
     /// A release whose files were made less verifiably than the one before.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// Files replaced after their release, as their new SHA-256, lowercase hex.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sha256: Vec<String>,
     /// A tag the project publishes again with new files, such as `nightly`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rolling: Option<String>,
     /// The file of the workflow that publishes `rolling`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
 }
 

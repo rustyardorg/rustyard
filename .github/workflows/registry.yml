@@ -92,8 +92,9 @@ jobs:
           cargo run -q -p rustyard-core --bin rustyard-registry -- check registry "${ids[@]}"
       # Looking up every application takes at least three GitHub requests each.
       # The daily run does that (or run this by hand with `full`); others look
-      # up the manifests that differ from the published index and the
-      # applications with a new release, found 50 to a request.
+      # up the manifests that differ from the published index, the applications
+      # with an accept in security.toml that it does not list, and those with a
+      # new release, found 50 to a request.
       # Both read the published index: to reuse entries, and to compare against.
       - name: Resolve repositories and release assets
         if: github.event_name != 'pull_request'

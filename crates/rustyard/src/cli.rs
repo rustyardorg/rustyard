@@ -364,7 +364,7 @@ impl Ctx {
     fn refresh(&mut self) -> Result<bool> {
         match registry::sync(&self.paths, &self.config.registry_url, &self.index)? {
             registry::SyncOutcome::Updated(i) => {
-                self.index = i;
+                self.index = *i;
                 Ok(true)
             }
             registry::SyncOutcome::Unchanged => Ok(false),

@@ -8,18 +8,27 @@ use super::validate::{features, read_languages, validate, without_blocked};
 use super::{advisories, known_points, review, rolling, verified};
 use rustyard_core::good_to_know::Point;
 use rustyard_core::manifest::Manifest;
-use rustyard_core::policy::{Policy, established, large, now_secs, rfc3339};
+use rustyard_core::policy::{Accept, Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
 use rustyard_core::{assets, compat, github, self_update};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-fn reuse(manifests: Vec<Manifest>, previous: Vec<App>, policy: &Policy) -> (Vec<App>, Vec<Manifest>) {
+fn reuse(
+    manifests: Vec<Manifest>,
+    previous: Vec<App>,
+    accepted: &[Accept],
+    policy: &Policy,
+) -> (Vec<App>, Vec<Manifest>) {
     let mut known: BTreeMap<String, App> = previous.into_iter().map(|a| (a.manifest.id.clone(), a)).collect();
     let (mut same, mut changed) = (Vec::new(), Vec::new());
     for m in manifests {
         match known.remove(&m.id) {
-            Some(mut a) if same_manifest(&a, &m) && !release_blocked(&a, policy) => {
+            Some(mut a)
+                if same_manifest(&a, &m)
+                    && !release_blocked(&a, policy)
+                    && !newly_accepted(&m.id, accepted, policy) =>
+            {
                 relabel(&mut a, now_secs());
                 same.push(a)
             }
@@ -27,6 +36,19 @@ fn reuse(manifests: Vec<Manifest>, previous: Vec<App>, policy: &Policy) -> (Vec<
         }
     }
     (same, changed)
+}
+
+fn newly_accepted(id: &str, accepted: &[Accept], policy: &Policy) -> bool {
+    policy.accept.iter().any(|a| a.app == id && !accepted.contains(a))
+}
+
+fn accepts_taken_into_account(policy: &Policy, alerts: &Alerts) -> Vec<Accept> {
+    policy
+        .accept
+        .iter()
+        .filter(|a| !alerts.0.contains_key(&a.app))
+        .cloned()
+        .collect()
 }
 
 pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
@@ -95,15 +117,16 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         }
         None => None,
     };
-    let (previous, written) = match previous {
+    let (previous, accepted, written) = match previous {
         Some(p) => {
             let at = |e: String| vec![format!("{}: {e}", p.display())];
             let bytes = std::fs::read(p).map_err(|e| at(e.to_string()))?;
-            let index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
+            let mut index = Index::parse(&bytes).map_err(|e| at(e.to_string()))?;
             let written = index.generated_at.clone();
-            (index.into_every_app(), written)
+            let accepted = std::mem::take(&mut index.accepted);
+            (index.into_every_app(), accepted, written)
         }
-        None => (Vec::new(), String::new()),
+        None => (Vec::new(), Vec::new(), String::new()),
     };
     let before: BTreeMap<String, App> = previous.iter().map(|a| (a.manifest.id.clone(), a.clone())).collect();
     let manifests = without_blocked(manifests, &policy);
@@ -115,7 +138,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
             chosen.extend(with_new_releases(&previous, &written, now_secs()));
         }
         let (fresh, rest): (Vec<_>, Vec<_>) = manifests.into_iter().partition(|m| chosen.contains(&m.id));
-        let (apps, mut changed) = reuse(rest, previous, &policy);
+        let (apps, mut changed) = reuse(rest, previous, &accepted, &policy);
         changed.extend(fresh);
         (apps, changed)
     };
@@ -203,6 +226,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         incumbents,
         rustyard,
         blocked: policy.block.clone(),
+        accepted: accepts_taken_into_account(&policy, &alerts),
         features,
     };
     index.validate().map_err(|e| vec![e.to_string()])?;
@@ -275,7 +299,7 @@ mod tests {
         let mut manifests: Vec<_> = previous.iter().map(|a| a.manifest.clone()).collect();
         manifests[0].name.push('!');
         manifests[1].id = "new-app".into();
-        let (same, changed) = reuse(manifests, previous.clone(), &Policy::default());
+        let (same, changed) = reuse(manifests, previous.clone(), &[], &Policy::default());
         assert_eq!(same, previous[2..]);
         assert_eq!(changed.len(), 2);
     }
@@ -354,10 +378,45 @@ mod tests {
         let policy =
             Policy::parse("[[block]]\napp = \"tool\"\nversions = [\"v1\"]\nreason = \"x\"\ndate = \"2026-12-17\"\n")
                 .unwrap();
-        let (same, changed) = reuse(manifests.clone(), previous.clone(), &policy);
+        let (same, changed) = reuse(manifests.clone(), previous.clone(), &[], &policy);
         assert!(same.is_empty());
         assert_eq!(changed.len(), 1);
-        assert_eq!(reuse(manifests, previous, &Policy::default()).0.len(), 1);
+        assert_eq!(reuse(manifests, previous, &[], &Policy::default()).0.len(), 1);
+    }
+
+    #[test]
+    fn an_app_is_looked_up_once_for_each_new_accept() {
+        let previous = vec![app("v1", None, None, &[])];
+        let manifests = vec![previous[0].manifest.clone()];
+        let looked_up = |accepted: &[Accept], policy: &Policy| {
+            reuse(manifests.clone(), previous.clone(), accepted, policy).1.len() == 1
+        };
+        let older = "[[accept]]\napp = \"tool\"\nrepo_id = 1\n";
+        let before = Policy::parse(older).unwrap().accept;
+        for change in [
+            format!("sha256 = [\"{SHA}\"]"),
+            "version = \"v1\"".into(),
+            "repo_id = 2".into(),
+            "owner_id = 2".into(),
+            "rolling = \"nightly\"\nworkflow = \".github/workflows/nightly.yml\"".into(),
+        ] {
+            let policy = Policy::parse(&format!("{older}[[accept]]\napp = \"tool\"\n{change}\n")).unwrap();
+            assert!(looked_up(&before, &policy), "{change}");
+            assert!(!looked_up(&policy.accept, &policy), "{change}");
+        }
+        let other_app = Policy::parse("[[accept]]\napp = \"other\"\nversion = \"v1\"\n").unwrap();
+        assert!(!looked_up(&[], &other_app));
+    }
+
+    #[test]
+    fn an_accept_waits_for_a_lookup_without_an_alert() {
+        let policy =
+            Policy::parse("[[accept]]\napp = \"tool\"\nrepo_id = 1\n[[accept]]\napp = \"other\"\nversion = \"v1\"\n")
+                .unwrap();
+        assert_eq!(accepts_taken_into_account(&policy, &Alerts::default()), policy.accept);
+        let mut alerts = Alerts::default();
+        alerts.add("tool", "Not looked up: x".into());
+        assert_eq!(accepts_taken_into_account(&policy, &alerts), policy.accept[1..]);
     }
 
     #[test]

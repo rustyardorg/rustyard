@@ -3,7 +3,7 @@ use crate::good_to_know::GoodToKnow;
 use crate::manifest::{Alternative, Manifest, Relation};
 use crate::paths::Paths;
 use crate::platform::Os;
-use crate::policy::Block;
+use crate::policy::{Accept, Block};
 use crate::{Error, Result, bail, funding, net, receipts, self_update};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -56,6 +56,14 @@ pub struct Index {
     /// them out; clients refuse them and warn about copies already installed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocked: Vec<Block>,
+    /// Upstream changes maintainers accepted that this index already takes into
+    /// account. The next build looks up the applications of any other.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::features::lenient"
+    )]
+    pub accepted: Vec<Accept>,
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -700,6 +708,7 @@ impl Index {
             incumbents: self.incumbents.clone(),
             rustyard: None,
             blocked: self.blocked.clone(),
+            accepted: Vec::new(),
             features: self.features.clone(),
         }
     }
@@ -806,7 +815,7 @@ impl Synced {
 
 pub enum SyncOutcome {
     Unchanged,
-    Updated(Index),
+    Updated(Box<Index>),
 }
 
 /// Download the index if it changed. Refuses indexes that fail validation
@@ -851,7 +860,7 @@ fn sync_with(paths: &Paths, url: &str, current: &Index, get: Get) -> Result<Sync
             if index.generated_at == current.generated_at && index == *current {
                 return Ok(SyncOutcome::Unchanged);
             }
-            Ok(SyncOutcome::Updated(index))
+            Ok(SyncOutcome::Updated(Box::new(index)))
         }
     }
 }
@@ -1205,6 +1214,27 @@ mod tests {
     }
 
     #[test]
+    fn accepts_survive_the_index_and_an_unreadable_one_is_dropped() {
+        let policy = crate::policy::Policy::parse(
+            "[[accept]]\napp = \"foo\"\nrepo_id = 1\nowner_id = 2\nversion = \"v1\"\n\
+             [[accept]]\napp = \"bar\"\nrolling = \"nightly\"\nworkflow = \".github/workflows/nightly.yml\"\n",
+        )
+        .unwrap();
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        index.accepted.clone_from(&policy.accept);
+        let mut json = serde_json::to_value(&index).unwrap();
+        assert_eq!(
+            Index::parse(json.to_string().as_bytes()).unwrap().accepted,
+            policy.accept
+        );
+        json["accepted"][0]["added_later"] = true.into();
+        assert_eq!(
+            Index::parse(json.to_string().as_bytes()).unwrap().accepted,
+            policy.accept[1..]
+        );
+    }
+
+    #[test]
     fn partial_rust_comes_last_and_is_left_out_of_old_indexes() {
         let mut index = Index::parse(bundled().as_bytes()).unwrap();
         let grep = index.incumbent("grep").unwrap().clone();
@@ -1292,7 +1322,7 @@ mod tests {
     }
 
     fn accepted(outcome: Result<SyncOutcome>, index: &Index) -> bool {
-        matches!(outcome, Ok(SyncOutcome::Updated(ref i)) if i == index)
+        matches!(outcome, Ok(SyncOutcome::Updated(ref i)) if **i == *index)
     }
 
     fn rejected_as_older(outcome: Result<SyncOutcome>) -> bool {
@@ -1371,7 +1401,7 @@ mod tests {
         let SyncOutcome::Updated(got) = sync_from(&paths, &url, &current).unwrap() else {
             panic!("expected an update");
         };
-        assert_eq!(got, index);
+        assert_eq!(*got, index);
         assert_eq!(std::fs::read(cache_file(&paths, DEFAULT_URL)).unwrap(), json);
         assert!(matches!(sync_from(&paths, &url, &got).unwrap(), SyncOutcome::Unchanged));
         let requests = server.join().unwrap();
@@ -1394,7 +1424,7 @@ mod tests {
             respond("304 Not Modified", "\"plain\"", Vec::new()),
         ]);
         let url = format!("{url}.json.gz");
-        assert!(matches!(sync_from(&paths, &url, &current).unwrap(), SyncOutcome::Updated(ref i) if *i == index));
+        assert!(matches!(sync_from(&paths, &url, &current).unwrap(), SyncOutcome::Updated(ref i) if **i == index));
         assert!(matches!(
             sync_from(&paths, &url, &index).unwrap(),
             SyncOutcome::Unchanged
@@ -1422,7 +1452,7 @@ mod tests {
             std::fs::write(cache_file(&paths, DEFAULT_URL), damaged).unwrap();
             let outcome = sync_from(&paths, &url, &load(&paths, DEFAULT_URL)).unwrap();
             assert!(
-                matches!(outcome, SyncOutcome::Updated(ref i) if *i == index),
+                matches!(outcome, SyncOutcome::Updated(ref i) if **i == index),
                 "{damaged}"
             );
             assert_eq!(load(&paths, DEFAULT_URL), index);

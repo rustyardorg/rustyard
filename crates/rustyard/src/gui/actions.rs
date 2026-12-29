@@ -425,7 +425,7 @@ impl Rustyard {
         let (paths, url, index) = (self.paths.clone(), self.config.registry_url.clone(), self.index.clone());
         work(
             move || match registry::sync(&paths, &url, &index) {
-                Ok(registry::SyncOutcome::Updated(i)) => Ok(Some(i)),
+                Ok(registry::SyncOutcome::Updated(i)) => Ok(Some(*i)),
                 Ok(registry::SyncOutcome::Unchanged) => Ok(None),
                 Err(e) => Err(e.to_string()),
             },
