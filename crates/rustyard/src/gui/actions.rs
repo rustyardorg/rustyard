@@ -525,7 +525,7 @@ impl Rustyard {
                     );
                     if !text.ends_with(['.', '!', '?', '。', '！', '？']) {
                         text.push(match self.locale() {
-                            Locale::En | Locale::Ru | Locale::Tr | Locale::Uk => '.',
+                            Locale::En | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi => '.',
                             Locale::ZhCn | Locale::Ja => '。',
                         });
                     }

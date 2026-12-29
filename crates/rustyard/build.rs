@@ -13,6 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed=locales/ru.toml");
     println!("cargo:rerun-if-changed=locales/tr.toml");
     println!("cargo:rerun-if-changed=locales/uk.toml");
+    println!("cargo:rerun-if-changed=locales/vi.toml");
     // EXTERNAL: Windows takes a program's icon, version details and manifest from inside the .exe.
     #[cfg(windows)]
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
@@ -39,12 +40,14 @@ fn generate_i18n() {
     let ru = load_translation(&locales_dir.join("ru.toml"));
     let tr = load_translation(&locales_dir.join("tr.toml"));
     let uk = load_translation(&locales_dir.join("uk.toml"));
+    let vi = load_translation(&locales_dir.join("vi.toml"));
 
     validate_keys(&en, &zh, "zh-CN.toml");
     validate_keys(&en, &ja, "ja.toml");
     validate_keys(&en, &ru, "ru.toml");
     validate_keys(&en, &tr, "tr.toml");
     validate_keys(&en, &uk, "uk.toml");
+    validate_keys(&en, &vi, "vi.toml");
 
     let mut out = String::new();
     let mut missing_zh = Vec::new();
@@ -52,6 +55,7 @@ fn generate_i18n() {
     let mut missing_ru = Vec::new();
     let mut missing_tr = Vec::new();
     let mut missing_uk = Vec::new();
+    let mut missing_vi = Vec::new();
 
     out.push_str("#[allow(dead_code)]\nimpl I18n {\n");
     for (key, en_val) in &en {
@@ -136,6 +140,21 @@ fn generate_i18n() {
             }
         };
 
+        let vi_val = match vi.get(key) {
+            Some(v) => {
+                let vi_params = extract_placeholders(v, "vi.toml", key);
+                let vi_set: BTreeSet<&str> = vi_params.iter().map(String::as_str).collect();
+                if vi_set != en_set {
+                    panic!("placeholder mismatch for `{key}` in vi.toml: expected {en_set:?}, got {vi_set:?}");
+                }
+                v.as_str()
+            }
+            None => {
+                missing_vi.push(key.as_str());
+                en_val.as_str()
+            }
+        };
+
         if params.is_empty() {
             let _ = writeln!(out, "    pub(super) fn {key}(self) -> &'static str {{");
             let _ = writeln!(out, "        match self.locale {{");
@@ -145,6 +164,7 @@ fn generate_i18n() {
             let _ = writeln!(out, "            Locale::Ru => {:?},", unescape_braces(ru_val));
             let _ = writeln!(out, "            Locale::Tr => {:?},", unescape_braces(tr_val));
             let _ = writeln!(out, "            Locale::Uk => {:?},", unescape_braces(uk_val));
+            let _ = writeln!(out, "            Locale::Vi => {:?},", unescape_braces(vi_val));
             let _ = writeln!(out, "        }}");
             let _ = writeln!(out, "    }}");
         } else {
@@ -157,6 +177,7 @@ fn generate_i18n() {
             let _ = writeln!(out, "            Locale::Ru => format!({:?}),", ru_val);
             let _ = writeln!(out, "            Locale::Tr => format!({:?}),", tr_val);
             let _ = writeln!(out, "            Locale::Uk => format!({:?}),", uk_val);
+            let _ = writeln!(out, "            Locale::Vi => format!({:?}),", vi_val);
             let _ = writeln!(out, "        }}");
             let _ = writeln!(out, "    }}");
         }
@@ -168,6 +189,7 @@ fn generate_i18n() {
     report_missing("ru.toml", &missing_ru);
     report_missing("tr.toml", &missing_tr);
     report_missing("uk.toml", &missing_uk);
+    report_missing("vi.toml", &missing_vi);
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     fs::write(out_dir.join("i18n_catalog.rs"), out).expect("write i18n_catalog.rs");

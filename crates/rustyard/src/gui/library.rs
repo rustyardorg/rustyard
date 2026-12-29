@@ -245,7 +245,7 @@ impl Rustyard {
         .padding([0, 14])
         .style(style::secondary)
         .on_press_maybe((!self.syncing).then_some(Message::Sync));
-        let row_width = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk) {
+        let row_width = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
             880.0
         } else {
             760.0
@@ -365,7 +365,7 @@ impl Rustyard {
                         Method::Package { .. } => false,
                     };
                     actions = actions.push(slot(
-                        if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk) {
+                        if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
                             140.0
                         } else {
                             AUTO_UPDATE_SLOT
@@ -399,7 +399,7 @@ impl Rustyard {
                         }),
                     ));
                     actions = actions.push(slot(
-                        if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk) {
+                        if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
                             92.0
                         } else {
                             UPDATE_SLOT

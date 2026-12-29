@@ -23,10 +23,19 @@ pub enum Locale {
     Ru,
     Tr,
     Uk,
+    Vi,
 }
 
 impl Locale {
-    pub const ALL: [Locale; 6] = [Locale::En, Locale::ZhCn, Locale::Ja, Locale::Ru, Locale::Tr, Locale::Uk];
+    pub const ALL: [Locale; 7] = [
+        Locale::En,
+        Locale::ZhCn,
+        Locale::Ja,
+        Locale::Ru,
+        Locale::Tr,
+        Locale::Uk,
+        Locale::Vi,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -36,6 +45,7 @@ impl Locale {
             Locale::Ru => "ru",
             Locale::Tr => "tr",
             Locale::Uk => "uk",
+            Locale::Vi => "vi",
         }
     }
 
@@ -47,6 +57,7 @@ impl Locale {
             Locale::Ru => "Русский",
             Locale::Tr => "Türkçe",
             Locale::Uk => "Українська",
+            Locale::Vi => "Tiếng Việt",
         }
     }
 
@@ -69,6 +80,7 @@ impl Locale {
             "ru" => Some(Locale::Ru),
             "tr" => Some(Locale::Tr),
             "uk" => Some(Locale::Uk),
+            "vi" => Some(Locale::Vi),
             "zh" => {
                 let traditional = parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo"));
                 if traditional { None } else { Some(Locale::ZhCn) }
@@ -95,10 +107,12 @@ pub enum LanguageChoice {
     Tr,
     #[serde(rename = "uk")]
     Uk,
+    #[serde(rename = "vi")]
+    Vi,
 }
 
 impl LanguageChoice {
-    pub const ALL: [LanguageChoice; 7] = [
+    pub const ALL: [LanguageChoice; 8] = [
         LanguageChoice::System,
         LanguageChoice::En,
         LanguageChoice::ZhCn,
@@ -106,6 +120,7 @@ impl LanguageChoice {
         LanguageChoice::Ru,
         LanguageChoice::Tr,
         LanguageChoice::Uk,
+        LanguageChoice::Vi,
     ];
 
     pub fn resolve(self, system: Locale) -> Locale {
@@ -117,6 +132,7 @@ impl LanguageChoice {
             LanguageChoice::Ru => Locale::Ru,
             LanguageChoice::Tr => Locale::Tr,
             LanguageChoice::Uk => Locale::Uk,
+            LanguageChoice::Vi => Locale::Vi,
         }
     }
 
@@ -131,6 +147,7 @@ impl LanguageChoice {
             Locale::Ru => LanguageChoice::Ru,
             Locale::Tr => LanguageChoice::Tr,
             Locale::Uk => LanguageChoice::Uk,
+            Locale::Vi => LanguageChoice::Vi,
         })
     }
 }
@@ -391,6 +408,9 @@ mod tests {
             ("uk", Some(Locale::Uk)),
             ("uk-UA", Some(Locale::Uk)),
             ("uk_UA.UTF-8", Some(Locale::Uk)),
+            ("vi", Some(Locale::Vi)),
+            ("vi-VN", Some(Locale::Vi)),
+            ("vi_VN.UTF-8", Some(Locale::Vi)),
             ("ruby", None),
             ("ja_JP.UTF-8@variant", Some(Locale::Ja)),
             ("fr-FR", None),
@@ -415,6 +435,7 @@ mod tests {
             (LanguageChoice::Ru, "ru"),
             (LanguageChoice::Tr, "tr"),
             (LanguageChoice::Uk, "uk"),
+            (LanguageChoice::Vi, "vi"),
         ] {
             let cfg = Config {
                 language: choice,

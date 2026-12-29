@@ -205,7 +205,7 @@ impl Rustyard {
             tooltip::Position::Top,
         )
         .gap(6);
-        let padding = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk) {
+        let padding = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
             6
         } else {
             9

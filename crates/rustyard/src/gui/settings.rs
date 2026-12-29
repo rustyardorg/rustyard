@@ -158,7 +158,9 @@ impl Rustyard {
         };
         let generated = dates::day_in(self.locale(), &self.index.generated_at).unwrap_or_else(|| "–".to_string());
         let status = match self.locale() {
-            Locale::En | Locale::Ru | Locale::Tr | Locale::Uk => t.capitalize(t.sync_status(self.sync_status)),
+            Locale::En | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi => {
+                t.capitalize(t.sync_status(self.sync_status))
+            }
             Locale::ZhCn | Locale::Ja => t.sync_status(self.sync_status).to_string(),
         };
         column![

@@ -74,6 +74,7 @@ pub(super) fn day_in(locale: Locale, stamp: &str) -> Option<String> {
             ];
             format!("{day} {} {year}", months[month - 1])
         }
+        Locale::Vi => format!("{day} thg {month}, {year}"),
         Locale::ZhCn | Locale::Ja => format!("{year}年{month}月{day}日"),
     })
 }
@@ -183,6 +184,15 @@ mod tests {
         let data = "https://example.com/2026-12-21 v2026-12-21 2026-12-21T09:30:00Z";
         assert_eq!(in_text_in(Locale::Tr, data), data);
         assert_eq!(in_text_in(Locale::Tr, "Kontrol 2026-12-18."), "Kontrol 18 Aralık 2026.");
+    }
+
+    #[test]
+    fn vietnamese_dates_keep_validation_and_identifiers() {
+        assert_eq!(day_in(Locale::Vi, "2026-12-21").as_deref(), Some("21 thg 12, 2026"));
+        assert_eq!(day_in(Locale::Vi, "2024-02-29").as_deref(), Some("29 thg 2, 2024"));
+        assert_eq!(day_in(Locale::Vi, "2026-02-29"), None);
+        let data = "https://example.com/2026-12-21 v2026-12-21 2026-12-21T09:30:00Z";
+        assert_eq!(in_text_in(Locale::Vi, data), data);
     }
 
     #[test]
