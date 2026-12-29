@@ -39,11 +39,6 @@ pub(super) fn crew_members() -> Vec<Contributor> {
         avatar: None,
         work: Work {
             merged,
-            apps: 1,
-            updates: 0,
-            fixes: 0,
-            improvements: 0,
-            ideas: 0,
             on_rustyard,
             stamps: vec![&rustyard_core::crew::STAMPS[0]],
         },

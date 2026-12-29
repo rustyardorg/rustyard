@@ -317,10 +317,9 @@ fn faces_grid(people: &[&Contributor]) -> String {
         .iter()
         .map(|c| {
             format!(
-                r#"<li><a {TO_REPO} href="https://github.com/{0}" title="{0}">{1}<b>{0}</b></a>{2}{3}</li>"#,
+                r#"<li><a {TO_REPO} href="https://github.com/{0}" title="{0}">{1}<b>{0}</b></a>{2}</li>"#,
                 c.login,
                 avatar(c),
-                c.work.summary(),
                 stamps(c)
             )
         })
@@ -446,9 +445,9 @@ mod tests {
         assert!(at("MVPs</h3>") < at(r#"href="https://github.com/fixer""#));
         assert!(at("<b>fixer</b>") < at(r#"alt="Rigger""#));
         assert!(html.contains(
-            r#"1 app<span class="stamp-card" role="img" aria-label="Stamps: Cargo" title="Cargo">📦</span>"#
+            r#"<b>three</b></a><span class="stamp-card" role="img" aria-label="Stamps: Cargo" title="Cargo">📦</span>"#
         ));
-        assert!(at("<b>three</b></a>1 app") < at(r#"alt="Deckhand""#));
+        assert!(at("<b>three</b>") < at(r#"alt="Deckhand""#));
         assert!(at(r#"alt="Deckhand""#) < at("<b>one</b>"));
     }
 

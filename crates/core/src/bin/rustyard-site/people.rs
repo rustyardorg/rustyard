@@ -60,35 +60,15 @@ pub(super) struct Contributor {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Work {
     pub(super) merged: usize,
-    pub(super) apps: usize,
-    pub(super) updates: usize,
-    pub(super) fixes: usize,
-    pub(super) improvements: usize,
-    pub(super) ideas: usize,
     pub(super) on_rustyard: usize,
     pub(super) stamps: Vec<&'static Stamp>,
 }
 
 impl Work {
-    fn of(login: &str, merged: &[Merged], contributed: &str) -> Work {
+    fn of(login: &str, merged: &[Merged]) -> Work {
         let theirs: Vec<&Merged> = merged.iter().filter(|p| p.is_by(login)).collect();
         Work {
             merged: theirs.len(),
-            apps: contributed
-                .lines()
-                .filter_map(|l| l.trim().split_once(' '))
-                .filter(|(_, by)| by.trim().eq_ignore_ascii_case(login))
-                .count(),
-            updates: theirs.iter().filter(|p| p.updates_a_listing()).count(),
-            fixes: theirs
-                .iter()
-                .filter(|p| p.changes_rustyard() && p.has_label("bug"))
-                .count(),
-            improvements: theirs
-                .iter()
-                .filter(|p| p.changes_rustyard() && !p.has_label("bug"))
-                .count(),
-            ideas: merged.iter().filter(|p| p.is_idea_of(login)).count(),
             on_rustyard: theirs.iter().filter(|p| p.changes_rustyard()).count(),
             stamps: STAMPS
                 .iter()
@@ -103,21 +83,6 @@ impl Work {
 
     pub(super) fn stamp_icons(&self) -> String {
         self.stamps.iter().map(|s| s.icon).collect()
-    }
-
-    pub(super) fn summary(&self) -> String {
-        [
-            (self.apps, "app", "apps"),
-            (self.updates, "update", "updates"),
-            (self.fixes, "fix", "fixes"),
-            (self.improvements, "improvement", "improvements"),
-            (self.ideas, "idea", "ideas"),
-        ]
-        .into_iter()
-        .filter(|(n, _, _)| *n > 0)
-        .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
-        .collect::<Vec<_>>()
-        .join(", ")
     }
 }
 
@@ -138,14 +103,13 @@ pub(super) fn local_faces(out: &Path) -> Faces {
     let urls: Vec<String> = team.iter().chain(&thanks).map(|l| avatar_url(l)).collect();
     let avatars = local_pictures(&urls, out, "avatars");
     println!("fetched {} of {} pictures of people", avatars.len(), urls.len());
-    let contributed = own_contributed();
     let with_pictures = |logins: Vec<&str>| {
         logins
             .into_iter()
             .map(|login| Contributor {
                 login: login.to_string(),
                 avatar: avatars.get(&avatar_url(login)).cloned(),
-                work: Work::of(login, &merged, &contributed),
+                work: Work::of(login, &merged),
             })
             .collect()
     };
@@ -178,7 +142,7 @@ fn initial(login: &str) -> String {
 
 const THANKS_W: usize = 720;
 const THANKS_COLUMNS: usize = 8;
-const THANKS_CELL_H: usize = 132;
+const THANKS_CELL_H: usize = 117;
 const THANKS_PICTURE: usize = 56;
 const THANKS_LOGIN_CHARS: usize = 13;
 const LEVEL_BADGE: (usize, usize) = (162, 45);
@@ -188,7 +152,6 @@ const CROWN: &[u8] = include_bytes!("../../../../../site/art/crown.svg");
 
 struct Colours {
     text: &'static str,
-    quiet: &'static str,
     edge: &'static str,
 }
 
@@ -202,7 +165,6 @@ pub(super) fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, St
             "contributors-light.svg",
             Colours {
                 text: "#4a4945",
-                quiet: "#6b6962",
                 edge: "#e8e6dc",
             },
         ),
@@ -210,7 +172,6 @@ pub(super) fn contributor_files(thanks: &[Contributor]) -> Vec<(&'static str, St
             "contributors-dark.svg",
             Colours {
                 text: "#d6d2ca",
-                quiet: "#a19c92",
                 edge: "#3b3934",
             },
         ),
@@ -273,11 +234,10 @@ fn contributor_svg(thanks: &[Contributor], colours: &Colours) -> String {
 
     let logins: Vec<&str> = thanks.iter().map(|c| c.login.as_str()).collect();
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{THANKS_W}" height="{top}" viewBox="0 0 {THANKS_W} {top}" role="img" aria-label="Rustyard's contributors: {}"><style>.t{{font:12px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:{}}}.q{{font-size:11px;fill:{}}}.h{{font:600 20px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:{}}}.l{{font-size:22px;font-weight:600}}</style><defs><clipPath id="round" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs>{body}</svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{THANKS_W}" height="{top}" viewBox="0 0 {THANKS_W} {top}" role="img" aria-label="Rustyard's contributors: {}"><style>.t{{font:12px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:{}}}.h{{font:600 20px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:{}}}.l{{font-size:22px;font-weight:600}}</style><defs><clipPath id="round" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs>{body}</svg>
 "#,
         esc(&logins.join(", ")),
         colours.text,
-        colours.quiet,
         colours.text,
     )
 }
@@ -300,12 +260,10 @@ fn grid(body: &mut String, people: &[&Contributor], top: usize, colours: &Colour
             face(body, c, cx, top, colours);
             let _ = write!(
                 body,
-                r#"<text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t q" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
+                r#"<text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text><text class="t" x="{cx}" y="{}" text-anchor="middle">{}</text>"#,
                 top + THANKS_PICTURE + 20,
                 esc(&shortened(&c.login, THANKS_LOGIN_CHARS)),
-                top + THANKS_PICTURE + 35,
-                c.work.summary(),
-                top + THANKS_PICTURE + 53,
+                top + THANKS_PICTURE + 38,
                 c.work.stamp_icons()
             );
         }
@@ -367,7 +325,7 @@ mod tests {
         assert_eq!(names, ["contributors-light.svg", "contributors-dark.svg"]);
         for (_, svg) in &files {
             assert!(svg.starts_with(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="193" viewBox="0 0 720 193" role="img" aria-label="Rustyard's contributors: Squirreljetpack, erkamyaman">"#
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="178" viewBox="0 0 720 178" role="img" aria-label="Rustyard's contributors: Squirreljetpack, erkamyaman">"#
             ));
             assert!(svg.contains(r#"href="data:image/png;base64,AQID""#));
             assert!(svg.contains(">Squirreljetp…</text>"));
@@ -375,7 +333,7 @@ mod tests {
             assert!(!svg.replace("http://www.w3.org/2000/svg", "").contains("http"));
         }
         let nine = vec![thanks()[1].clone(); 9];
-        assert!(contributor_files(&nine)[0].1.contains(r#"height="325""#));
+        assert!(contributor_files(&nine)[0].1.contains(r#"height="295""#));
     }
 
     #[test]
@@ -388,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn work_counts_a_listing_change_as_an_update_and_not_a_fix() {
+    fn a_listing_change_is_not_a_change_to_rustyard() {
         let merged: Vec<Merged> = [
             "1\tAnn\tUser\t2026-12-20T00:00:01Z\tnew app\t\tAdd a and b",
             "2\tann\tUser\t2026-12-20T00:00:02Z\tbug,registry\t\tfix(registry): use the icon",
@@ -398,17 +356,13 @@ mod tests {
         .iter()
         .filter_map(|l| Merged::parse(l))
         .collect();
-        let work = Work::of("ann", &merged, "a ann\nb Ann\nc bob\n");
-        assert_eq!(
-            (work.merged, work.summary().as_str()),
-            (3, "2 apps, 1 update, 1 fix, 1 idea")
-        );
-        assert_eq!(work.on_rustyard, 1);
+        let work = Work::of("ann", &merged);
+        assert_eq!((work.merged, work.on_rustyard), (3, 1));
         assert_eq!(work.stamp_icons(), "📦📋🔧💡");
-        let only_an_idea = Work::of("eve", &merged, "");
+        let only_an_idea = Work::of("eve", &merged);
         assert_eq!((only_an_idea.merged, only_an_idea.on_rustyard), (0, 0));
-        assert_eq!(only_an_idea.summary(), "1 idea");
-        assert_eq!(Work::of("dan", &merged, "").summary(), "");
+        assert_eq!(only_an_idea.stamp_icons(), "💡");
+        assert_eq!(Work::of("dan", &merged).stamp_icons(), "");
         assert_eq!(people_to_thank("ann\nbob\n", &merged), ["ann", "bob", "Eve"]);
     }
 
