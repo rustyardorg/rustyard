@@ -141,6 +141,12 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         }
     });
     apps.extend(keep_failed(failed, &before, &policy, &mut alerts)?);
+    let found: Option<BTreeMap<String, App>> = (full && !before.is_empty()).then(|| {
+        resolved
+            .iter()
+            .map(|r| (r.app.id().to_string(), r.app.clone()))
+            .collect()
+    });
     let mut budget = verified::BUDGET;
     verified::mark(&mut resolved, &before, &mut verified::GitHub, &mut budget);
     let db = if resolved.is_empty() {
@@ -173,6 +179,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         }
         None => println!("VIRUSTOTAL_API_KEY is not set: new listings are offered without a scan"),
     }
+    let settled = found.map(|found| settled(&apps, &found, &alerts));
     let rustyard = github::latest_release(self_update::OWNER, self_update::REPO)
         .map_err(|e| vec![format!("Rustyard's own release: {e}")])?
         .map(|r| self_update::Release {
@@ -213,7 +220,27 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
             alerts_file.display()
         );
     }
+    let settled_file = out.with_file_name("settled.txt");
+    match settled {
+        Some(list) => {
+            std::fs::write(&settled_file, list).map_err(|e| vec![format!("{}: {e}", settled_file.display())])?
+        }
+        None => {
+            let _ = std::fs::remove_file(&settled_file);
+        }
+    }
     Ok(())
+}
+
+fn settled(apps: &[App], found: &BTreeMap<String, App>, alerts: &Alerts) -> String {
+    apps.iter()
+        .filter(|a| !alerts.0.contains_key(a.id()))
+        .filter(|a| found.get(a.id()).is_some_and(|f| verified::same_files(a, f)))
+        .map(|a| match a.meta.latest_version.as_deref() {
+            Some(version) => format!("{} {version}\n", a.id()),
+            None => format!("{}\n", a.id()),
+        })
+        .collect()
 }
 
 fn new_or_edited(manifests: &[Manifest], before: &BTreeMap<String, App>) -> BTreeSet<String> {
@@ -331,6 +358,34 @@ mod tests {
         assert!(same.is_empty());
         assert_eq!(changed.len(), 1);
         assert_eq!(reuse(manifests, previous, &Policy::default()).0.len(), 1);
+    }
+
+    #[test]
+    fn only_an_app_offered_as_found_and_without_an_alert_is_settled() {
+        let (old, new) = (format!("sha256:{SHA}"), format!("sha256:{}", "b".repeat(64)));
+        let offered = app("v2", None, None, &[(TAR, &new)]);
+        let as_found = BTreeMap::from([("tool".to_string(), offered.clone())]);
+        let apps = [offered];
+        assert_eq!(settled(&apps, &as_found, &Alerts::default()), "tool v2\n");
+
+        let mut alerts = Alerts::default();
+        alerts.add("tool", "Held: x".into());
+        assert_eq!(settled(&apps, &as_found, &alerts), "");
+        assert_eq!(settled(&apps, &BTreeMap::new(), &Alerts::default()), "");
+        assert_eq!(settled(&[], &as_found, &Alerts::default()), "");
+
+        let previous_release = [app("v1", None, None, &[(TAR, &old)])];
+        assert_eq!(settled(&previous_release, &as_found, &Alerts::default()), "");
+        let previous_files = [app("v2", None, None, &[(TAR, &old)])];
+        assert_eq!(settled(&previous_files, &as_found, &Alerts::default()), "");
+    }
+
+    #[test]
+    fn an_app_without_a_release_is_settled_by_its_id() {
+        let mut a = app("v1", None, None, &[]);
+        a.meta.latest_version = None;
+        let as_found = BTreeMap::from([("tool".to_string(), a.clone())]);
+        assert_eq!(settled(&[a], &as_found, &Alerts::default()), "tool\n");
     }
 
     #[test]

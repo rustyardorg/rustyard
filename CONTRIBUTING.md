@@ -475,7 +475,7 @@ app = "example"
 repo_id = 123456789          # and/or owner_id, version, or sha256 = ["<new file's hash>"]
 ```
 
-When an app's repository is re-created, changes owner, has a release file replaced, or a new project's release was made less verifiably than the one before, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, add an `[[accept]]` or a `[[block]]`, and close the issue. Smaller changes, such as a release without checksum files, are only noted in the Registry workflow's log.
+When an app's repository is re-created, changes owner, has a release file replaced, or a new project's release was made less verifiably than the one before, the registry keeps offering the previous release and opens a `Registry alert: <id>` issue. Check what changed, and add an `[[accept]]` or a `[[block]]` if one is needed. The next full Registry run, once a day, closes the issue when the app is no longer held; add the `hold` label to keep it open. Smaller changes, such as a release without checksum files, are only noted in the Registry workflow's log.
 
 #### Rolling release tags
 

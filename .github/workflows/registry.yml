@@ -5,6 +5,9 @@ name: Registry
 # release files were replaced, stays at its published entry, and the publish
 # job opens an issue labelled `registry-alert` for it (see registry/security.toml).
 # Only those holds open issues; smaller warnings stay in the build log.
+# After a full run the publish job closes the issues of applications that are
+# no longer held. Other runs look up only some applications, so they close
+# none. The label `hold` keeps an issue open.
 # The website generator lives in crates/core but builds nothing here, and
 # every run makes several GitHub API calls per app; leave it to the Site
 # workflow so site changes do not use up the hourly API limit.
@@ -121,10 +124,12 @@ jobs:
         if: github.event_name != 'pull_request'
         with:
           name: index
-          # alerts.md exists only when something needs a maintainer.
+          # alerts.md exists only when something needs a maintainer,
+          # settled.txt only after a full run.
           path: |
             index.json
             alerts.md
+            settled.txt
 
   publish:
     if: github.event_name != 'pull_request'
@@ -199,3 +204,28 @@ jobs:
               fi
             fi
           done
+      # settled.txt has the applications this run looked up and offers as it
+      # found them. One that is neither there nor in alerts.md was not settled,
+      # such as when GitHub did not answer about its build attestation.
+      - name: Close issues for applications no longer held
+        if: hashFiles('settled.txt') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue list --label registry-alert --state open --limit 500 --json number,title,labels \
+            --jq '.[] | select(all(.labels[]; .name != "hold"))
+              | select(.title | startswith("Registry alert: "))
+              | [.number, (.title | ltrimstr("Registry alert: "))] | @tsv' > open.tsv
+          while IFS=$'\t' read -r num id; do
+            offered=$(awk -v id="$id" '$1 == id' settled.txt)
+            if [ -n "$offered" ]; then
+              comment="Solved: Rustyard now offers \`$offered\`."
+            elif [ ! -e "registry/apps/$id.toml" ]; then
+              comment="Solved: Rustyard no longer lists \`$id\`."
+            elif jq -e --arg id "$id" 'any(.blocked[]?; .app == $id and .versions == null and .sha256 == null)' index.json >/dev/null; then
+              comment="Solved: \`$id\` is pulled in registry/security.toml, so Rustyard does not offer it."
+            else
+              continue
+            fi
+            gh issue close "$num" --comment "$comment" </dev/null
+          done < open.tsv
