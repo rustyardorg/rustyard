@@ -72,6 +72,21 @@ owner_id = 373163261
 app = "oxmap-mcp"
 owner_id = 373163261
 
+# cargo-make 0.38.0: files rebuilt from the same tag by the project's own
+# Publish workflow, sagiegurari/cargo-make run 52493417556 (#763).
+[[accept]]
+app = "cargo-make"
+sha256 = [
+  "663fff2b9a39eaff14b903fa43e05df5aaf82c8a39d517d1b1cbd08cb1cfb880",
+  "f8824fe20009353aada23ccaf7b0fc4bd1658edcff19f5a08ce71a3cc578034c",
+]
+
+# Rclash v0.2.8: its author builds the macOS files on their own Mac, as its
+# docs/release-updates.md describes. GitHub Actions builds the rest (#754).
+[[accept]]
+app = "rclash"
+version = "v0.2.8"
+
 [[block]]
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."
