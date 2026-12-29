@@ -1,0 +1,18 @@
+name = "Hoardling"
+repository = "https://github.com/tinywifi/hoardling"
+icon = "https://raw.githubusercontent.com/tinywifi/hoardling/HEAD/packaging/icon/hoardling.iconset/icon_256x256.png"
+category = "productivity"
+gui = true
+keywords = ["copy", "paste", "win-v", "pasteboard", "ocr", "qrcode", "text transforms", "ditto import", "tray", "slint"]
+alternatives_to = [
+  { name = "windows-clipboard", relation = "partial", notes = "Covers the list that opens with Win+V, and adds a history that survives a restart, search, groups, titles, an editor and text recognition in pictures. Missing: sync through a Microsoft account, and the emoji and GIF panel. Keep Windows' own history for those.", compared_on = "windows", checked = "2026-12-29" },
+  { name = "ditto", relation = "partial", notes = "Covers history, search, groups, titles and pasting several clips, and imports Ditto's database. Missing: sending clips to other computers, and scripts. Keep Ditto if you use those.", compared_on = "windows", checked = "2026-12-29" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Hoardling-*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Hoardling-*-macos.dmg"
