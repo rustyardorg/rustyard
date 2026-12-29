@@ -1,9 +1,9 @@
 name = "fliQ"
 repository = "https://github.com/regexbaba/fliQ"
-description = "Convert, compress and remove metadata from images in the right-click menu of Windows File Explorer. Works offline and keeps the originals."
+description = "Convert, resize and compress pictures, videos, music, PDFs and documents from the right-click menu of Windows File Explorer. Files stay on your computer and the originals are kept."
 icon = "https://raw.githubusercontent.com/regexbaba/fliQ/HEAD/assets/icon.png"
 category = "productivity"
-keywords = ["image converter", "file converter", "context menu", "right-click", "webp", "exif", "image compression"]
+keywords = ["image converter", "video converter", "audio converter", "file converter", "context menu", "webp", "heic", "exif", "merge pdf", "image compression"]
 
 [install.windows]
 type = "exe"
