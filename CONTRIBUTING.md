@@ -449,11 +449,11 @@ When a workflow fails on `main`, the Ops alert workflow opens an issue labelled 
 
 #### The maintainers' jobs
 
-A workflow takes every pull request and issue first: the New app check for apps, Triage for labels, and App suggestions for suggested apps. What is left goes to two hourly jobs on a maintainer's computer, which use that maintainer's Claude subscription. The work waits while the computer is off.
+A workflow takes every pull request and issue first: the New app check for apps, Triage for labels, and App suggestions for suggested apps. What is left goes to two jobs on a maintainer's computer, which use that maintainer's Claude subscription: the queue job runs every 15 minutes, the issue job every hour. The work waits while the computer is off.
 
 | Job | What it does alone | What it leaves to a maintainer |
 | --- | --- | --- |
-| Queue | Starts checks that are due or that GitHub holds back for a first-time contributor who only adds apps. Merges `main` into a branch when only `registry/incumbents.toml` conflicts. Merges new apps, and updates from an app's own developer, after 12 green hours. Tells the author what is missing, and closes after 14 days without an answer | Code, `hold`, other conflicts, an app that was flagged before, and anything that looks like malware |
+| Queue | Starts checks that are due or that GitHub holds back for a first-time contributor who only adds apps. Merges `main` into a branch when only `registry/incumbents.toml` conflicts. Merges new apps, and updates from an app's own developer, after 15 green minutes. Tells the author what is missing, and closes after 14 days without an answer | Code, `hold`, other conflicts, an app that was flagged before, and anything that looks like malware |
 | Issues | Makes the pull request for a suggested app with nothing against it, or for a change the app's owner asks for. Answers other issues, after a second reading of the answer | Answers the second reading rejects, and suggestions Rustyard's own check does not accept |
 
 The rules for suggestions are in `.github/triage/suggestion.cjs`, and the issue job uses the same file. The label `hold` stops both jobs on a pull request or an issue.

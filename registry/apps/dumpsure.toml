@@ -1,0 +1,13 @@
+name = "Dumpsure"
+repository = "https://github.com/saikatnjm/dumpsure"
+category = "server"
+description = "Self-hosted backups for Docker databases, volumes and folders, with a weekly restore test that compares every table and file."
+icon = "https://raw.githubusercontent.com/saikatnjm/dumpsure/HEAD/site/icon-512.png"
+binaries = ["dumpsure"]
+alternatives_to = [
+  { name = "duplicati", relation = "partial",
+    notes = "Covers scheduled backups of folders and Docker volumes, retention, a page in the browser, and folder or S3 storage. It also backs up PostgreSQL, MySQL, MariaDB, MongoDB and Redis in Docker, and restores the newest backup every week as a test. Missing: encryption, saving only what changed, most cloud services, Windows and macOS. Keep Duplicati for those. Compared from both projects' documentation, not by running them.",
+    compared_on = "linux",
+    checked = "2026-12-29" },
+]
+keywords = ["backup", "postgresql", "postgres", "mysql", "mariadb", "mongodb", "redis", "sqlite", "pg_dump", "restore test", "s3"]

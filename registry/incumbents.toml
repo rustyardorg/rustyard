@@ -2562,3 +2562,9 @@ name = "SteelSeries GG"
 aliases = ["Sonar", "SteelSeries Sonar", "SteelSeries Moments"]
 apps = ["SteelSeries GG"]
 os = ["windows"]
+
+[[incumbent]]
+id = "duplicati"
+name = "Duplicati"
+commands = ["duplicati", "duplicati-cli"]
+apps = ["Duplicati"]

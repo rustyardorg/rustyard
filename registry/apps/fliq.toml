@@ -1,0 +1,11 @@
+name = "fliQ"
+repository = "https://github.com/regexbaba/fliQ"
+description = "Convert, compress and remove metadata from images in the right-click menu of Windows File Explorer. Works offline and keeps the originals."
+icon = "https://raw.githubusercontent.com/regexbaba/fliQ/HEAD/assets/icon.png"
+category = "productivity"
+keywords = ["image converter", "file converter", "context menu", "right-click", "webp", "exif", "image compression"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "fliq-*-setup-x64.exe"
+arches = ["x86_64"]

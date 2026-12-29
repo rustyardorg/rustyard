@@ -1,0 +1,21 @@
+name = "Lemmeknow"
+repository = "https://github.com/swanandx/lemmeknow"
+description = "A CLI tool for identifying mysterious strings and analyzing text or files, including forensic indicators."
+category = "development"
+binaries = ["lemmeknow"]
+keywords = ["cli", "cybersecurity", "forensics", "regex", "string-identification", "text-analysis"]
+
+[packages]
+cargo = "lemmeknow"
+
+[install.windows]
+type = "cargo"
+package = "lemmeknow"
+
+[install.macos]
+type = "cargo"
+package = "lemmeknow"
+
+[install.linux]
+type = "cargo"
+package = "lemmeknow"

@@ -1,0 +1,21 @@
+name = "Spacer"
+repository = "https://github.com/samwho/spacer"
+description = "A CLI utility that inserts visual spacers when command output pauses."
+category = "terminal"
+binaries = ["spacer"]
+keywords = ["cli", "terminal", "logs", "stdout", "pipes", "command-output"]
+
+[packages]
+cargo = "spacer"
+
+[install.windows]
+type = "cargo"
+package = "spacer"
+
+[install.macos]
+type = "cargo"
+package = "spacer"
+
+[install.linux]
+type = "cargo"
+package = "spacer"

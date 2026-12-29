@@ -1,0 +1,5 @@
+name = "Glint"
+repository = "https://github.com/shadijhade/glint"
+category = "system"
+gui = true
+keywords = ["manager", "preview", "rename", "tags", "themes", "plugins"]

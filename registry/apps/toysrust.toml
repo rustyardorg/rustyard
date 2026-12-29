@@ -4,9 +4,8 @@ category = "productivity"
 alternatives_to = ["powertoys"]
 icon = "https://raw.githubusercontent.com/iagoesteevezz/toysRust/HEAD/docs/site/logo.png"
 gui = true
-keywords = ["fancyzones", "color picker", "powertoys run", "command palette", "text extractor", "peek", "powerrename", "keyboard manager", "mouse without borders", "zoomit", "awake", "window manager"]
+keywords = ["fancyzones", "color picker", "command palette", "text extractor", "peek", "powerrename", "keyboard manager", "mouse without borders", "zoomit", "hot corners", "audio switcher", "window manager"]
 
 [install.windows]
 type = "binary"
-asset_pattern = "toysrust-*-x64.exe"
-arches = ["x86_64"]
+asset_pattern = "toysrust-*.exe"

@@ -1,0 +1,21 @@
+name = "EchoClip"
+repository = "https://github.com/Resister0/echoclip"
+description = "Game clip recorder for Windows and Linux. Keeps the last minutes of your game and saves them with one key, with a clip library, an editor, separate sound tracks and share links."
+category = "productivity"
+alternatives_to = [
+  { name = "medal", relation = "partial", notes = "Covers clipping with a hotkey, automatic clips in a few games, recording whole games, screenshots, a clip library, an editor, share links, cloud storage, a community page and importing your Medal clips. Missing: the mobile app, automatic clips for as many games, and posting straight to sites such as YouTube. Keep Medal for those. Compared from EchoClip's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-29" },
+  { name = "nvidia-app", relation = "partial", notes = "Covers ShadowPlay's Instant Replay, manual recording and screenshots on NVIDIA, AMD or Intel graphics cards. Missing: HDR and 8K recording, Highlights in the games that support it, game filters, the performance overlay and driver updates. Keep the NVIDIA App for those. Compared from EchoClip's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-29" },
+]
+icon = "https://raw.githubusercontent.com/Resister0/echoclip/HEAD/assets/icons/1-taskbar-and-desktop/echo-256.png"
+gui = true
+keywords = ["shadowplay", "clips", "clipping", "instant replay", "replay buffer", "screen recorder", "highlights", "discord", "steam deck", "montage", "gif", "gaming"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Echo-Setup.exe"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Echo-x86_64.AppImage"
+arches = ["x86_64"]
