@@ -916,8 +916,18 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
-          gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA" \
-            --subject "$TITLE (#$PR)" --body "Merged by the New app check $how."
+          # GitHub refuses a merge while another one changes the base branch.
+          for pause in 10 20 40 0; do
+            if out=$(gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA" \
+              --subject "$TITLE (#$PR)" --body "Merged by the New app check $how." 2>&1); then
+              break
+            fi
+            echo "$out"
+            if [ "$pause" = 0 ] || ! grep -q 'Base branch was modified' <<<"$out"; then
+              exit 1
+            fi
+            sleep "$pause"
+          done
           echo "done=true" >> "$GITHUB_OUTPUT"
           gh workflow run thanks.yml -R "$GITHUB_REPOSITORY" --ref main -f "pr=$PR" ||
             echo "::warning::The Thanks workflow did not start, so nobody has thanked the author"
