@@ -2,7 +2,7 @@ use super::*;
 use crate::pkgmgr::Streams;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{self, Read};
 
 pub(crate) fn make_executable(_path: &Path) -> Result<()> {
     #[cfg(unix)]
@@ -126,6 +126,21 @@ pub(super) fn still_ours(r: &Receipt, link: &Path, app_dir: &Path) -> bool {
         }
     }
     false
+}
+
+pub(super) fn unreadable(name: &str, path: &Path, e: &io::Error) -> Error {
+    if blocked_as_harmful(e) {
+        return Error::new(format!(
+            "your antivirus blocked {}. Nothing was changed. Open Protection history in Windows Security to see why. It can be a false alarm, but do not allow the file unless you trust {name}.",
+            path.display()
+        ));
+    }
+    io_at("read", path)(io::Error::new(e.kind(), e.to_string()))
+}
+
+// EXTERNAL: Windows error codes for a file that the antivirus blocked (225) or removed (226).
+fn blocked_as_harmful(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(225 | 226))
 }
 
 pub(super) fn own_files(r: &Receipt, paths: &Paths) -> (Vec<PathBuf>, Vec<PathBuf>) {
@@ -540,6 +555,9 @@ pub(super) fn place(
             && owned(&link)
             && old.as_ref().is_some_and(|o| !still_ours(o, &link, &target))
         {
+            if let Err(e) = fs::File::open(&link) {
+                return Err(unreadable(&app.manifest.name, &link, &e));
+            }
             bail!(
                 "{} was changed after Rustyard installed it, so Rustyard will not overwrite it. Move it away and try again.",
                 link.display()

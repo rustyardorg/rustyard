@@ -1,4 +1,5 @@
 use super::*;
+use std::io;
 
 pub(super) fn open_installer(file: &Path, format: Format) -> Result<()> {
     let mut cmd = match format {
@@ -40,6 +41,14 @@ pub fn launch(r: &Receipt, app: Option<&App>, own_variables: &[&str]) -> Result<
                 .ok_or_else(|| Error::new(format!("Rustyard cannot find how to start {}.", r.name)))?
         }
     };
+    if r.launch.is_some() && fs::symlink_metadata(&target).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        bail!(
+            "{} cannot open, because {} is gone. An antivirus may have removed it. Look there first, then install {} again.",
+            r.name,
+            target.display(),
+            r.name
+        );
+    }
     let detached = |c: &mut Command| -> Result<()> {
         detach(c, own_variables).spawn()?;
         Ok(())
