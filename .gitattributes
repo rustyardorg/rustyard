@@ -1,1 +1,8 @@
 .github/workflows/*.yml text eol=lf
+*.sh -linguist-detectable
+*.nix -linguist-detectable
+*.ps1 -linguist-detectable
+*.html -linguist-detectable
+PKGBUILD -linguist-detectable
+*.js -linguist-detectable
+*.mjs -linguist-detectable
