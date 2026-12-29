@@ -1,0 +1,8 @@
+name = "Caius"
+repository = "https://github.com/mr-open-dev/Caius"
+description = "Local-first AI assistant and coding agent in Rust. Desktop, terminal and phone. Use local or hosted models, with approvals, undo, memory, MCP and skills."
+category = "development"
+binaries = ["caius"]
+alternatives_to = [
+  { name = "claude-code", relation = "partial", notes = "Codes in a folder with an AI model, with approvals before changes, undo, memory, MCP servers and skills. Runs on this computer with local models as well as hosted ones, and has a desktop app and a phone pairing. Missing: Claude Code's own model subscription and its IDE integrations. Keep Claude Code if you depend on those. Compared from both projects' documentation, not by running them.", compared_on = "linux", checked = "2026-12-29" },
+]
