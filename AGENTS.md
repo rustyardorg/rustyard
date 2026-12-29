@@ -46,8 +46,9 @@ test. The exceptions and their markers are in [docs/DEVELOPMENT.md](docs/DEVELOP
 ## Desktop text
 
 Use the current `I18n` for desktop text, including setup, tooltips and errors. Add each key to
-`crates/rustyard/locales/{en,zh-CN,ja,ru,tr}.toml` with the same placeholders. Pass values from the
-app, config or registry as arguments. Keep labels out of Rust literals and out of program logic.
+`crates/rustyard/locales/en.toml`, and to the other languages when you can translate it well, with the
+same placeholders. A language without the key shows the English text. Pass values from the app, config
+or registry as arguments. Keep labels out of Rust literals and out of program logic.
 Run the [desktop text checks](docs/DEVELOPMENT.md#desktop-text) before finishing a GUI change.
 
 ## Merging a pull request that adds an app

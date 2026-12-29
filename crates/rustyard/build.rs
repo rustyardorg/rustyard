@@ -34,11 +34,11 @@ fn generate_i18n() {
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let locales_dir = manifest_dir.join("locales");
     let en = load_catalog(&locales_dir.join("en.toml"));
-    let zh = load_catalog(&locales_dir.join("zh-CN.toml"));
-    let ja = load_catalog(&locales_dir.join("ja.toml"));
-    let ru = load_catalog(&locales_dir.join("ru.toml"));
-    let tr = load_catalog(&locales_dir.join("tr.toml"));
-    let uk = load_catalog(&locales_dir.join("uk.toml"));
+    let zh = load_translation(&locales_dir.join("zh-CN.toml"));
+    let ja = load_translation(&locales_dir.join("ja.toml"));
+    let ru = load_translation(&locales_dir.join("ru.toml"));
+    let tr = load_translation(&locales_dir.join("tr.toml"));
+    let uk = load_translation(&locales_dir.join("uk.toml"));
 
     validate_keys(&en, &zh, "zh-CN.toml");
     validate_keys(&en, &ja, "ja.toml");
@@ -163,11 +163,11 @@ fn generate_i18n() {
     }
     out.push_str("}\n");
 
-    write_missing_const(&mut out, "MISSING_ZH_CN", &missing_zh);
-    write_missing_const(&mut out, "MISSING_JA", &missing_ja);
-    write_missing_const(&mut out, "MISSING_RU", &missing_ru);
-    write_missing_const(&mut out, "MISSING_TR", &missing_tr);
-    write_missing_const(&mut out, "MISSING_UK", &missing_uk);
+    report_missing("zh-CN.toml", &missing_zh);
+    report_missing("ja.toml", &missing_ja);
+    report_missing("ru.toml", &missing_ru);
+    report_missing("tr.toml", &missing_tr);
+    report_missing("uk.toml", &missing_uk);
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     fs::write(out_dir.join("i18n_catalog.rs"), out).expect("write i18n_catalog.rs");
@@ -176,6 +176,12 @@ fn generate_i18n() {
 fn load_catalog(path: &Path) -> BTreeMap<String, String> {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     toml::from_str(&text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
+}
+
+fn load_translation(path: &Path) -> BTreeMap<String, String> {
+    let mut catalog = load_catalog(path);
+    catalog.retain(|_, text| !text.trim().is_empty());
+    catalog
 }
 
 fn validate_keys(en: &BTreeMap<String, String>, other: &BTreeMap<String, String>, file: &str) {
@@ -234,14 +240,11 @@ fn unescape_braces(template: &str) -> String {
     template.replace("{{", "{").replace("}}", "}")
 }
 
-fn write_missing_const(out: &mut String, name: &str, missing: &[&str]) {
-    let _ = writeln!(out, "#[allow(dead_code)]");
-    let _ = write!(out, "const {name}: &[&str] = &[");
-    for (i, key) in missing.iter().enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        let _ = write!(out, "{key:?}");
+fn report_missing(file: &str, missing: &[&str]) {
+    if !missing.is_empty() {
+        println!(
+            "cargo:warning={file} has no text for these keys, so they show in English: {}",
+            missing.join(", ")
+        );
     }
-    out.push_str("];\n");
 }

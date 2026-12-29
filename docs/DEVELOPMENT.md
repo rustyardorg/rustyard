@@ -140,23 +140,24 @@ The check cannot tell whether an `EXTERNAL` comment is true. In review, ask whet
 ## Desktop text
 
 Use the active `I18n` in the desktop app and Windows setup. Put the whole message in
-[`crates/rustyard/locales`](../crates/rustyard/locales). Add the same key and named placeholders to
-`en.toml`, `zh-CN.toml`, `ja.toml`, `ru.toml`, `tr.toml` and `uk.toml` in one change. Translators can reorder the placeholders.
+[`crates/rustyard/locales`](../crates/rustyard/locales). Add the key to `en.toml`, and to the
+other languages you can translate well. A language without the key, or with an empty text for it, shows
+the English text until someone translates it. A translation keeps the named placeholders of the English
+text and can reorder them. If you change the placeholders in English, update the translations or remove them.
 For example, use `t.settings_version(VERSION)` for the version. Read app names, counts, paths and
 other changing values from the registry or runtime state. Use IDs or enums for decisions so a
 translation change cannot change behavior.
 
 ```sh
 cargo test -p xtask --test desktop_i18n
-cargo test -p rustyard --all-features every_translation_file_covers_every_english_key
 ```
 
-Both run in the workspace tests in CI. The first checks common desktop widgets and helpers for
+It runs in the workspace tests in CI. It checks common desktop widgets and helpers for
 literal text, including inside iced layout macros. It also checks calls to catalog methods for
 hardcoded values such as a version, count or path. Symbols, known brand names and test fixtures can
 stay in Rust. Review new helpers and text passed across functions by hand. Add new text-bearing
 widget arguments to [the check](../crates/xtask/tests/desktop_i18n.rs) with a failing example.
-The second checks for missing translations. The build checks unknown keys and placeholders.
+The build stops on unknown keys and wrong placeholders, and lists the missing translations as warnings.
 
 ## The API and WebAssembly
 

@@ -575,15 +575,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_translation_file_covers_every_english_key() {
-        assert!(MISSING_ZH_CN.is_empty(), "missing in zh-CN.toml: {MISSING_ZH_CN:?}");
-        assert!(MISSING_RU.is_empty(), "missing in ru.toml: {MISSING_RU:?}");
-        assert!(MISSING_JA.is_empty(), "missing in ja.toml: {MISSING_JA:?}");
-        assert!(MISSING_TR.is_empty(), "missing in tr.toml: {MISSING_TR:?}");
-        assert!(MISSING_UK.is_empty(), "missing in uk.toml: {MISSING_UK:?}");
-    }
-
-    #[test]
     fn localized_counts_keep_the_number_and_agree_with_it() {
         let ru = I18n::new(Locale::Ru);
         for (count, expected) in [

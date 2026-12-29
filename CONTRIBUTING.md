@@ -361,7 +361,7 @@ Linux needs `libxkbcommon-dev` and `libwayland-dev` to build the app. CI runs th
 - **No AI decides installs.** Discovery and installation follow fixed rules.
 - **Adding an app never needs Rust code.** Teach the file matcher a general naming rule instead, with a test in `crates/core/src/assets.rs`.
 - **Be honest in the UI.** If Rustyard can't verify, automate or undo something, it says so.
-- **Localize desktop text.** Use the [six catalogs and their checks](docs/DEVELOPMENT.md#desktop-text) for labels, messages and setup. Read changing values from their source and pass them as placeholders.
+- **Localize desktop text.** Use the [catalogs and their checks](docs/DEVELOPMENT.md#desktop-text) for labels, messages and setup. Read changing values from their source and pass them as placeholders.
 - **Don't break the API.** The JSON in `crates/core/src/api.rs` only gains fields. Update `site/openapi.json` in the same change.
 
 Crates, dependencies, the macOS app bundle and signing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). How it all fits together: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).

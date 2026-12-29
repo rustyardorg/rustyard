@@ -259,7 +259,7 @@ fn desktop_copy_uses_the_catalog() {
     check_module(Path::new("../rustyard/src/gui/mod.rs"), &mut report);
     assert!(
         report.is_empty(),
-        "\n{report}Use I18n with all six catalogs in crates/rustyard/locales. Pass data from the app or registry."
+        "\n{report}Use I18n with the catalogs in crates/rustyard/locales. Pass data from the app or registry."
     );
 }
 
