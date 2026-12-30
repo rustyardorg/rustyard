@@ -19,3 +19,4 @@ arches = ["x86_64"]
 type = "appimage"
 asset_pattern = "Echo-x86_64.AppImage"
 arches = ["x86_64"]
+
