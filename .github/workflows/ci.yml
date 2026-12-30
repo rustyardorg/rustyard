@@ -40,6 +40,7 @@ on:
       - "!.github/workflows/workflows.yml"
       - "!.github/dependabot.yml"
       - "!.github/triage/**"
+      - "!.github/zizmor.yml"
       - "!worker/**"
   pull_request:
     paths:
@@ -73,6 +74,7 @@ on:
       - "!.github/workflows/workflows.yml"
       - "!.github/dependabot.yml"
       - "!.github/triage/**"
+      - "!.github/zizmor.yml"
       - "!worker/**"
   # After an automatic merge, which starts no workflow (dependabot-merge.yml).
   workflow_dispatch:
@@ -144,7 +146,6 @@ jobs:
         shell: bash
         run: |
           cargo test --workspace --all-features --no-run
-          cargo build -p xtask
           if [ "$RUNNER_OS" = Linux ]; then
             cargo build -p rustyard-core --bin rustyard-registry
             cargo build --release -p rustyard
@@ -155,16 +156,17 @@ jobs:
       - run: cargo test --workspace --all-features
       - name: Check desktop previews and language switching without a window
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          $shot = cargo xtask gui-preview --screen settings --locale ja --step click:English --capture English --parent 1 --json | ConvertFrom-Json
+          $shot = target/debug/xtask.exe gui-preview --screen settings --locale ja --step click:English --capture English --parent 1 --json | ConvertFrom-Json
           if ($LASTEXITCODE -or !$shot.ok -or !(Test-Path -LiteralPath $shot.png)) { throw "Preview failed" }
           if (!(Test-Path -LiteralPath $shot.capture.png)) { throw "Missing widget capture" }
           $frame = Get-Content -Raw -LiteralPath $shot.metadata | ConvertFrom-Json
           if ($frame.state.locale -ne 'en') { throw "Preview did not switch languages" }
-          cargo xtask gui-preview --scenario language-switch --scale 1.5
+          target/debug/xtask.exe gui-preview --scenario language-switch --scale 1.5
       - name: Render the GUI preview matrix
         if: runner.os == 'Windows' && inputs.gui_matrix
-        run: cargo xtask gui-preview --scenario all --matrix --doctor --out target/gui-matrix
+        run: target/debug/xtask.exe gui-preview --scenario all --matrix --doctor --out target/gui-matrix
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows' && inputs.gui_matrix && always()
         with:
@@ -188,7 +190,7 @@ jobs:
           bin=target/release/rustyard; [ -f "$bin.exe" ] && bin="$bin.exe"
           size=$(wc -c < "$bin")
           echo "binary size: $size bytes"
-          start=$(date +%s%N); for i in $(seq 20); do "$bin" search grep > /dev/null; done; end=$(date +%s%N)
+          start=$(date +%s%N); for _ in $(seq 20); do "$bin" search grep > /dev/null; done; end=$(date +%s%N)
           ms=$(( (end - start) / 20000000 ))
           echo "mean 'rustyard search grep': $ms ms"
           test "$size" -lt 31457280 || { echo "binary exceeds the 30 MiB budget"; exit 1; }
@@ -202,21 +204,21 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get install -y desktop-file-utils
-            cargo xtask e2e target/release/rustyard
+            target/debug/xtask e2e target/release/rustyard
           else
-            cargo xtask e2e target/debug/rustyard
+            target/debug/xtask e2e target/debug/rustyard
           fi
       - name: Install, update and remove real applications (Windows)
         if: runner.os == 'Windows'
         env:
           RUSTYARD_HOME: ${{ runner.temp }}\rustyard
-        run: cargo xtask e2e target/debug/rustyard.exe
+        run: target/debug/xtask.exe e2e target/debug/rustyard.exe
       - name: Linux packages install and run
         if: runner.os == 'Linux'
         run: |
           target=$(rustc -vV | sed -n 's/^host: //p')
           version=$(target/release/rustyard --version | cut -d' ' -f2)
-          cargo xtask packages "v$version" "$target" target/release/rustyard "$RUNNER_TEMP/packages"
+          target/debug/xtask packages "v$version" "$target" target/release/rustyard "$RUNNER_TEMP/packages"
           sudo apt-get install -y "$RUNNER_TEMP"/packages/rustyard_*.deb
           test "$(/usr/bin/rustyard --version)" = "rustyard $version"
           desktop-file-validate /usr/share/applications/io.github.rustyardorg.rustyard.desktop
