@@ -1,9 +1,9 @@
 name = "LoadCompass"
 repository = "https://github.com/huahill/load-compass"
-description = "Stateless Rust CLI for Kubernetes load testing, guarded ceiling discovery, 6-layer bottleneck isolation, and evidence-backed K8s sizing."
-category = "terminal"
+description = "Stateless Rust CLI for HTTP/HTTP2/gRPC load testing, stateless sharding, 6-layer bottleneck isolation, MCP integration, and zero-JS capacity reports."
+category = "development"
 binaries = ["lc"]
-keywords = ["kubernetes", "load-testing", "benchmark", "prometheus", "observability", "sre", "performance", "tracing"]
+keywords = ["load-testing", "benchmark", "kubernetes", "prometheus", "observability", "grpc", "mcp", "tracing"]
 alternatives_to = [
-  { name = "ab", relation = "partial", notes = "Covers quick single-URL read-only HTTP probes (lc quick), constant-arrival-rate weighted mixes, W3C tracing, Kubernetes/Prometheus baselines, and 6-layer bottleneck HTML reports. Missing: ab's gnuplot/CSV export (-g/-e) and unguarded ad-hoc POST/client-cert flags (write loads require explicit spec and isolation gates). Keep ab when you need raw gnuplot/CSV dumps or quick unguarded POST benchmarks. Compared from both tools' documentation, not by running them.", compared_on = "linux", checked = "2026-12-30" },
+  { name = "ab", relation = "partial", notes = "Covers quick single-URL read-only HTTP probes (lc quick), constant-arrival-rate weighted mixes, HTTP/2 & gRPC unary calls, stateless sharding (lc run --shard + lc merge), W3C tracing, Prometheus/Kubernetes baselines, and 6-layer bottleneck HTML reports. Missing: ab's gnuplot/CSV export (-g/-e) and unguarded ad-hoc POST/client-cert flags (write loads require explicit spec and isolation gates). Keep ab when you need raw gnuplot/CSV dumps or quick unguarded POST benchmarks. Compared from both tools' documentation, not by running them.", compared_on = "linux", checked = "2026-12-30" },
 ]
