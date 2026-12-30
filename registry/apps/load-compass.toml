@@ -1,24 +1,9 @@
 name = "LoadCompass"
 repository = "https://github.com/huahill/load-compass"
-description = "Stateless Kubernetes performance baselines, native async load testing, 6-layer bottleneck isolation, and regression checks (L0-L3)."
+description = "Stateless Rust CLI for Kubernetes load testing, guarded ceiling discovery, 6-layer bottleneck isolation, and evidence-backed K8s sizing."
 category = "terminal"
 binaries = ["lc"]
 keywords = ["kubernetes", "load-testing", "benchmark", "prometheus", "observability", "sre", "performance", "tracing"]
 alternatives_to = [
-  { name = "ab", relation = "partial", notes = "Covers constant-arrival-rate HTTP load testing with weighted multi-endpoint mixes, W3C tracing, Kubernetes/Prometheus baselines, and 6-layer bottleneck HTML reports. Missing: ab's one-command zero-plan invocation and gnuplot/CSV output. Keep ab or wrk for quick single-URL ad-hoc checks. Compared from both tools' documentation, not by running them.", compared_on = "linux", checked = "2026-12-30" },
+  { name = "ab", relation = "partial", notes = "Covers quick single-URL read-only HTTP probes (lc quick), constant-arrival-rate weighted mixes, W3C tracing, Kubernetes/Prometheus baselines, and 6-layer bottleneck HTML reports. Missing: ab's gnuplot/CSV export (-g/-e) and unguarded ad-hoc POST/client-cert flags (write loads require explicit spec and isolation gates). Keep ab when you need raw gnuplot/CSV dumps or quick unguarded POST benchmarks. Compared from both tools' documentation, not by running them.", compared_on = "linux", checked = "2026-12-30" },
 ]
-
-[install.linux]
-type = "binary"
-asset_pattern = "lc-linux-x86_64"
-arches = ["x86_64"]
-
-[install.macos]
-type = "binary"
-asset_pattern = "lc-macos-arm64"
-arches = ["aarch64"]
-
-[install.windows]
-type = "binary"
-asset_pattern = "lc-windows-x86_64.exe"
-arches = ["x86_64"]
