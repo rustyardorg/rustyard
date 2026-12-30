@@ -4,10 +4,10 @@ name: Workflows
 # pinned commits current.
 on:
   pull_request:
-    paths: [".github/workflows/**", ".github/triage/**"]
+    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml"]
   push:
     branches: [main]
-    paths: [".github/workflows/**", ".github/triage/**"]
+    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml"]
 
 permissions:
   contents: read
@@ -31,6 +31,25 @@ jobs:
             exit 1
           fi
           echo "Every action is pinned to a commit."
+
+  lint:
+    name: actionlint and zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          version: 1.7.12
+          pyflakes: false
+      - uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
+        if: "!cancelled()"
+        with:
+          advanced-security: false
+          annotations: true
+          min-severity: medium
 
   turn:
     name: Turn labels

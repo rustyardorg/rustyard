@@ -1,0 +1,20 @@
+# Exceptions to what zizmor reports (workflows/workflows.yml), by file. A
+# workflow that is not named here still fails the check.
+rules:
+  # These run only main's code, and read pull requests and comments as data.
+  dangerous-triggers:
+    ignore:
+      - checks-passed.yml
+      - ops-alert.yml
+      - review.yml
+      - thanks.yml
+      - triage.yml
+      - turn.yml
+  # It pushes the version commit with these credentials and uploads no artifact.
+  artipacked:
+    ignore:
+      - semantic-release.yml
+  # Only runs on main save this cache, and pull requests cannot write to it.
+  cache-poisoning:
+    ignore:
+      - release.yml

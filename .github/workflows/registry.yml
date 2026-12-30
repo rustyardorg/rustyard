@@ -80,7 +80,7 @@ jobs:
           # so a few pushes could use up the token's hourly limit. A change
           # to the lookup code is tried on a sample of real applications
           # instead; the rest come from the published index.
-          if grep '^crates/core/' <<<"$changed" | grep -qvE '^crates/core/src/bin/rustyard-site(\.rs$|/)'; then
+          if grep -qvE '^crates/core/src/bin/rustyard-site(\.rs$|/)' < <(grep '^crates/core/' <<<"$changed"); then
             echo "crates/core changed: looking up 40 applications and the changed manifests."
             cargo run -q -p rustyard-core --bin rustyard-registry -- published-file index.json previous.json
             cargo run -q -p rustyard-core --bin rustyard-registry -- build registry index.json \

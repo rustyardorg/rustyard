@@ -281,6 +281,7 @@ jobs:
             -P "$CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one argument for each keychain
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -v -p codesigning "$keychain" \
             | awk '/"Developer ID Application: / { print $2; exit }')
@@ -336,6 +337,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # shellcheck disable=SC2016 # $v is jq's
           sizes() {
             gh release view "$@" -R "$GITHUB_REPOSITORY" --json tagName,assets --jq '(.tagName | ltrimstr("v")) as $v
               | .assets[] | select(.name | endswith(".sha256") | not) | "\(.name | split($v) | join("*"))\t\(.size)"'
