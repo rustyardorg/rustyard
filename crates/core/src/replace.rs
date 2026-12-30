@@ -129,7 +129,17 @@ pub struct Applied {
 /// Let the installed `app` take over `commands`. A name belongs to one app at a time; the latest choice wins.
 pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Result<Applied> {
     refuse_while_unreadable(paths)?;
-    let Some(mut r) = receipts::load(paths, app.id()) else {
+    apply_to(paths, app, commands, mode, &receipts::load_all(paths))
+}
+
+pub(crate) fn apply_to(
+    paths: &Paths,
+    app: &App,
+    commands: &[String],
+    mode: Mode,
+    before_all: &[Receipt],
+) -> Result<Applied> {
+    let Some(mut r) = before_all.iter().find(|r| r.id == app.id()).cloned() else {
         bail!("{} is not installed", app.manifest.name);
     };
     let program = launch_command(&r, app)?;
@@ -140,8 +150,7 @@ pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Resul
     if commands.is_empty() {
         bail!("{} has nothing to replace on this computer", app.manifest.name);
     }
-    let before_all = receipts::load_all(paths);
-    for mut other in before_all.clone() {
+    for mut other in before_all.iter().cloned() {
         let before = other.replaces.len();
         other.replaces.retain(|t| !commands.contains(&&t.command));
         if other.id != r.id && other.replaces.len() != before {
@@ -160,7 +169,7 @@ pub fn apply(paths: &Paths, app: &App, commands: &[String], mode: Mode) -> Resul
     let blocked = match sync(paths) {
         Ok(b) => b,
         Err(e) => {
-            for r in &before_all {
+            for r in before_all {
                 receipts::save(paths, r)?;
             }
             let _ = sync(paths);

@@ -1,0 +1,6 @@
+name = "Rusty-Shot"
+repository = "https://github.com/Ahmad-Ali-AK/Rusty-Shot"
+category = "utilities"
+keywords = ["screenshot", "screen-capture", "snipping-tool", "region-snip", "clipboard", "system-tray", "utility"]
+gui = true
+icon = "https://raw.githubusercontent.com/Ahmad-Ali-AK/Rusty-Shot/main/rusty-shot.png"

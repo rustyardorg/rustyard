@@ -117,6 +117,11 @@ fn pulled_error(what: &str, b: &Block) -> Error {
 }
 
 impl Plan {
+    pub fn for_profile(app: &App, host: &Host, config: &Config, blocked: &[Block]) -> Result<Self> {
+        let estimate = plan_with(app, host, config, &|_, _| true)?;
+        refuse_pulled(app, estimate, blocked)
+    }
+
     /// SHA-256 (hex) of the file to download, when it is known.
     pub fn sha256(&self) -> Option<&str> {
         let Action::Download { check, .. } = &self.action else {

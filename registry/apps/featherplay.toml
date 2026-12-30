@@ -7,9 +7,9 @@ gui = true
 unofficial = "YouTube Music"
 alternatives_to = [
   { name = "youtube-music", relation = "partial",
-    notes = "Plays your YouTube Music library, playlists, podcasts, search and radio, with comments, scrobbling, media keys, SponsorBlock, Discord status and synced lyrics. It plays sound only: a music video plays as the song, and search can also find other YouTube videos to listen to. Windows is the main platform, the Linux build is experimental and there is no macOS download. It is an unofficial client that uses YouTube Music's private web interface, so changes at YouTube can break playback until you update, and Google could restrict an account that uses it. Keep the official website if you cannot risk that, or if you watch the videos. Compared from both projects' documentation, not by running them.",
+    notes = "Plays your YouTube Music library, playlists, podcasts, search and radio, with comments, scrobbling, media keys, SponsorBlock, Discord status, playback speed and synced lyrics. It plays sound only: a music video plays as the song, and search can also find other YouTube videos to listen to. Windows is the main platform, the Linux build is experimental and there is no macOS download. It is an unofficial client that uses YouTube Music's private web interface, so changes at YouTube can break playback until you update, and Google could restrict an account that uses it. Keep the official website if you cannot risk that, or if you watch the videos. Compared from both projects' documentation, not by running them.",
     compared_on = "windows",
-    checked = "2026-12-29" },
+    checked = "2026-12-30" },
 ]
 
 [install.windows]

@@ -629,6 +629,495 @@ fn a_sync_that_fails_ends_with_1() {
 }
 
 #[test]
+fn a_profile_refreshes_before_looking_up_apps_even_when_the_local_copy_looks_current() {
+    let home = Home::new("profile-refresh", "cargo");
+    let file = "work.toml";
+    let run = |flag| home.run(&["sync", "--from", file, flag]);
+    home.write(file, "version = 1\n[[apps]]\nid = 'absent-from-the-cached-registry'\n");
+    let out = run("--dry-run");
+    assert!(!out.status.success() && !stderr(&out).contains("using the cached registry"));
+    assert!(
+        stderr(&out).contains("absent-from-the-cached-registry"),
+        "{}",
+        said(&out)
+    );
+    let out = run("--yes");
+    assert!(
+        !out.status.success() && stderr(&out).contains("using the cached registry"),
+        "{}",
+        said(&out)
+    );
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    home.write(file, "version = 1\n[[apps]]\nid = 'eza'\n");
+    let out = run("--yes");
+    assert!(
+        out.status.success() && stderr(&out).contains("using the cached registry"),
+        "{}",
+        said(&out)
+    );
+    assert!(stdout(&out).contains("already recorded") && home.calls().is_empty());
+}
+
+#[test]
+fn a_profile_checks_all_real_install_plans_before_starting_the_first_one() {
+    let home = Home::new("profile-plan", "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    let mut second = index["apps"][0].clone();
+    second["manifest"]["id"] = json!("bat");
+    second["manifest"]["name"] = json!("bat");
+    second["manifest"]["repository"] = json!("https://github.com/sharkdp/bat");
+    second["manifest"]["packages"]["cargo"] = json!("bat-crate");
+    second["manifest"]["alternatives_to"] = json!([]);
+    index["apps"].as_array_mut().unwrap().push(second);
+    home.write("cache/index.json", &index.to_string());
+    home.add_stub("ls");
+    home.extend_stub(if cfg!(windows) {
+        "if \"%~2\"==\"--list\" echo bat-crate v1.0.0:\r\n"
+    } else {
+        "if [ \"$2\" = --list ]; then echo 'bat-crate v1.0.0:'; fi\n"
+    });
+    home.write(
+        "work.toml",
+        "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['ls']\n[[apps]]\nid = 'bat'\n",
+    );
+    let preview = home.run(&["sync", "--from", "work.toml", "--dry-run"]);
+    assert!(
+        preview.status.success() && home.calls().is_empty(),
+        "{}",
+        said(&preview)
+    );
+    let out = home.run(&["sync", "--from", "work.toml"]);
+    assert!(!out.status.success() && stderr(&out).contains("--yes") && home.calls().is_empty());
+    let out = home.run(&["sync", "--from", "work.toml", "--yes"]);
+    assert!(
+        !out.status.success() && stderr(&out).contains("adopt"),
+        "{}",
+        said(&out)
+    );
+    assert!(!home.0.join("receipts/eza.toml").exists(), "{}", said(&out));
+    assert!(!home.script_file().exists());
+    assert!(home.calls().iter().all(|c| c == "install --list"));
+}
+
+#[test]
+fn a_profile_rejects_invalid_input_before_refresh_or_backups() {
+    let home = Home::new("profile-file", "cargo");
+    let run = |name| home.run(&["sync", "--from", name, "--yes"]);
+    for (input, reason) in [
+        ("version = 2\napps = []".to_owned(), "version"),
+        (format!("{}é", " ".repeat(1024 * 1024)), "1 MiB"),
+    ] {
+        home.write("bad.toml", &input);
+        let out = run("bad.toml");
+        assert!(!out.status.success() && stderr(&out).contains(reason), "{}", said(&out));
+        assert!(!stderr(&out).contains("using the cached registry"));
+    }
+    assert!(!run("receipts").status.success());
+    let missing = run("missing.toml");
+    assert!(
+        !missing.status.success() && stderr(&missing).contains("missing.toml"),
+        "{}",
+        said(&missing)
+    );
+    home.write("config.toml", GARBAGE);
+    home.write("ok.toml", "version = 1\napps = []\n");
+    for out in [run("ok.toml"), home.run(&["export"])] {
+        assert!(!out.status.success() && stderr(&out).contains("config.toml"));
+    }
+    assert_eq!(home.read("config.toml"), GARBAGE);
+    assert!(!home.0.join("config.toml.bad").exists() && home.calls().is_empty());
+}
+
+#[test]
+fn a_profile_leaves_wholly_blocked_apps_out_of_the_export() {
+    let home = Home::new("profile-blocked", "cargo");
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    index["blocked"] = json!([{"app":"eza","reason":"test","date":"2026-01-01"}]);
+    home.write("cache/index.json", &index.to_string());
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    let out = home.run(&["export"]);
+    assert!(out.status.success() && !stdout(&out).contains("eza"), "{}", said(&out));
+    assert!(stderr(&out).contains("Skipped 1"));
+}
+
+#[test]
+fn a_profile_skips_stale_entries_but_keeps_the_apps_it_still_knows() {
+    let home = Home::new("profile-export", "cargo");
+    let eza = receipt("eza", "cargo");
+    home.write(
+        "receipts/eza.toml",
+        &(eza + "\n[[replaces]]\ncommand = 'old-name'\nmode = 'retire'\nprogram = 'old'\n"),
+    );
+    home.write("receipts/removed.toml", &receipt("removed", "cargo"));
+    home.write(
+        "receipts/bat.toml",
+        &receipt("bat", "cargo").replace("installed_by = \"rustyard\"", ""),
+    );
+    let fd = receipt("fd", "cargo");
+    let (head, _) = fd.split_once("[method]").unwrap();
+    home.write(
+        "receipts/fd.toml",
+        &format!("{head}[method]\ntype = 'assisted'\nformat = 'zip'\n"),
+    );
+    let out = home.run(&["export"]);
+    assert!(
+        out.status.success() && stderr(&out).contains("Skipped 3"),
+        "{}",
+        said(&out)
+    );
+    assert!(stderr(&out).contains("Skipped 1 command no longer"), "{}", said(&out));
+    assert!(stdout(&out).contains("eza") && !stdout(&out).contains("old-name"));
+    assert_eq!(stdout(&out).matches("[[apps]]").count(), 1);
+}
+
+#[test]
+fn a_profile_can_choose_a_partial_alternative_even_beside_a_direct_one() {
+    let home = Home::new("profile-partial", "cargo");
+    home.add_stub("ls");
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['old']\n");
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    index["apps"][0]["manifest"]["alternatives_to"] = json!(["ls", {"name": "old", "relation": "partial"}]);
+    index["incumbents"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"old", "name":"old", "commands":["old"]}));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &index.to_string());
+    let run = |flag| home.run(&["sync", "--from", "work.toml", flag]);
+    assert!(!run("--dry-run").status.success());
+    home.add_stub("old");
+    let preview = run("--dry-run");
+    assert!(
+        preview.status.success() && stdout(&preview).contains("partial"),
+        "{}",
+        said(&preview)
+    );
+    assert!(!home.script_file().exists());
+    let out = run("--yes");
+    assert!(
+        out.status.success() && stderr(&out).contains("using the cached registry"),
+        "{}",
+        said(&out)
+    );
+    let receipt = home.read("receipts/eza.toml");
+    assert!(receipt.contains("command = \"old\"") && !receipt.contains("command = \"ls\""));
+}
+
+#[test]
+fn a_profile_changes_modes_without_duplicating_the_old_names() {
+    let home = Home::new("profile-modes", "cargo");
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    index["incumbents"][0]["commands"] = json!(["ls", "dir"]);
+    home.write("cache/index.json", &index.to_string());
+    home.add_stub("ls");
+    home.add_stub("dir");
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    for (redirect, retire) in [("ls", "dir"), ("dir", "ls")] {
+        let file = format!("version = 1\n[[apps]]\nid = 'eza'\nreplace = ['{redirect}']\nretire = ['{retire}']\n");
+        home.write("mix.toml", &file);
+        let out = home.run(&["sync", "--from", "mix.toml", "--yes"]);
+        assert!(out.status.success(), "{}", said(&out));
+        let saved = home.read("receipts/eza.toml");
+        assert_eq!(saved.matches("[[replaces]]").count(), 2);
+        for (name, mode) in [(redirect, "redirect"), (retire, "retire")] {
+            assert!(
+                saved.contains(&format!("command = \"{name}\"\nmode = \"{mode}\"")),
+                "{saved}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_profile_exports_an_app_but_rejects_a_blocked_copy() {
+    let home = Home::new("profile-block", "cargo");
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    let digest = "a".repeat(64);
+    let installed = format!("sha256 = '{digest}'\n{}", receipt("eza", "cargo"));
+    home.write("receipts/eza.toml", &installed);
+    let mut index: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    for (field, value) in [("versions", "0.1.0"), ("sha256", &digest)] {
+        index["blocked"] = json!([{"app":"eza","reason":"test","date":"2026-01-01", (field): [value]}]);
+        home.write("cache/index.json", &index.to_string());
+        let exported = home.run(&["export"]);
+        assert!(
+            exported.status.success() && stdout(&exported).contains("eza"),
+            "{}",
+            said(&exported)
+        );
+        home.write("work.toml", &stdout(&exported));
+        for flag in ["--dry-run", "--yes"] {
+            let out = home.run(&["sync", "--from", "work.toml", flag]);
+            assert!(
+                !out.status.success() && stderr(&out).contains("blocks eza"),
+                "{}",
+                said(&out)
+            );
+        }
+        assert_eq!(home.read("receipts/eza.toml"), installed);
+        assert!(home.calls().is_empty());
+    }
+}
+
+#[test]
+fn a_profile_reports_stale_scripts_after_installing_an_app_without_replacements() {
+    let home = Home::new("profile-script", "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_cargo_package());
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\n");
+    std::fs::write(home.script_file(), "stale").unwrap();
+    for flag in ["--dry-run", "--yes", "--yes"] {
+        let out = home.run(&["sync", "--from", "work.toml", flag]);
+        assert!(
+            out.status.success() && stderr(&out).contains("rustyard list"),
+            "{}",
+            said(&out)
+        );
+        assert_eq!(home.script(), "stale");
+    }
+    assert_eq!(
+        home.calls()
+            .iter()
+            .filter(|c| c.starts_with("install --locked"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_profile_checks_the_install_and_the_target_before_making_changes() {
+    let home = Home::new("profile-before", "cargo");
+    home.add_stub("ls");
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['ls']\n");
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    let original: Value = serde_json::from_str(&registry_with_a_cargo_package()).unwrap();
+    for (issue, reason) in [
+        ("no package", "cannot be installed automatically"),
+        ("window only", "no declared terminal command"),
+        ("blocked", "blocks eza"),
+        ("external", "cannot take over"),
+    ] {
+        let mut index = original.clone();
+        match issue {
+            "no package" => index["apps"][0]["manifest"]["packages"] = json!({}),
+            "window only" => index["apps"][0]["manifest"]["gui"] = json!(true),
+            "blocked" => index["blocked"] = json!([{"app":"eza","reason":"test","date":"2026-01-01"}]),
+            _ => home.write(
+                "receipts/eza.toml",
+                &receipt("eza", "cargo").replace("\"rustyard\"", "\"user\""),
+            ),
+        }
+        home.write("cache/index.json", &index.to_string());
+        for flag in ["--dry-run", "--yes"] {
+            let out = home.run(&["sync", "--from", "work.toml", flag]);
+            assert!(
+                !out.status.success() && stderr(&out).contains(reason),
+                "{issue}: {}",
+                said(&out)
+            );
+        }
+        assert!(!home.script_file().exists());
+        assert!(home.calls().is_empty());
+    }
+}
+
+#[test]
+fn a_profile_rechecks_the_owner_after_the_installation() {
+    let home = Home::new("profile-during", "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_cargo_package());
+    home.add_stub("ls");
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['ls']\n");
+    let owner = receipt("other", "cargo") + "\n[[replaces]]\ncommand = 'ls'\nmode = 'redirect'\nprogram = 'other'\n";
+    home.write("owner", &owner);
+    home.extend_stub(if cfg!(windows) {
+        "if \"%~2\"==\"--locked\" type owner > receipts\\other.toml\r\n"
+    } else {
+        "if [ \"$2\" = --locked ]; then while IFS= read -r line; do printf '%s\\n' \"$line\"; done < owner > receipts/other.toml; fi\n"
+    });
+    let out = home.run(&["sync", "--from", "work.toml", "--yes"]);
+    assert!(
+        !out.status.success() && stderr(&out).contains("away from other"),
+        "{}",
+        said(&out)
+    );
+    assert!(!home.read("receipts/eza.toml").contains("[[replaces]]"));
+    assert!(home.read("receipts/other.toml").contains("command = 'ls'"));
+}
+
+#[test]
+fn a_profile_round_trip_uses_the_local_install_and_keeps_private_data_out() {
+    let source = Home::new("profile-source", "cargo");
+    let old = receipt("eza", "cargo").replace("cargo:eza", "https://example.invalid/?private=1")
+        + "\n[[replaces]]\ncommand = \"ls\"\nmode = \"redirect\"\nprogram = \"private-path\"\n";
+    source.write("receipts/eza.toml", &old);
+    source.write(
+        "receipts/bat.toml",
+        &receipt("bat", "cargo").replace("\"rustyard\"", "\"user\""),
+    );
+    let out = source.run(&["export"]);
+    assert!(out.status.success(), "{}", said(&out));
+    let text = stdout(&out);
+    assert!(text.contains("eza") && text.contains("ls"), "{text}");
+    assert!(
+        !text.contains("private") && !text.contains("bat") && !text.contains("cargo"),
+        "{text}"
+    );
+    assert!(!source.script_file().exists());
+    assert!(source.calls().is_empty());
+
+    let target = Home::new("profile-target", "cargo");
+    target.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(target.0.join("cache")).unwrap();
+    target.write("cache/index.json", &registry_with_a_cargo_package());
+    target.add_stub("ls");
+    target.write("work.toml", &text);
+    let preview = target.run(&["sync", "--from", "work.toml", "--dry-run"]);
+    assert!(preview.status.success(), "{}", said(&preview));
+    assert!(stdout(&preview).contains("install eza") && stdout(&preview).contains("ls"));
+    assert!(!target.script_file().exists());
+    assert!(!target.0.join("receipts/eza.toml").exists());
+    assert!(target.calls().is_empty());
+
+    target.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    let untouched = receipt("bat", "cargo");
+    target.write("receipts/bat.toml", &untouched);
+    for _ in 0..2 {
+        let out = target.run(&["sync", "--from", "work.toml", "--yes"]);
+        assert!(out.status.success(), "{}", said(&out));
+        let saved = target.read("receipts/eza.toml");
+        assert_eq!(saved.matches("[[replaces]]").count(), 1);
+        assert!(!saved.contains("private") && !target.script().contains("private"));
+        assert!(target.script().contains("eza"));
+        assert_eq!(target.read("receipts/bat.toml"), untouched);
+        assert!(target.calls().is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_profile_saved_by_windows_powershell_is_read() {
+    let home = Home::new("profile-powershell", "cargo");
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    let saved = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "& $env:RUSTYARD_TEST_EXE export > work.toml; exit $LASTEXITCODE",
+        ])
+        .env("RUSTYARD_TEST_EXE", env!("CARGO_BIN_EXE_rustyard"))
+        .env("RUSTYARD_HOME", &home.0)
+        .current_dir(&home.0)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(saved.status.success(), "{}", said(&saved));
+    assert!(
+        std::fs::read(home.0.join("work.toml"))
+            .unwrap()
+            .starts_with(&[0xFF, 0xFE])
+    );
+    let out = home.run(&["sync", "--from", "work.toml", "--dry-run"]);
+    assert!(
+        out.status.success() && stdout(&out).contains("already recorded"),
+        "{}",
+        said(&out)
+    );
+}
+
+#[test]
+fn an_invalid_profile_stops_before_installing_or_rewriting_anything() {
+    let home = Home::new("profile-invalid", "cargo");
+    home.add_stub("ls");
+    let first = "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['ls']\n";
+    std::fs::write(home.script_file(), "stale").unwrap();
+    for bad in [
+        "[[apps]]\nid = 'unknown-app-for-this-test'",
+        "[[apps]]\nid = 'eza'",
+        "retire = ['ls']",
+        "retire = ['ls;echo no']",
+        "retire = ['unrelated']",
+        "program = 'untrusted'",
+        "[[apps]]\nid = '../outside'",
+    ] {
+        home.write("invalid.toml", &format!("{first}{bad}\n"));
+        let out = home.run(&["sync", "--from", "invalid.toml", "--yes"]);
+        assert!(
+            !out.status.success() && stderr(&out).contains("profile"),
+            "{}",
+            said(&out)
+        );
+        assert!(!home.0.join("receipts/eza.toml").exists());
+        assert!(home.calls().is_empty());
+        assert_eq!(home.script(), "stale");
+    }
+}
+
+#[test]
+fn a_profile_installs_through_the_registry_and_retires_only_the_requested_name() {
+    let home = Home::new("profile-install", "cargo");
+    home.write("config.toml", &format!("{OFFLINE}install_with = \"cargo\"\n"));
+    std::fs::create_dir_all(home.0.join("cache")).unwrap();
+    home.write("cache/index.json", &registry_with_a_cargo_package());
+    home.add_stub("ls");
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\nretire = ['ls']\n");
+
+    let run = || home.run(&["sync", "--from", "work.toml", "--yes"]);
+    let out = run();
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(
+        home.calls()
+            .iter()
+            .any(|c| c.starts_with("install --locked") && c.contains("eza-crate"))
+    );
+    let saved = home.read("receipts/eza.toml");
+    assert!(
+        saved.contains("mode = \"retire\"") && saved.contains("command = \"ls\""),
+        "{saved}"
+    );
+    let calls = home.calls();
+    let second = run();
+    assert!(
+        second.status.success() && stdout(&second).contains("already recorded"),
+        "{}",
+        said(&second)
+    );
+    assert_eq!(home.calls(), calls);
+    std::fs::write(home.script_file(), "stale").unwrap();
+    let out = home.run(&["sync", "--from", "work.toml", "--dry-run"]);
+    assert!(
+        out.status.success() && stderr(&out).contains("shell files differ"),
+        "{}",
+        said(&out)
+    );
+    assert_eq!(home.script(), "stale");
+}
+
+#[test]
+fn a_profile_respects_commands_owned_elsewhere_and_unreadable_receipts() {
+    let home = Home::new("profile-owned", "cargo");
+    home.add_stub("ls");
+    home.write("work.toml", "version = 1\n[[apps]]\nid = 'eza'\nreplace = ['ls']\n");
+    let owner =
+        receipt("other", "cargo") + "\n[[replaces]]\ncommand = \"ls\"\nmode = \"retire\"\nprogram = \"other\"\n";
+    for (saved, reason) in [(owner.as_str(), "away from other"), (GARBAGE, "unreadable")] {
+        home.write("receipts/other.toml", saved);
+        let out = home.run(&["sync", "--from", "work.toml", "--yes"]);
+        assert!(!out.status.success() && stderr(&out).contains(reason), "{}", said(&out));
+        assert_eq!(home.read("receipts/other.toml"), saved);
+        assert!(!home.script_file().exists());
+        assert!(home.calls().is_empty());
+    }
+}
+
+#[test]
 fn a_closed_output_does_not_stop_an_update_of_everything() {
     for (closed, failing) in [("stdout", false), ("stdout", true), ("stderr", false), ("stderr", true)] {
         let home = Home::new("update-closed", "cargo");

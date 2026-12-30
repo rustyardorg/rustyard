@@ -1,3 +1,7 @@
 name = "LitePlay"
 repository = "https://github.com/Ahmad-Ali-AK/LitePlay"
+description = "A small media player built with GTK4 and libmpv, with playlists, subtitles and network streams."
 category = "media"
+gui = true
+icon = "https://raw.githubusercontent.com/Ahmad-Ali-AK/LitePlay/main/liteplay.png"
+keywords = ["media player", "video player", "audio player", "mpv", "libmpv", "gtk4", "subtitles", "lightweight", "themes"]

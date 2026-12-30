@@ -1,0 +1,12 @@
+name = "rustyviewer"
+repository = "https://github.com/imczars-exe/rustyviewer"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/imczars-exe/rustyviewer/HEAD/assets/icono.png"
+binaries = ["rustyviewer"]
+gui = true
+keywords = ["image viewer", "photo viewer", "video player", "media viewer"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "rustyviewer-*-x64.zip"
+arches = ["x86_64"]

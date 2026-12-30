@@ -81,6 +81,12 @@ sha256 = [
   "f8824fe20009353aada23ccaf7b0fc4bd1658edcff19f5a08ce71a3cc578034c",
 ]
 
+# PrismDeck v1.4.0-beta.2: the tag was moved to eb640d09 and rebuilt by the
+# project's own release workflow, iv0rtexx/PrismDeck. GitHub attests the file (#845).
+[[accept]]
+app = "prismdeck"
+sha256 = ["68ea07889e11e9e247de21c0a92b8a8b98ace62e6cc29e55c238cdd7b0782f1e"]
+
 [[block]]
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."

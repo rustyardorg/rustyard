@@ -22,6 +22,7 @@ pub mod paths;
 pub mod pkgmgr;
 pub mod platform;
 pub mod policy;
+pub mod profile;
 pub mod receipts;
 pub mod registry;
 pub mod replace;

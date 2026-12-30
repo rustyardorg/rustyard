@@ -196,6 +196,36 @@ An application Rustyard installed through a package manager shows up in My apps 
 
 **Apps you had already.** When you let Rustyard manage an app your package manager had installed, its receipt says so, and the app stays yours: `rustyard self uninstall --apps` leaves it, and an agent cannot uninstall it. The same goes for package-manager apps from before Rustyard recorded who installed them. **Stop managing** in My apps, or `rustyard unmanage <app>`, makes Rustyard forget an app a package manager has. The app stays installed, and any old name it took over opens the original again.
 
+## Save a set of apps
+
+Use a separate TOML file for each machine or purpose.
+
+```sh
+rustyard export > work.toml
+rustyard sync --from work.toml --dry-run
+rustyard sync --from work.toml
+```
+
+A profile records app IDs and old command names. Rustyard skips system installer receipts, packages it cannot confirm it installed and apps or command choices missing from the local registry. It also skips apps blocked across all versions. Versions, download URLs, paths and settings stay on the original computer.
+
+```toml
+version = 1
+
+[[apps]]
+id = "eza"
+replace = ["ls"]
+
+[[apps]]
+id = "bat"
+retire = ["cat"]
+```
+
+Review the file before using it. Profiles must be regular files up to 1 MiB. The preview uses the local registry and lists missing apps and command changes. If a new app is missing from your registry, refresh it first with `rustyard sync`. The preview does not ask package managers which packages they have. When setting up a new replacement, a missing old command stops the sync before any apps are installed. Remove that command from this copy of the profile to continue.
+
+Applying a valid profile tries to refresh the registry, even when every app is already installed. If that fails, Rustyard warns and uses the cached registry. It checks all installation plans before starting the first install and asks for confirmation unless you pass `--yes`. In noninteractive use that flag is required. Profiles cannot run a system installer, adopt an existing package or take a command from another app. Declining an installation skips that app and its command choices.
+
+Applying a profile never removes unrelated apps or old names. It uses the versions available for this machine. If an installation fails, earlier installations remain. Command changes wait until the installations finish. Resolve the error and run the same command again to pick up where you left off. Avoid running other installs or replacements at the same time. If the generated shell files are out of date after a sync, run `rustyard list` to refresh them.
+
 ## Command line
 
 ```
