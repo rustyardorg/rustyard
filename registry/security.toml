@@ -87,6 +87,15 @@ sha256 = [
 app = "prismdeck"
 sha256 = ["68ea07889e11e9e247de21c0a92b8a8b98ace62e6cc29e55c238cdd7b0782f1e"]
 
+# EchoClip publishes each version under `latest` too, and its build.yml replaced
+# the files there with those of v2.0.70, built from fb7e96b6 (#838).
+[[accept]]
+app = "echoclip"
+sha256 = [
+  "6d340c1531b6e0bc38bb4d71de275278cd4e99b64e49f2a645c2996ee2425767",
+  "d784ea578f065ba812a2c1e4289ffdf6be76d803c3eb4586c5df3f9b5389e33a",
+]
+
 [[block]]
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."
