@@ -1,6 +1,7 @@
 mod ahead;
 #[cfg(test)]
 mod finish_tests;
+mod keep;
 mod launch;
 mod launcher;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod tests;
 mod unattended_tests;
 
 pub use ahead::fetch_ahead;
+use keep::{keep_added_files, list_installed};
 pub use launch::launch;
 use launch::open_installer;
 pub(crate) use place::blocked_as_harmful;

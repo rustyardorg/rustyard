@@ -642,6 +642,10 @@ pub(super) fn place(
         }
     }
     let main = exes[0].path.clone();
+    list_installed(content)?;
+    if let Some(old) = &old {
+        keep_added_files(old, &target, content, &main)?;
+    }
     let main_sha = net::sha256_file(&content.join(&main))?;
     let mut copies = BTreeMap::<String, String>::new();
     #[cfg(not(unix))]
