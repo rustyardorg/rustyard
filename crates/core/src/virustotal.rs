@@ -93,6 +93,15 @@ impl Scan {
         self.defender && self.flagged == 1
     }
 
+    // EXTERNAL: Defender ends the name of a detection its machine learning guessed with "!ml".
+    pub fn only_defender_guesses(&self) -> bool {
+        self.only_defender()
+            && self
+                .flagged_by
+                .get("Microsoft Defender")
+                .is_some_and(|name| name.ends_with("!ml"))
+    }
+
     pub fn clean(&self) -> bool {
         !self.defender && self.flagged <= MAX_OTHER_FLAGS
     }

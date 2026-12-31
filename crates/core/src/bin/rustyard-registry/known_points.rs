@@ -1,4 +1,4 @@
-use super::audit::{AppReview, MARKER, SOURCE, plain};
+use super::audit::{AppReview, MARKER, plain};
 use rustyard_core::good_to_know::{GoodToKnow, Point};
 use rustyard_core::registry::App;
 use rustyard_core::{github, self_update};
@@ -11,8 +11,9 @@ const BOT: &str = "github-actions[bot]";
 
 type ByApp = BTreeMap<String, GoodToKnow>;
 
-pub(super) fn points(app: &AppReview) -> Option<&[Point]> {
-    app.checks.iter().find(|c| c.name == SOURCE)?.points.as_deref()
+pub(super) fn points(app: &AppReview) -> Option<Vec<Point>> {
+    let found: Vec<&Vec<Point>> = app.checks.iter().filter_map(|c| c.points.as_ref()).collect();
+    (!found.is_empty()).then(|| found.into_iter().flatten().copied().collect())
 }
 
 pub(super) fn marker(apps: &[AppReview]) -> String {
@@ -20,7 +21,7 @@ pub(super) fn marker(apps: &[AppReview]) -> String {
         .iter()
         .filter_map(|a| {
             let version = a.target.as_ref()?.tag.as_deref()?;
-            Some((a.id.clone(), GoodToKnow::new(Some(version), points(a)?)))
+            Some((a.id.clone(), GoodToKnow::new(Some(version), &points(a)?)))
         })
         .collect();
     if found.is_empty() {
@@ -44,7 +45,7 @@ pub(super) fn said_in_comment(apps: &[AppReview]) -> String {
 
 fn said_of(app: &AppReview) -> String {
     let found = points(app).unwrap_or_default();
-    let shown = GoodToKnow::new(None, app.good_to_know.as_deref().unwrap_or(found)).points;
+    let shown = GoodToKnow::new(None, app.good_to_know.as_deref().unwrap_or(&found)).points;
     let left_out: Vec<String> = found
         .iter()
         .filter(|p| !shown.contains(p))
@@ -58,7 +59,7 @@ fn said_of(app: &AppReview) -> String {
     said.extend(shown.iter().map(|p| format!("- {}\n", p.sentence())));
     if !left_out.is_empty() {
         said.push_str(&format!(
-            "- Found by the source review and left out of the app's file: {}\n",
+            "- Found by the check and left out of the app's file: {}\n",
             left_out.join(", ")
         ));
     }
@@ -104,7 +105,7 @@ pub(super) fn chosen(file: Option<&[Point]>, reviewed: Option<GoodToKnow>, befor
 
 #[cfg(test)]
 mod tests {
-    use super::super::audit::{Check, Outcome, Target};
+    use super::super::audit::{Check, Outcome, SOURCE, Target};
     use super::*;
 
     fn reviewed_app(id: &str, tag: &str, points: Option<&[Point]>) -> AppReview {
@@ -155,6 +156,23 @@ mod tests {
         assert_eq!(read(&body, "two"), Some(GoodToKnow::new(Some("v2"), &[])));
         assert_eq!(read(&body, "three"), None);
         assert_eq!(marker(&apps[2..]), "");
+    }
+
+    #[test]
+    fn a_warning_from_the_scan_joins_what_the_source_review_found() {
+        let with_scan = |points: Option<&[Point]>| {
+            let mut app = reviewed_app("one", "v1", points);
+            app.checks.push(Check {
+                points: Some(vec![Point::DefenderWarning]),
+                ..Check::new("VirusTotal", Outcome::Noted, "x")
+            });
+            read(&format!("{MARKER}\n{}", marker(&[app])), "one").unwrap().points
+        };
+        assert_eq!(
+            with_scan(Some(&[Point::GoesOnline])),
+            [Point::GoesOnline, Point::DefenderWarning]
+        );
+        assert_eq!(with_scan(None), [Point::DefenderWarning]);
     }
 
     #[test]

@@ -6,6 +6,7 @@ use super::release_files::{linux_file, offered_files};
 use super::resolve::enrich;
 use super::source_commit;
 use rustyard_core::github;
+use rustyard_core::good_to_know::Point;
 use rustyard_core::languages::Languages;
 use rustyard_core::manifest::{Kind, Manifest, Source};
 use rustyard_core::net;
@@ -558,6 +559,34 @@ impl ScanCheck {
     }
 }
 
+const A_GUESS: &str = "The name ends in `!ml`: its machine learning guessed, and no known malware matched.";
+const A_MAINTAINER_DECIDES: &str = "One engine alone is often wrong, so a maintainer decides.";
+
+fn only_when_the_rest_holds(mut guess: Check, review: &AppReview) -> Check {
+    if guess.outcome != Outcome::Noted {
+        return guess;
+    }
+    let passed = |name: &str| {
+        review
+            .checks
+            .iter()
+            .any(|c| c.name == name && c.outcome == Outcome::Pass)
+    };
+    let left_out = |points: &Vec<Point>| !points.contains(&Point::DefenderWarning);
+    let missing = if !passed(PROVENANCE) || !passed(source_commit::SOURCE_COMMIT) {
+        "GitHub does not confirm that every file was built from the commit the source review reads."
+    } else if review.good_to_know.as_ref().is_some_and(left_out) {
+        "`good_to_know` in the app's file leaves out `defender-warning`, so its page would not say it."
+    } else {
+        return guess;
+    };
+    guess.outcome = Outcome::Human;
+    guess.detail = guess
+        .detail
+        .replace(A_GUESS, &format!("{missing} {A_MAINTAINER_DECIDES}"));
+    guess
+}
+
 fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> ScanCheck {
     if files.is_empty() {
         return ScanCheck::nothing(Check::new(
@@ -577,6 +606,7 @@ fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> 
     let mut outcome = Outcome::Pass;
     let mut flagged = Vec::new();
     let mut only_defender = Vec::new();
+    let mut to_report = Vec::new();
     let mut most_flags = 0;
     let mut waits = false;
     let mut out_of_budget = Vec::new();
@@ -601,7 +631,13 @@ fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> 
             Verdict::Done(s) if s.only_defender() => {
                 let found = format!("{}, 1 of {} engines", defender_name(s), s.engines);
                 only_defender.push(format!("{name} ({found})"));
-                (Outcome::Human, format!("👀 Only Microsoft Defender flags it: {found}"))
+                to_report.push(format!("{name} ({})", defender_name(s)));
+                let (outcome, icon) = if s.only_defender_guesses() {
+                    (Outcome::Noted, "⚠️")
+                } else {
+                    (Outcome::Human, "👀")
+                };
+                (outcome, format!("{icon} Only Microsoft Defender flags it: {found}"))
             }
             Verdict::Done(s) if !s.clean() => {
                 let by = engine_list(s.flagged_by.keys());
@@ -644,12 +680,18 @@ fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> 
         outcome = Outcome::Wait;
     }
     let n = files.len();
+    let alone = format!(
+        "Only Microsoft Defender flags {}: {} of its {n} files.",
+        only_defender.join(", "),
+        only_defender.len()
+    );
     let detail = match outcome {
-        Outcome::Pass | Outcome::Noted | Outcome::Unproven if most_flags > 0 => format!(
+        Outcome::Noted => format!("{alone} {A_GUESS}"),
+        Outcome::Pass | Outcome::Unproven if most_flags > 0 => format!(
             "No more than {MAX_OTHER_FLAGS} of {engines} engines flag any of its {n} files, and Microsoft Defender is \
              not one of them."
         ),
-        Outcome::Pass | Outcome::Noted | Outcome::Unproven => {
+        Outcome::Pass | Outcome::Unproven => {
             format!("0 of {engines} engines flag any of its {n} files.")
         }
         Outcome::Fail => format!("{}.", flagged.join("; ")),
@@ -659,15 +701,14 @@ fn virustotal_check(files: &[File], scanned: Option<Vec<Scanned>>, now: u64) -> 
             out_of_budget.len()
         ),
         Outcome::Wait => "Still analysing: see the table below.".to_string(),
-        Outcome::Human if !only_defender.is_empty() => format!(
-            "Only Microsoft Defender flags {}: {} of its {n} files. One engine alone is often wrong, \
-             so a maintainer decides.",
-            only_defender.join(", "),
-            only_defender.len()
-        ),
+        Outcome::Human if !only_defender.is_empty() => format!("{alone} {A_MAINTAINER_DECIDES}"),
         Outcome::Human => "Not scanned in full: see the table below.".to_string(),
     };
     let mut check = Check::new(VIRUSTOTAL, outcome, detail);
+    if !to_report.is_empty() {
+        check.points = Some(vec![Point::DefenderWarning]);
+        check.to_report = to_report;
+    }
     if outcome == Outcome::Wait {
         let next_day = (now / DAY_SECS + 1) * DAY_SECS;
         check.until = Some(rfc3339(if out_of_budget.is_empty() {
@@ -871,9 +912,10 @@ impl Prepared {
                 .collect(),
         };
         let detections = scanned.detections();
+        let check = only_when_the_rest_holds(scanned.check, &review);
         review
             .checks
-            .push(flagged::compare(scanned.check, list, &submission, &detections));
+            .push(flagged::compare(check, list, &submission, &detections));
         review
     }
 }
@@ -1316,6 +1358,59 @@ pub(super) mod tests {
         );
         let (none, _) = run(flagged(false, &[]));
         assert_eq!(none.detail, "0 of 60 engines flag any of its 1 files.");
+    }
+
+    #[test]
+    fn a_guess_by_defender_passes_only_when_the_build_is_confirmed_and_the_page_says_it() {
+        let run = |name: &str, commit: Outcome, provenance: Outcome, says: Option<Vec<Point>>, entries: &[Flagged]| {
+            let mut review = test_support::review("tool");
+            review.good_to_know = says;
+            review.checks = vec![
+                Check::new(PROVENANCE, provenance, "x"),
+                Check::new(source_commit::SOURCE_COMMIT, commit, "x"),
+            ];
+            let mut vt = FakeVt {
+                answers: vec![Lookup::Done(Scan {
+                    flagged_by: [("Microsoft Defender".to_string(), name.to_string())].into(),
+                    ..scan(true)
+                })],
+                ..FakeVt::default()
+            };
+            let prepared = Prepared {
+                review,
+                unscanned: Some(Unscanned {
+                    app: test_support::app("v1.0.0", Some(1), Some(2), &[]),
+                    files: vec![file(Some(SHA))],
+                    needed: true,
+                }),
+            };
+            let done = scan_all(vec![prepared], Some(&mut vt), entries, 0, PullRequest::default());
+            (done[0].checks[2].clone(), done[0].notes.clone())
+        };
+        let guess = "Trojan:Win32/Wacatac.B!ml";
+        let pass = Outcome::Pass;
+        let (check, table) = run(guess, pass, pass, None, &[]);
+        assert_eq!(check.outcome, Outcome::Noted, "{}", check.detail);
+        assert!(check.detail.contains("machine learning guessed"), "{}", check.detail);
+        assert!(!check.detail.contains("maintainer"), "{}", check.detail);
+        assert_eq!(check.points, Some(vec![Point::DefenderWarning]));
+        assert_eq!(check.to_report, ["`tool.zip` (`Trojan:Win32/Wacatac.B!ml`)"]);
+        assert!(table.contains("⚠️ Only Microsoft Defender flags it"), "{table}");
+        let says = Some(vec![Point::DefenderWarning]);
+        assert_eq!(run(guess, pass, pass, says, &[]).0.outcome, Outcome::Noted);
+        for (name, commit, provenance, says, why) in [
+            ("Trojan:Win32/Wacatac.B", pass, pass, None, "One engine alone"),
+            (guess, Outcome::Human, pass, None, "does not confirm"),
+            (guess, Outcome::Unproven, pass, None, "does not confirm"),
+            (guess, pass, Outcome::Unproven, None, "does not confirm"),
+            (guess, pass, pass, Some(Vec::new()), "leaves out `defender-warning`"),
+        ] {
+            let (check, _) = run(name, commit, provenance, says, &[]);
+            assert_eq!(check.outcome, Outcome::Human, "{why}");
+            assert!(check.detail.contains(why), "{}", check.detail);
+            assert!(check.detail.ends_with("so a maintainer decides."), "{}", check.detail);
+            assert_eq!(check.points, Some(vec![Point::DefenderWarning]));
+        }
     }
 
     #[test]

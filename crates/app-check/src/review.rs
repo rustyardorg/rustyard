@@ -45,8 +45,8 @@ app's page shows them, so pick a point only when the files you read show it, and
 that is off until the person turns it on. A point says nothing bad about the app and never changes \
 the verdict. Pick:";
 
-fn applies_when(point: Point) -> &'static str {
-    match point {
+fn applies_when(point: Point) -> Option<&'static str> {
+    Some(match point {
         Point::UpdatesItself => {
             "it downloads and installs new versions of itself, not when it only says that one is out"
         }
@@ -68,13 +68,19 @@ fn applies_when(point: Point) -> &'static str {
             "what people install holds programs or libraries that its release does not build from source, such as an \
              `ffmpeg.exe` kept in the repository"
         }
-    }
+        Point::DefenderWarning => return None,
+    })
+}
+
+fn picks() -> impl Iterator<Item = (Point, &'static str)> {
+    Point::ALL.into_iter().filter_map(|p| Some((p, applies_when(p)?)))
 }
 
 pub fn list_of_points() -> String {
-    Point::ALL
-        .map(|p| format!("- `{}` when {}.", p.id(), applies_when(p)))
-        .join("\n")
+    let lines: Vec<String> = picks()
+        .map(|(p, when)| format!("- `{}` when {when}.", p.id()))
+        .collect();
+    lines.join("\n")
 }
 
 pub fn system() -> String {
@@ -84,7 +90,7 @@ pub fn system() -> String {
 fn points_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
         "type": "array",
-        "items": { "type": "string", "enum": Point::ALL.map(Point::id) },
+        "items": { "type": "string", "enum": picks().map(|(p, _)| p.id()).collect::<Vec<_>>() },
     })
 }
 

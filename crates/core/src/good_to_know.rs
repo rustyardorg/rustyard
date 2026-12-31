@@ -9,16 +9,18 @@ pub enum Point {
     GoesOnline,
     ReadsOtherApps,
     ReadyMadeParts,
+    DefenderWarning,
 }
 
 impl Point {
-    pub const ALL: [Point; 6] = [
+    pub const ALL: [Point; 7] = [
         Point::UpdatesItself,
         Point::AdministratorRights,
         Point::StartsWithComputer,
         Point::GoesOnline,
         Point::ReadsOtherApps,
         Point::ReadyMadeParts,
+        Point::DefenderWarning,
     ];
 
     pub fn id(self) -> &'static str {
@@ -29,6 +31,7 @@ impl Point {
             Point::GoesOnline => "goes-online",
             Point::ReadsOtherApps => "reads-other-apps",
             Point::ReadyMadeParts => "ready-made-parts",
+            Point::DefenderWarning => "defender-warning",
         }
     }
 
@@ -40,6 +43,7 @@ impl Point {
             Point::GoesOnline => "Goes online by itself for more than its main job, such as to send usage data.",
             Point::ReadsOtherApps => "Can record the screen, camera, microphone or what you type in other apps.",
             Point::ReadyMadeParts => "Includes ready-made parts that are not built from its source.",
+            Point::DefenderWarning => "Microsoft Defender may block or delete its files. That can be a false alarm.",
         }
     }
 }

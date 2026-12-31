@@ -66,7 +66,7 @@ The checks are the same as for a Rust app, with the share of code measured in th
 
 A repository is **established** when it has 1,000+ stars, or 100+ stars and is at least 6 months old. Every other app is a **New project**.
 
-CI scans the files of every app Rustyard does not list yet on VirusTotal, established or not, so you don't have to. A file several engines flag is not listed. A file only Microsoft Defender flags goes to a maintainer, because one engine alone is often wrong. Pointing a listed app at another repository counts as a new app.
+CI scans the files of every app Rustyard does not list yet on VirusTotal, established or not, so you don't have to. A file several engines flag is not listed. A file [only Microsoft Defender flags](#only-microsoft-defender-flags-it) can be listed. Pointing a listed app at another repository counts as a new app.
 
 When a pull request changes the files or packages of an app Rustyard already lists, CI scans it if it is a New project, if GitHub Actions did not make its files, if it is not known which commit they were built from, or if the repository or its first release is less than 6 months old. Later releases are not scanned on VirusTotal.
 
@@ -103,7 +103,7 @@ These can stop an app:
 
 | Check | What it looks at | What stops it |
 | --- | --- | --- |
-| VirusTotal | Each file of every new app, and of the listed apps named under [New projects](#new-projects) | Three or more engines flag a file, or Microsoft Defender does, or an earlier entry in the [flagged files](#flagged-files) is not resolved. When only Defender flags it, a maintainer can accept it |
+| VirusTotal | Each file of every new app, and of the listed apps named under [New projects](#new-projects) | Three or more engines flag a file, or Microsoft Defender does, or an earlier entry in the [flagged files](#flagged-files) is not resolved. When [only Defender flags it](#only-microsoft-defender-flags-it), it passes with a note, or a maintainer decides |
 | Source review | Claude reads the source at the release tag for signs of malware, once no other check has failed or waits. Of a large app it reads the riskiest files first, and the comment says so | Code that looks like malware. Weaknesses and files it could not read are noted (⚠️) and named, and do not stop it |
 | Packages | Whether each name in `[packages]` and `[install]` belongs to this app, by the links and owners in the package's public data | A name that belongs to something else or could not be looked up, until it is corrected or a maintainer accepts it |
 | Source commit | Whether GitHub built the release files from the commit the other checks read | Another commit, until there is a new release or a maintainer accepts it. When GitHub does not say, it shows ➖ |
@@ -124,6 +124,23 @@ The checks run for a pull request that adds an app, points one at another reposi
 
 When you publish a new release while the pull request is open, it is checked again on its own, usually within a few hours, also when the last check failed. That happens once for each release. If you replace the files of a release instead, ask a maintainer to run the check again.
 
+### Only Microsoft Defender flags it
+
+Defender's machine learning often takes a new, unsigned app for malware. Such a detection has a name that ends in `!ml`, like `Trojan:Win32/Wacatac.B!ml`. When no other engine flags the file, it does not stop the listing if:
+
+- GitHub confirms that every file was built from the commit the source review reads,
+- the source review finds no signs of malware, and
+- the app's file does not leave `defender-warning` out of [`good_to_know`](#good-to-know), so the app's page says it.
+
+Otherwise a maintainer decides.
+
+Please report the file even though the app is listed. Until Microsoft corrects the detection, Defender can block or delete the app when people download, install or open it:
+
+1. [Send the file to Microsoft](https://www.microsoft.com/en-us/wdsi/filesubmission) as a software developer, and say that the detection is wrong.
+2. When it is corrected, set `good_to_know` in your app's file without `defender-warning`. While the pull request is open, write there instead, and a maintainer has the file scanned again.
+
+Signing your Windows files helps Microsoft see who made them ([their advice to developers](https://learn.microsoft.com/en-us/defender-xdr/developer-faq)).
+
 ### Good to know
 
 The source review also picks from a fixed list what people should know before they install the app. A point is not a fault and never stops a listing. The check's comment shows which ones it picked, and the app's page shows them once the app is listed, with the release they were found in.
@@ -136,6 +153,7 @@ The source review also picks from a fixed list what people should know before th
 | `goes-online` | Contacts a server by itself for more than its main job and its updates |
 | `reads-other-apps` | Can record the screen, camera or microphone, or read keys pressed in other apps |
 | `ready-made-parts` | Comes with programs or libraries that its release does not build from source |
+| `defender-warning` | Has a file that only Microsoft Defender flags. The VirusTotal check picks this one, not the source review |
 
 To change what the page says, set `good_to_know` in your app's file, `registry/apps/<id>.toml`. Put it above the first `[table]`. The file wins over the review, and `[]` shows nothing:
 

@@ -1,3 +1,4 @@
+use super::audit::AppReview;
 use super::validate::validate;
 use rustyard_core::manifest::Manifest;
 use rustyard_core::registry::{App, Meta};
@@ -52,6 +53,19 @@ pub(super) fn release(tag: &str, published: &str) -> github::Release {
 pub(super) const OLD: &str = "2026-12-01T00:00:00Z";
 
 pub(super) const NEW: &str = "2026-12-16T00:00:00Z";
+
+pub(super) fn review(id: &str) -> AppReview {
+    AppReview {
+        id: id.into(),
+        added: true,
+        markdown: String::new(),
+        checks: Vec::new(),
+        notes: String::new(),
+        target: None,
+        maker: None,
+        good_to_know: None,
+    }
+}
 
 pub(super) fn app(version: &str, repo_id: Option<u64>, owner_id: Option<u64>, files: &[(&str, &str)]) -> App {
     let manifest = Manifest::parse(

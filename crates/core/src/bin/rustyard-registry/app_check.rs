@@ -160,6 +160,10 @@ pub(super) fn verdict(
         return Ok(());
     };
     std::fs::write(out, &v.comment).map_err(|e| vec![format!("{}: {e}", out.display())])?;
+    if let Some(report) = &v.report {
+        let to = out.with_file_name("report.md");
+        std::fs::write(&to, report).map_err(|e| vec![format!("{}: {e}", to.display())])?;
+    }
     let outcome = match v.outcome {
         audit::Outcome::Pass | audit::Outcome::Noted | audit::Outcome::Unproven => "pass",
         audit::Outcome::Wait => "wait",

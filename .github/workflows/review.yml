@@ -475,6 +475,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      issues: write
       pull-requests: write
     outputs:
       outcome: ${{ steps.verdict.outputs.outcome }}
@@ -581,6 +582,36 @@ jobs:
             jq -e --arg l "$l" 'index($l) != null' <<<"$current" > /dev/null || continue
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$l" '$l | @uri')" > /dev/null
           done
+      # A new comment and not a part of the one above, because GitHub does not
+      # tell anyone about an edit. The issue job opens some pull requests for
+      # a person who asked in an issue, so that person is asked there. The
+      # first line names the files, so each set of files is asked about once.
+      - name: Ask to report the files to Microsoft
+        if: steps.verdict.outputs.outcome != 'none'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          [ -s report.md ] || exit 0
+          to=$PR
+          if [ "$SAME_REPOSITORY" = true ] && [[ "$HEAD" == issue-job/* ]]; then
+            # shellcheck disable=SC2016 # the $ are GraphQL's
+            issue=$(gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F pr="$PR" \
+              -f query='query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) {
+                pullRequest(number: $pr) { closingIssuesReferences(first: 1) { nodes { number } } } } }' \
+              --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[0].number // empty')
+            to=${issue:-$PR}
+          fi
+          asked=$(gh api "repos/$GITHUB_REPOSITORY/issues/$to/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body | split("\n")[0]')
+          if grep -qxF "$(head -n1 report.md)" <<<"$asked"; then
+            echo "Already asked in #$to."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/issues/$to/comments" -F "body=@report.md" > /dev/null
       # Adding `merge` accepts what a maintainer was asked to decide, a file
       # VirusTotal could not scan included, but not a failed check, a source
       # review that is not clean or a scan that is still waiting.

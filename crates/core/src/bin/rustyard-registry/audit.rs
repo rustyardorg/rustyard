@@ -35,6 +35,8 @@ pub struct Check {
     pub until: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_report: Vec<String>,
 }
 
 impl Check {
@@ -45,6 +47,7 @@ impl Check {
             detail: detail.into(),
             until: None,
             points: None,
+            to_report: Vec::new(),
         }
     }
 }
@@ -108,6 +111,7 @@ pub const JOBS: [(&str, &[&str]); 3] = [
 
 pub struct Verdict {
     pub comment: String,
+    pub report: Option<String>,
     pub outcome: Outcome,
     pub until: Option<String>,
     pub cleared: bool,
@@ -252,7 +256,9 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
         .unwrap_or(Status::Ready);
     let accepted = auto && cleared && outcome == Outcome::Human;
     let status = if accepted { Status::Ready } else { status };
+    let report = (status == Status::Ready).then(|| ask_to_report(&apps)).flatten();
     let mut head = match status {
+        Status::Ready if report.is_some() => format!("✅ **Ready.** {REPORT_IT} {merges}"),
         Status::Ready => format!("✅ **Ready.** {NOTHING_TO_DO} {merges}"),
         Status::Checking => format!(
             "⏳ **Checking.** {NOTHING_TO_DO} {}",
@@ -346,6 +352,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>)
     );
     Some(Verdict {
         comment,
+        report,
         outcome,
         until,
         cleared,
@@ -368,6 +375,41 @@ fn by_hand(others: &[String]) -> String {
 }
 
 const NOTHING_TO_DO: &str = "You don't need to do anything.";
+const REPORT_IT: &str = "Nothing stops the listing. Please report what Microsoft Defender flags to Microsoft: \
+     a separate comment says how.";
+const REPORT: &str = "<!-- rustyard-report-to-microsoft: ";
+
+fn ask_to_report(apps: &[AppReview]) -> Option<String> {
+    let flagged: Vec<String> = apps
+        .iter()
+        .flat_map(|a| {
+            a.checks
+                .iter()
+                .flat_map(move |c| c.to_report.iter().map(move |f| (a, f)))
+        })
+        .map(|(a, file)| {
+            let tag = a.target.as_ref().and_then(|t| t.tag.as_deref()).unwrap_or_default();
+            format!("- {file} from `{}` {}\n", plain(&a.id), plain(tag))
+        })
+        .collect();
+    if flagged.is_empty() {
+        return None;
+    }
+    let flagged = flagged.concat();
+    let once = rustyard_core::net::sha256(flagged.as_bytes());
+    Some(format!(
+        "{REPORT}{once} -->\n\
+         ### Please report this to Microsoft\n\n\
+         Only Microsoft Defender flags this on VirusTotal:\n\n{flagged}\n\
+         It looks like a false alarm, so it does not stop the listing. But until Microsoft corrects it, Defender can \
+         block or delete the app when people download, install or open it. The app's page says so.\n\n\
+         1. [Send each file to Microsoft](https://www.microsoft.com/en-us/wdsi/filesubmission) as a software developer, \
+         and say that the detection is wrong.\n\
+         2. Once Microsoft has corrected it, the note can go: \
+         [how](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#only-microsoft-defender-flags-it).\n\n\
+         If someone else makes the app, please pass this on to them.\n"
+    ))
+}
 const DRAFT: &str = "Not run: the pull request is a draft.";
 const ON_HOLD: &str = "Not run: the pull request is on hold.";
 
@@ -1682,6 +1724,51 @@ unlink("x") = 0
             a.checks.push(check);
         }
         verdict(vec![a], parts, merge_label).unwrap().comment
+    }
+
+    #[test]
+    fn the_author_is_asked_to_report_a_guess_once_the_app_is_ready() {
+        let flagged = |source: Outcome| {
+            let mut a = app("tool", &[Outcome::Pass]);
+            a.checks.push(Check {
+                to_report: vec!["`tool.exe` (`Trojan:Win32/Wacatac.B!ml`)".into()],
+                points: Some(vec![Point::DefenderWarning]),
+                ..Check::new("VirusTotal", Outcome::Noted, "Only Microsoft Defender flags it.")
+            });
+            let mut parts = passed("tool");
+            parts.retain(|p| p.check.name != SOURCE);
+            parts.push(part("tool", SOURCE, source));
+            verdict(vec![a], parts, false).unwrap()
+        };
+        let ready = flagged(Outcome::Noted);
+        assert_eq!((ready.outcome, ready.clean), (Outcome::Noted, false));
+        assert!(
+            ready.comment.contains("✅ **Ready.** Nothing stops the listing."),
+            "{}",
+            ready.comment
+        );
+        assert!(!ready.comment.contains(NOTHING_TO_DO), "{}", ready.comment);
+        let report = ready.report.unwrap();
+        for said in [
+            "- `tool.exe` (`Trojan:Win32/Wacatac.B!ml`) from `tool`",
+            "https://www.microsoft.com/en-us/wdsi/filesubmission",
+            "block or delete the app",
+        ] {
+            assert!(report.contains(said), "{report}");
+        }
+        assert!(report.starts_with(REPORT));
+        assert_eq!(
+            Some(report),
+            flagged(Outcome::Pass).report,
+            "the same files make the same comment"
+        );
+        assert_eq!(flagged(Outcome::Human).report, None);
+        assert_eq!(
+            verdict(vec![app("tool", &[Outcome::Pass])], passed("tool"), false)
+                .unwrap()
+                .report,
+            None
+        );
     }
 
     #[test]
