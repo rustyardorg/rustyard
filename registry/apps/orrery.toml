@@ -1,0 +1,24 @@
+name = "Orrery"
+repository = "https://github.com/orreryworks/orrery"
+description = "Diagram language and CLI for rendering software architecture diagrams from text to SVG."
+category = "development"
+alternatives_to = [
+    { name = "plantuml", relation = "partial", notes = "Renders component and sequence diagrams from a typed .orr text DSL to SVG, with reusable types, cross-file imports, embedded diagrams, and built-in or Graphviz layout, without requiring Java. Missing: PlantUML's .puml syntax, PNG, PDF, LaTeX and ASCII output, and its other diagram kinds such as class, activity, state, deployment, C4, Gantt and mindmap. Keep PlantUML if you need those diagram types, output formats or existing .puml files. Compared from both projects' documentation, not by running them.", compared_on = "macos", checked = "2026-12-31" },
+    { name = "mermaid", relation = "partial", notes = "Renders component and sequence diagrams from text to SVG on the command line without Node.js or a headless browser, with reusable types, cross-file imports and nested diagrams. Missing: Mermaid's syntax, inline rendering in Markdown on GitHub, GitLab and web pages, PNG and PDF export, and chart types such as flowcharts, ER, state, class, Gantt and pie charts. Keep Mermaid if you embed diagrams in Markdown or need its other chart types. Compared from both projects' documentation, not by running them.", compared_on = "macos", checked = "2026-12-31" },
+    { name = "d2", relation = "partial", notes = "Renders component and sequence diagrams from a declarative text DSL to SVG, with reusable types, cross-file imports, nested diagrams, and Sugiyama or Graphviz layout. Missing: D2's .d2 syntax, SQL tables, UML class shapes, Markdown and LaTeX blocks, live watch server, multi-board and animated diagrams, TALA and ELK layout engines, and PNG, PDF or PPTX export. Keep D2 if you rely on those features or formats. Compared from both projects' documentation, not by running them.", compared_on = "macos", checked = "2026-12-31" },
+]
+binaries = ["orrery"]
+keywords = [
+    "diagram",
+    "component diagram",
+    "sequence diagram",
+    "uml",
+    "diagrams-as-code",
+    "dsl",
+    "graphviz",
+    "visualization",
+    "sugiyama",
+]
+
+[packages]
+cargo = "orrery-cli"

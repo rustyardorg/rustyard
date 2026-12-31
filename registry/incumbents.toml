@@ -2629,3 +2629,21 @@ aliases = ["notepad++", "npp"]
 commands = ["notepad++"]
 apps = ["Notepad++"]
 os = ["windows"]
+
+[[incumbent]]
+id = "plantuml"
+name = "PlantUML"
+commands = ["plantuml"]
+
+[[incumbent]]
+id = "mermaid"
+name = "Mermaid"
+aliases = ["mermaid-cli", "mermaid.js"]
+commands = ["mmdc"]
+
+[[incumbent]]
+id = "d2"
+name = "D2"
+maker = "Terrastruct"
+aliases = ["d2lang"]
+commands = ["d2"]
