@@ -4,7 +4,6 @@ category = "system"
 gui = true
 binaries = ["drivequilt", "drivequilt-desktop"]
 keywords = ["file explorer", "versioned backup", "cloud storage", "recovery"]
-good_to_know = ["goes-online"]
 
 [install.windows]
 type = "zip"
