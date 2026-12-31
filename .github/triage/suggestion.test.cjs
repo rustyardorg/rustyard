@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { reasons, address, listedLanguages, measure, qualifies, run, WAITS, READY } = require("./suggestion.cjs");
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { reasons, address, listedLanguages, manifestLanguage, measure, qualifies, run, WAITS, READY } = require("./suggestion.cjs");
 
 const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] } };
 const LANGUAGES = listedLanguages(`${__dirname}/../../registry/languages.toml`);
@@ -55,10 +58,30 @@ test("a release with only phone files is a phone app", () => {
   assert.deepEqual(why({ release: { files: ["SHA256SUMS.txt"] } }), []);
 });
 
-test("the job on a maintainer's computer gets the same reasons", () => {
-  const ask = (repo) => JSON.parse(execFileSync(process.execPath, [`${__dirname}/suggestion.cjs`], { input: JSON.stringify(repo) }));
-  assert.deepEqual(ask(GOOD), []);
-  assert.deepEqual(ask({ ...GOOD, license: null }), reasons({ ...GOOD, license: null }));
+test("a manifest names every language but Rust, and none that a maintainer has yet to confirm", () => {
+  const blood = { rustPercent: 0, rustRank: 0, otherLanguages: [{ name: "Zig", percent: 0, rank: 0 }, { name: "Blood", percent: 87, rank: 1 }] };
+  assert.equal(manifestLanguage({ ...GOOD, ...blood }), "Blood");
+  assert.equal(manifestLanguage(GOOD), null);
+  assert.equal(manifestLanguage({ ...GOOD, toConfirm: { name: "Rattle" } }), null);
+  assert.equal(manifestLanguage(null), null);
+});
+
+test("the issue job asks about a repository and gets the same reasons, and the language", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "gh-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const answers = {
+    "repos/ann/app": { owner: { login: "ann" }, name: "app", full_name: "ann/app", archived: false, fork: false, license: null, default_branch: "a/b" },
+    "repos/ann/app/releases/latest": { assets: [{ name: "app.exe" }] },
+    "repos/ann/app/languages": { C: 20 },
+    "repos/ann/app/git/trees/a%2Fb?recursive=1": { tree: [{ type: "blob", path: "app.blood", size: 80 }] },
+  };
+  writeFileSync(join(folder, "gh"), `#!${process.execPath}
+const found = ${JSON.stringify(answers)}[process.argv[3]];
+if (found) process.stdout.write(JSON.stringify(found));
+else { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }`, { mode: 0o755 });
+  const ask = (repo) => JSON.parse(execFileSync(process.execPath, [`${__dirname}/suggestion.cjs`, repo], { env: { ...process.env, PATH: folder } }));
+  assert.deepEqual(ask("ann/app"), { reasons: reasons({ ...GOOD, license: null }), language: "Blood" });
+  assert.deepEqual(ask("ann/gone"), { reasons: reasons(null), language: null });
 });
 
 test("the first repository in the suggestion counts, and never Rustyard", () => {
