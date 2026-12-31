@@ -1,0 +1,15 @@
+name = "Little Mungbean"
+repository = "https://github.com/znnz-api/Little-Mungbean"
+description = "A desktop gateway manager for Codex, Claude and Antigravity that switches API providers, manages model lists and tracks usage."
+category = "development"
+gui = true
+
+[install.windows]
+type = "binary"
+asset_pattern = "Little-Mungbean-*-windows.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Little.Mungbean-*-macos-arm64.dmg"
+arches = ["aarch64"]
