@@ -1,10 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { reasons, address, run, WAITS, READY } = require("./suggestion.cjs");
+const { reasons, address, measure, measuredLanguages, run, WAITS, READY } = require("./suggestion.cjs");
 
 const NOW = Date.parse("2026-01-31T00:00:00Z");
 const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] }, ageDays: 60 };
+const LANGUAGES = measuredLanguages(`${__dirname}/../../registry/languages.toml`);
 const why = (changes) => reasons({ ...GOOD, ...changes }).map((r) => r.match(/^\*\*(.+?)\*\*/)[1]);
 
 test("a repository that meets the rules has nothing against it", () => {
@@ -23,6 +24,30 @@ test("each rule has a reason of its own", () => {
   assert.deepEqual(why({ release: { files: [] } }), ["Release"]);
   assert.deepEqual(why({ ageDays: 13 }), ["New project"]);
   assert.deepEqual(why({ archived: true, fork: true }), ["Archived", "Fork"]);
+});
+
+test("another listed language counts like Rust, and the reason names the largest one", () => {
+  const blood = (percent, rank) => ({ rustPercent: 2, rustRank: 4, otherLanguages: [{ name: "Zig", percent: 0, rank: 0 }, { name: "Blood", percent, rank }] });
+  assert.deepEqual(why(blood(87, 1)), []);
+  assert.deepEqual(why(blood(30, 2)), []);
+  assert.deepEqual(why(blood(29, 1)), ["Blood"]);
+  assert.deepEqual(why(blood(32, 3)), ["Blood"]);
+  assert.deepEqual(why(blood(0, 0)), ["Rust"]);
+});
+
+test("a language only a maintainer can confirm is not measured", () => {
+  const names = LANGUAGES.map((l) => l.name);
+  assert.ok(names.includes("Zig") && names.includes("Blood") && !names.includes("Rattle"));
+  assert.deepEqual(LANGUAGES.find((l) => l.name === "Blood").extensions, ["blood"]);
+});
+
+test("a share is counted like in crates/core/src/languages.rs", () => {
+  const rattle = { name: "Rattle", github: ["Rust"], extensions: ["rt"] };
+  const files = [{ path: "src/main.rt", size: 60 }, { path: "a.rtf", size: 500 }, { path: "rt", size: 500 }];
+  assert.deepEqual(measure(rattle, { Rust: 20, Python: 20 }, files), { name: "Rattle", percent: 80, rank: 1 });
+  assert.deepEqual(measure(rattle, { Rattle: 60, Rust: 20 }, files), { name: "Rattle", percent: 100, rank: 1 });
+  assert.deepEqual(measure({ name: "Rust" }, { Go: 40, TypeScript: 31, Rust: 30 }), { name: "Rust", percent: 29, rank: 3 });
+  assert.deepEqual(measure({ name: "Rust" }, {}), { name: "Rust", percent: 0, rank: 0 });
 });
 
 test("a release with only phone files is a phone app", () => {
@@ -44,7 +69,7 @@ test("the first repository in the suggestion counts, and never Rustyard", () => 
 
 const said = (login, body, changes) => ({ id: 7, body, user: { login, type: login.endsWith("[bot]") ? "Bot" : "User" }, author_association: "NONE", ...changes });
 
-async function go({ issue, comments = [], repo = {}, listed = [], event = true, dryRun }) {
+async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10 }, tree, listed = [], event = true, dryRun }) {
   const calls = [];
   const call = (name) => async (args) => calls.push([name, args]);
   const lists = { comments: {}, issues: {} };
@@ -62,16 +87,23 @@ async function go({ issue, comments = [], repo = {}, listed = [], event = true, 
       repos: {
         get: async () => {
           if (!repo) throw Object.assign(new Error("gone"), { status: repo === null ? 404 : 500 });
-          return { data: { owner: { login: "ann" }, name: "app", full_name: "ann/app", archived: false, fork: false, license: { spdx_id: "MIT" }, created_at: "2025-01-01T00:00:00Z", ...repo } };
+          return { data: { owner: { login: "ann" }, name: "app", full_name: "ann/app", archived: false, fork: false, license: { spdx_id: "MIT" }, created_at: "2025-01-01T00:00:00Z", default_branch: "trunk", ...repo } };
         },
         getLatestRelease: async () => ({ data: { assets: [{ name: "app.exe" }] } }),
-        listLanguages: async () => ({ data: { Rust: 90, CSS: 10 } }),
+        listLanguages: async () => ({ data: sizes }),
+      },
+      git: {
+        getTree: async ({ tree_sha }) => {
+          assert.equal(tree_sha, "trunk");
+          if (!Array.isArray(tree)) throw Object.assign(new Error("no files"), { status: tree });
+          return { data: { tree } };
+        },
       },
     },
   };
   const core = { info() {}, warning() {}, setFailed: (m) => calls.push(["failed", m]) };
   const context = { repo: { owner: "o", repo: "r" }, payload: event ? { issue: suggestion } : {} };
-  await run({ github, context, core, listed: new Set(listed), now: NOW, dryRun });
+  await run({ github, context, core, listed: new Set(listed), languages: LANGUAGES, now: NOW, dryRun });
   return calls;
 }
 
@@ -82,6 +114,26 @@ test("a new suggestion gets one comment, and the label when it has to wait", asy
   const waits = await go({ repo: { license: null } });
   assert.deepEqual(waits.map(([name]) => name), ["create", "label"]);
   assert.ok(waits[0][1].body.startsWith(WAITS));
+});
+
+test("a Blood app is measured by its files, which GitHub's statistics leave out", async () => {
+  const sizes = { Python: 40, C: 25 };
+  const tree = [{ type: "blob", path: "src/app.blood", size: 400 }, { type: "tree", path: "old.blood" }];
+  const [[create, { body }], ...none] = await go({ sizes, tree });
+  assert.ok(create === "create" && body.startsWith(READY) && none.length === 0);
+  const few = await go({ sizes, tree: [{ type: "blob", path: "src/app.blood", size: 10 }] });
+  assert.match(few[0][1].body, /\*\*Blood\*\*: 13% of the code is Blood/);
+});
+
+test("a Zig app is measured by GitHub's statistics", async () => {
+  const [[, { body }]] = await go({ sizes: { Zig: 70, C: 30 }, tree: [] });
+  assert.ok(body.startsWith(READY));
+});
+
+test("a repository without files has no language, and an error is not a reason", async () => {
+  const [[, { body }]] = await go({ sizes: {}, tree: 409 });
+  assert.match(body, /\*\*Rust\*\*: 0% of the code is Rust/);
+  assert.deepEqual((await go({ sizes: {}, tree: 500 })).map(([name]) => name), ["failed"]);
 });
 
 test("the comment is corrected when the repository changes, and otherwise left alone", async () => {
