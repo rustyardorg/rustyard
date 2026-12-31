@@ -20,6 +20,7 @@ mod unattended_tests;
 pub use ahead::fetch_ahead;
 pub use launch::launch;
 use launch::open_installer;
+pub(crate) use place::blocked_as_harmful;
 use place::*;
 pub(crate) use place::{make_executable, rename_patiently};
 pub(crate) use plan::download_action;

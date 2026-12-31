@@ -441,7 +441,12 @@ pub fn clean_up(exe: &Path) {
 }
 
 pub(crate) fn swap(new: &Path, exe: &Path) -> Result<()> {
-    let denied = |e: std::io::Error| Error::new(format!("Rustyard cannot change {}: {e}", exe.display()));
+    let denied = |e: std::io::Error| {
+        if install::blocked_as_harmful(&e) {
+            return does_not_start(&e);
+        }
+        Error::new(format!("Rustyard cannot change {}: {e}", exe.display()))
+    };
     let stamp = format!("{}-{}", std::process::id(), receipts::now());
     let next = exe.with_file_name(format!("{}{stamp}", next_prefix(exe)));
     let placed = fs::copy(new, &next)
@@ -491,11 +496,22 @@ fn quiet(program: &Path) -> std::process::Command {
     cmd
 }
 
+fn does_not_start(e: &std::io::Error) -> Error {
+    if install::blocked_as_harmful(e) {
+        return Error::new(
+            "your antivirus blocked the new version, so Rustyard was not changed. Open Protection history in Windows \
+             Security to see why. It can be a false alarm, but do not turn the antivirus off or allow the file. Please \
+             report it at https://github.com/rustyardorg/rustyard/issues",
+        );
+    }
+    Error::new(format!("the new version does not start on this computer: {e}"))
+}
+
 fn check_runs(program: &Path, expected: &str) -> Result<()> {
     let out = quiet(program)
         .arg("--version")
         .output()
-        .map_err(|e| Error::new(format!("the new version does not start on this computer: {e}")))?;
+        .map_err(|e| does_not_start(&e))?;
     if said_version(&out).is_none_or(|v| v != version::display(expected)) {
         bail!("the new version does not run correctly on this computer, so nothing was changed");
     }
@@ -607,6 +623,23 @@ mod tests {
         assert_eq!(later(None, &known), known);
         let older = release("v0.29.0", "https://example.com/c");
         assert_eq!(later(Some(older), &known), known);
+    }
+
+    #[test]
+    fn an_update_that_does_not_start_says_when_the_antivirus_blocked_it() {
+        for code in [225, 226] {
+            let said = does_not_start(&std::io::Error::from_raw_os_error(code)).0;
+            assert_eq!(
+                said.starts_with("your antivirus blocked the new version"),
+                cfg!(windows),
+                "{said}"
+            );
+        }
+        let said = does_not_start(&std::io::ErrorKind::NotFound.into()).0;
+        assert!(
+            said.starts_with("the new version does not start on this computer"),
+            "{said}"
+        );
     }
 
     fn release(version: &str, url: &str) -> Release {
