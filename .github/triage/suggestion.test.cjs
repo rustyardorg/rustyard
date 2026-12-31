@@ -3,14 +3,14 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { reasons, address, measure, measuredLanguages, run, WAITS, READY } = require("./suggestion.cjs");
 
-const NOW = Date.parse("2026-01-31T00:00:00Z");
-const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] }, ageDays: 60 };
+const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] } };
 const LANGUAGES = measuredLanguages(`${__dirname}/../../registry/languages.toml`);
 const why = (changes) => reasons({ ...GOOD, ...changes }).map((r) => r.match(/^\*\*(.+?)\*\*/)[1]);
 
 test("a repository that meets the rules has nothing against it", () => {
   assert.deepEqual(why({}), []);
-  assert.deepEqual(why({ rustPercent: 30, rustRank: 2, ageDays: 14 }), []);
+  assert.deepEqual(why({ rustPercent: 30, rustRank: 2 }), []);
+  assert.deepEqual(why({ ageDays: 0 }), []);
 });
 
 test("each rule has a reason of its own", () => {
@@ -22,7 +22,6 @@ test("each rule has a reason of its own", () => {
   assert.deepEqual(why({ rustPercent: 0, rustRank: 0 }), ["Rust"]);
   assert.deepEqual(why({ release: null }), ["Release"]);
   assert.deepEqual(why({ release: { files: [] } }), ["Release"]);
-  assert.deepEqual(why({ ageDays: 13 }), ["New project"]);
   assert.deepEqual(why({ archived: true, fork: true }), ["Archived", "Fork"]);
 });
 
@@ -87,7 +86,7 @@ async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10
       repos: {
         get: async () => {
           if (!repo) throw Object.assign(new Error("gone"), { status: repo === null ? 404 : 500 });
-          return { data: { owner: { login: "ann" }, name: "app", full_name: "ann/app", archived: false, fork: false, license: { spdx_id: "MIT" }, created_at: "2025-01-01T00:00:00Z", default_branch: "trunk", ...repo } };
+          return { data: { owner: { login: "ann" }, name: "app", full_name: "ann/app", archived: false, fork: false, license: { spdx_id: "MIT" }, default_branch: "trunk", ...repo } };
         },
         getLatestRelease: async () => ({ data: { assets: [{ name: "app.exe" }] } }),
         listLanguages: async () => ({ data: sizes }),
@@ -103,7 +102,7 @@ async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10
   };
   const core = { info() {}, warning() {}, setFailed: (m) => calls.push(["failed", m]) };
   const context = { repo: { owner: "o", repo: "r" }, payload: event ? { issue: suggestion } : {} };
-  await run({ github, context, core, listed: new Set(listed), languages: LANGUAGES, now: NOW, dryRun });
+  await run({ github, context, core, listed: new Set(listed), languages: LANGUAGES, dryRun });
   return calls;
 }
 

@@ -9,9 +9,7 @@ const BOT = "github-actions[bot]";
 const BLOCKED = "blocked";
 const RUST = "Rust";
 const MIN_PERCENT = 30;
-const MIN_AGE_DAYS = 14;
 const EMPTY_REPOSITORY = 409;
-const DAY = 24 * 60 * 60 * 1000;
 const ADDRESS = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+)/gi;
 const PHONE = /\.(?:apk|aab|ipa)$/i;
 const BESIDE = /\.(?:idsig|sig|asc|minisig|sha\d+|md5|txt|json|ya?ml)$/i;
@@ -40,9 +38,6 @@ function reasons(repo) {
   }
   if (!release) found.push("**Release**: there is no stable release on GitHub yet.");
   else if (files.length === 0) found.push("**Release**: the newest release has no files to download.");
-  if (repo.ageDays < MIN_AGE_DAYS) {
-    found.push(`**New project**: the repository is ${repo.ageDays} days old. A suggestion goes on by itself when it is ${MIN_AGE_DAYS} days old.`);
-  }
   return found;
 }
 
@@ -96,7 +91,7 @@ async function sourceFiles(github, at, branch) {
   return tree.filter((entry) => entry.type === "blob");
 }
 
-async function lookUp(github, where, languages, now) {
+async function lookUp(github, where, languages) {
   const data = await github.rest.repos.get(where).then((r) => r.data, missing);
   if (!data) return null;
   const at = { owner: data.owner.login, repo: data.name };
@@ -114,7 +109,6 @@ async function lookUp(github, where, languages, now) {
     rustRank: rust.rank,
     otherLanguages: others.map((l) => measure(l, sizes, files)),
     release: release && { files: release.assets.map((a) => a.name) },
-    ageDays: Math.floor((now - Date.parse(data.created_at)) / DAY),
   };
 }
 
@@ -124,14 +118,14 @@ function history(comments) {
   return { own, byPeople: !own && comments.some((c) => c.user?.type !== "Bot" && TEAM.includes(c.author_association)) };
 }
 
-async function check({ github, repo, issue, listed, languages, core, dryRun, now }) {
+async function check({ github, repo, issue, listed, languages, core, dryRun }) {
   const issue_number = issue.number;
   const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number, per_page: 100 });
   const { own, byPeople } = history(comments);
   if (byPeople) return core.info(`#${issue_number}: a maintainer answers this one.`);
   const where = address(issue);
   if (!where) return core.info(`#${issue_number}: it names no repository, so it is read on a maintainer's computer.`);
-  const app = await lookUp(github, where, languages, now);
+  const app = await lookUp(github, where, languages);
   if (app && listed.has(app.fullName.toLowerCase())) return core.info(`#${issue_number}: ${app.fullName} is listed, so it asks for something else.`);
   const found = reasons(app);
   const body = comment(app, found);
@@ -150,7 +144,7 @@ const isSuggestion = (issue) =>
   !issue.pull_request && issue.state === "open" && TITLE.test(issue.title) && issue.user?.type !== "Bot" &&
   !TEAM.includes(issue.author_association) && !issue.labels.some((l) => l.name === "hold");
 
-async function run({ github, context, core, listed, languages, dryRun = false, now = Date.now() }) {
+async function run({ github, context, core, listed, languages, dryRun = false }) {
   const { owner, repo: name } = context.repo;
   const repo = { owner, repo: name };
   const one = context.payload.issue;
@@ -158,7 +152,7 @@ async function run({ github, context, core, listed, languages, dryRun = false, n
   let failed = 0;
   for (const issue of issues.filter(isSuggestion)) {
     try {
-      await check({ github, repo, issue, listed, languages, core, dryRun, now });
+      await check({ github, repo, issue, listed, languages, core, dryRun });
     } catch (error) {
       failed += 1;
       core.warning(`#${issue.number}: ${error.message}`);
