@@ -3,8 +3,8 @@ repository = "https://github.com/zParik/Renver"
 description = "Instant replay for games, with a keystroke overlay, automatic clip compression and separate audio tracks. For Windows and Linux, with NVIDIA, AMD or Intel graphics."
 category = "productivity"
 alternatives_to = [
-  { name = "nvidia-app", relation = "partial", notes = "Covers Instant Replay and recording from start to stop. Missing: Highlights, screenshots, HDR, game filters, the statistics overlay and driver updates. Keep NVIDIA App for those.", compared_on = "windows", checked = "2026-12-26" },
-  { name = "medal", relation = "partial", notes = "Covers clipping with a hotkey, saved locally without an account. Missing: automatic clipping of game events, the editor, share links, screenshots and the mobile app. Keep Medal for those.", compared_on = "windows", checked = "2026-12-24" },
+  { name = "nvidia-app", relation = "partial", notes = "Covers Instant Replay, recording from start to stop and screenshots. Missing: Highlights, HDR, game filters, the statistics overlay and driver updates. Keep NVIDIA App for those.", compared_on = "windows", checked = "2026-12-31" },
+  { name = "medal", relation = "partial", notes = "Covers clipping with a hotkey and screenshots, saved locally without an account. Renver Clips, a separate download, shows your clips and can trim, crop, blur and mute parts of them. Missing: automatic clipping of game events, montages, stickers, share links, cloud backup and the mobile app. Keep Medal for those.", compared_on = "windows", checked = "2026-12-31" },
 ]
 icon = "https://raw.githubusercontent.com/zParik/Renver/HEAD/site/icon.png"
 binaries = ["nvr", "renver"]
