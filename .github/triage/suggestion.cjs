@@ -22,6 +22,14 @@ function saysItIsWrittenIn(text, names) {
   return names.find((name) => new RegExp(`\\b(?:written|built|made|coded|developed|implemented)(?: \\w+)? (?:in|with) (?:[\\w'’]+ )?\\W*${name}\\b`, "i").test(text));
 }
 
+const sharesOf = (repo) => [{ name: RUST, percent: repo.rustPercent, rank: repo.rustRank }, ...(repo.otherLanguages ?? [])];
+
+/** The `language` line of the app's manifest, or null for a Rust app, which has none. */
+function manifestLanguage(repo) {
+  const name = repo && !repo.toConfirm && sharesOf(repo).find(qualifies)?.name;
+  return name && name !== RUST ? name : null;
+}
+
 /** What stops a listing of this repository now, in the words the person who suggested it reads. */
 function reasons(repo) {
   if (!repo) return ["**Repository**: the address in the suggestion is not a public repository on GitHub. Edit it to correct the address."];
@@ -35,7 +43,7 @@ function reasons(repo) {
   if (repo.fork) found.push("**Fork**: this is a fork. Suggest the original project, or say here why the fork should be listed.");
   if (!repo.license) found.push("**License**: GitHub finds no license in the repository. It needs a `LICENSE` file with an open source license.");
   if (repo.license === "NOASSERTION") found.push("**License**: GitHub does not recognise the license. The unchanged text of an open source license in `LICENSE` solves that.");
-  const shares = [{ name: RUST, percent: repo.rustPercent, rank: repo.rustRank }, ...(repo.otherLanguages ?? [])];
+  const shares = sharesOf(repo);
   if (repo.toConfirm) {
     const { name, percent } = repo.toConfirm;
     const seen = percent ? `${percent}% of the code is ${name}` : `the project says it is written in ${name}, which GitHub counts as Rust`;
@@ -208,8 +216,38 @@ function listedLanguages(file) {
   });
 }
 
-module.exports = { reasons, comment, address, listedIn, listedLanguages, measure, saysItIsWrittenIn, run, WAITS, READY };
+module.exports = { reasons, comment, address, listedIn, listedLanguages, manifestLanguage, measure, saysItIsWrittenIn, run, WAITS, READY };
 
-if (require.main === module) {
-  process.stdout.write(JSON.stringify(reasons(JSON.parse(require("node:fs").readFileSync(0, "utf8")))));
+/** The calls `lookUp` makes, through the `gh` command. */
+function ghCommand() {
+  const { promisify } = require("node:util");
+  const execFile = promisify(require("node:child_process").execFile);
+  const read = async (path, ...options) => {
+    try {
+      return (await execFile("gh", ["api", path, ...options], { maxBuffer: 1 << 28 })).stdout;
+    } catch (error) {
+      throw Object.assign(error, { status: Number(error.stderr?.match(/HTTP (\d+)/)?.[1]) });
+    }
+  };
+  const at = ({ owner, repo }, path = "") => `repos/${owner}/${repo}${path}`;
+  const json = async (path) => ({ data: JSON.parse(await read(path)) });
+  return {
+    rest: {
+      repos: {
+        get: (repo) => json(at(repo)),
+        getLatestRelease: (repo) => json(at(repo, "/releases/latest")),
+        listLanguages: (repo) => json(at(repo, "/languages")),
+        getReadme: async (repo) => ({ data: await read(at(repo, "/readme"), "-H", "Accept: application/vnd.github.raw+json") }),
+      },
+      git: { getTree: (repo) => json(at(repo, `/git/trees/${encodeURIComponent(repo.tree_sha)}?recursive=1`)) },
+    },
+  };
 }
+
+async function main([address]) {
+  const [owner, repo] = address.split("/");
+  const app = await lookUp(ghCommand(), { owner, repo }, listedLanguages(`${__dirname}/../../registry/languages.toml`));
+  process.stdout.write(JSON.stringify({ reasons: reasons(app), language: manifestLanguage(app) }));
+}
+
+if (require.main === module) main(process.argv.slice(2));
