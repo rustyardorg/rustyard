@@ -58,6 +58,20 @@ To test the setup, run the Windows workflow by hand (Actions, Windows, Run workf
 
 While a request waits for approval, the release stays a draft and the Windows job waits, for up to 5 hours. Later releases do not wait for it: only the step that picks the version number runs one at a time. A request that is refused or not approved within 5 hours fails the job and the release stays a draft, never published with unsigned Windows files. Rerun the run's failed jobs to send a new request. A release published after a newer one is not marked latest, and Homebrew, the AUR, WinGet and the MCP Registry keep the newer version.
 
+## Antivirus scan
+
+New Windows programs are sometimes flagged by mistake, mostly while they are unsigned, and browsers then stop the download. So the release run has VirusTotal scan both zips and both setup files before it publishes the release (`rustyard-registry scan-files`, with the `VIRUSTOTAL_API_KEY` secret). When Microsoft Defender or more than two other engines flag a file, it asks for up to three new scans.
+
+If the flag stays, the release is still published, and the job "Antivirus flags the Windows files" fails, so an `ops-alert` issue opens. Then:
+
+1. Open the report linked in the run's summary and see which engines flag which file.
+2. Check that the file is the one the run built: `gh attestation verify <file> --repo rustyardorg/rustyard`.
+3. Send it to the vendor as a false alarm. For Microsoft Defender, use [its submission page](https://www.microsoft.com/en-us/wdsi/filesubmission).
+
+If the file is not the one the run built, take the release down.
+
+The issue closes once a later release passes. A scan that does not finish in time, or a missing secret, is only a warning.
+
 ## Linux packages
 
 `cargo xtask packages <tag> <target> <program> <out dir>` ([`crates/xtask/src/packages.rs`](../crates/xtask/src/packages.rs)) stages the program and a changelog in `target/nfpm/` and runs nFPM for both formats. It uses `nfpm` from PATH, or downloads the pinned version and checks its SHA-256. On a system other than Linux, install nFPM first. To change nFPM's version, change `NFPM_VERSION` and both checksums together.

@@ -168,3 +168,4 @@ jobs:
       AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}

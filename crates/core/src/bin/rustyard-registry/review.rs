@@ -1085,9 +1085,13 @@ impl VirusTotal {
     }
 
     pub fn for_a_review() -> Option<VirusTotal> {
+        VirusTotal::with_limits(REVIEW_REQUESTS, REVIEW_TIME)
+    }
+
+    pub fn with_limits(requests: u32, time: Duration) -> Option<VirusTotal> {
         VirusTotal::from_env().map(|vt| VirusTotal {
-            requests_left: Some(REVIEW_REQUESTS),
-            until: Some(Instant::now() + REVIEW_TIME),
+            requests_left: Some(requests),
+            until: Some(Instant::now() + time),
             ..vt
         })
     }

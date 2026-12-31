@@ -34,6 +34,8 @@ on:
         required: false
       SIGNPATH_API_TOKEN:
         required: false
+      VIRUSTOTAL_API_KEY:
+        required: false
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
@@ -321,9 +323,59 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/* --clobber
 
+  # Asks VirusTotal about the Windows files while the release is still a
+  # draft, and again when an engine flags one: such flags are often mistakes
+  # that a new scan takes back. A flag that stays does not hold the release
+  # up. The antivirus job then fails the run after it is published, so that
+  # Ops alert opens an issue. No step here can stop a release either.
+  scan:
+    name: Scan the Windows files
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      # GitHub shows a draft release only to a token that can write.
+      contents: write
+    outputs:
+      flagged: ${{ steps.scan.outputs.flagged }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+      - name: Build the scanner
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          rustup toolchain install --no-self-update
+          cargo build -q -p rustyard-core --bin rustyard-registry
+      - name: Download the Windows files
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D own -p "rustyard-$TAG-*-windows-msvc.zip" -p "rustyard-$TAG-*-windows-msvc-setup.exe"
+      - name: Scan
+        id: scan
+        continue-on-error: true
+        timeout-minutes: 35
+        shell: bash
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          scanner=target/debug/rustyard-registry
+          if [ ! -x "$scanner" ] || ! ls own/*.exe own/*.zip > /dev/null; then
+            echo "::warning::The Windows files of $TAG were not scanned: the scanner or the files are missing."
+            exit 0
+          fi
+          if ! "$scanner" scan-files own/*.exe own/*.zip | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "flagged=true" >> "$GITHUB_OUTPUT"
+          fi
+
   publish:
     name: Publish release
-    needs: [build, macos-app, windows]
+    needs: [build, macos-app, windows, scan]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -380,6 +432,19 @@ jobs:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         if: env.GH_TOKEN != '' && steps.publish.outputs.newest == 'true'
         run: gh workflow run update-cask.yml -R rustyardorg/homebrew-tap
+
+  antivirus:
+    name: Antivirus flags the Windows files
+    needs: [scan, publish]
+    if: needs.scan.outputs.flagged == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say what to do
+        run: |
+          echo "::error::Antivirus engines flag the Windows files of $TAG; the summary of the scan job names them. $TAG is published. If Microsoft Defender is one of them, send the files to https://www.microsoft.com/en-us/wdsi/filesubmission (packaging/README.md, Antivirus scan)."
+          exit 1
 
   # install.sh installs the latest release, so this tests only a release
   # that is the latest.

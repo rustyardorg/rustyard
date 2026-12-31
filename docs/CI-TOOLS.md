@@ -112,6 +112,14 @@ rustyard-registry objections <pull-request> <head-commit>
 
 Fails, and says why, when a pull request must not merge without a maintainer: it is closed or a draft, has a newer commit than `<head-commit>`, does not go into `main`, has the label `hold`, `blocked` or `waiting on author`, a person ever added `waiting on author`, a person took the `merge` label off, or a review asks for changes. Needs `gh` signed in.
 
+### `scan-files`
+
+```
+rustyard-registry scan-files <file>...
+```
+
+Has VirusTotal scan files on this computer, uploading those it does not know, and prints a Markdown table of the results. Needs `VIRUSTOTAL_API_KEY`; without it, or when a scan does not finish, it only warns. When Microsoft Defender or more than two other engines flag a file, it asks for up to three new scans, and fails if the flag stays. A release runs it on its own Windows files.
+
 ### `published-file`
 
 ```
