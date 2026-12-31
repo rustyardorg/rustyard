@@ -14,7 +14,13 @@ const ADDRESS = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]*)\/(
 const PHONE = /\.(?:apk|aab|ipa)$/i;
 const BESIDE = /\.(?:idsig|sig|asc|minisig|sha\d+|md5|txt|json|ya?ml)$/i;
 
-const qualifies = ({ percent, rank }) => percent >= MIN_PERCENT && [1, 2].includes(rank);
+const leads = ({ rank }) => [1, 2].includes(rank);
+const qualifies = (share) => share.percent >= MIN_PERCENT && leads(share);
+
+/** The first of these languages the text says something is written in. */
+function saysItIsWrittenIn(text, names) {
+  return names.find((name) => new RegExp(`\\b(?:written|built|made|coded|developed|implemented)(?: \\w+)? (?:in|with) (?:[\\w'’]+ )?\\W*${name}\\b`, "i").test(text));
+}
 
 /** What stops a listing of this repository now, in the words the person who suggested it reads. */
 function reasons(repo) {
@@ -30,7 +36,11 @@ function reasons(repo) {
   if (!repo.license) found.push("**License**: GitHub finds no license in the repository. It needs a `LICENSE` file with an open source license.");
   if (repo.license === "NOASSERTION") found.push("**License**: GitHub does not recognise the license. The unchanged text of an open source license in `LICENSE` solves that.");
   const shares = [{ name: RUST, percent: repo.rustPercent, rank: repo.rustRank }, ...(repo.otherLanguages ?? [])];
-  if (!shares.some(qualifies)) {
+  if (repo.toConfirm) {
+    const { name, percent } = repo.toConfirm;
+    const seen = percent ? `${percent}% of the code is ${name}` : `the project says it is written in ${name}, which GitHub counts as Rust`;
+    found.push(`**${name}**: ${seen}. Rustyard lists ${name} apps, and a maintainer confirms each one first.`);
+  } else if (!shares.some(qualifies)) {
     const { name, percent } = shares.reduce((most, share) => (share.percent > most.percent ? share : most));
     found.push(
       `**${name}**: ${percent}% of the code is ${name}. A listing needs ${MIN_PERCENT}%, with ${name} as the largest or second largest language. Zig and Blood count the same way. Rattle apps can be listed too: comment here if this is one.`,
@@ -91,6 +101,11 @@ async function sourceFiles(github, at, branch) {
   return tree.filter((entry) => entry.type === "blob");
 }
 
+async function ownWords(github, at, description) {
+  const readme = await github.rest.repos.getReadme({ ...at, mediaType: { format: "raw" } }).then((r) => r.data, missing);
+  return `${description ?? ""}\n${readme ?? ""}`;
+}
+
 async function lookUp(github, where, languages) {
   const data = await github.rest.repos.get(where).then((r) => r.data, missing);
   if (!data) return null;
@@ -99,7 +114,17 @@ async function lookUp(github, where, languages) {
   const { data: sizes } = await github.rest.repos.listLanguages(at);
   const rust = measure({ name: RUST }, sizes);
   const others = qualifies(rust) ? [] : languages;
+  const unconfirmed = languages.filter((l) => l.needsConfirmation);
   const files = others.some((l) => l.extensions.length > 0 && !(l.name in sizes)) ? await sourceFiles(github, at, data.default_branch) : [];
+  const measured = others.filter((l) => !l.needsConfirmation).map((l) => measure(l, sizes, files));
+  let toConfirm = null;
+  if (qualifies(rust)) {
+    const countedAsRust = unconfirmed.filter((l) => l.github.includes(RUST)).map((l) => l.name);
+    const name = countedAsRust.length > 0 && saysItIsWrittenIn(await ownWords(github, at, data.description), countedAsRust);
+    if (name) toConfirm = { name };
+  } else if (!measured.some(qualifies)) {
+    toConfirm = unconfirmed.map(({ name, extensions }) => measure({ name, extensions }, sizes, files)).find(leads) ?? null;
+  }
   return {
     fullName: data.full_name,
     archived: data.archived,
@@ -107,7 +132,8 @@ async function lookUp(github, where, languages) {
     license: data.license?.spdx_id ?? null,
     rustPercent: rust.percent,
     rustRank: rust.rank,
-    otherLanguages: others.map((l) => measure(l, sizes, files)),
+    otherLanguages: measured,
+    toConfirm,
     release: release && { files: release.assets.map((a) => a.name) },
   };
 }
@@ -169,17 +195,20 @@ function listedIn(folder) {
   return new Set(found.filter(Boolean));
 }
 
-function measuredLanguages(file) {
+function listedLanguages(file) {
   const { readFileSync } = require("node:fs");
-  return readFileSync(file, "utf8").split(/^\[\[language\]\]$/m).slice(1)
-    .filter((section) => !/^confirmed\s*=/m.test(section))
-    .map((section) => {
-      const list = (key) => JSON.parse(section.match(new RegExp(`^${key}\\s*=\\s*(\\[[^\\]]*\\])`, "m"))?.[1] ?? "[]");
-      return { name: section.match(/^name\s*=\s*"([^"]+)"/m)[1], github: list("github"), extensions: list("extensions") };
-    });
+  return readFileSync(file, "utf8").split(/^\[\[language\]\]$/m).slice(1).map((section) => {
+    const list = (key) => JSON.parse(section.match(new RegExp(`^${key}\\s*=\\s*(\\[[^\\]]*\\])`, "m"))?.[1] ?? "[]");
+    return {
+      name: section.match(/^name\s*=\s*"([^"]+)"/m)[1],
+      github: list("github"),
+      extensions: list("extensions"),
+      needsConfirmation: /^confirmed\s*=/m.test(section),
+    };
+  });
 }
 
-module.exports = { reasons, comment, address, listedIn, measuredLanguages, measure, run, WAITS, READY };
+module.exports = { reasons, comment, address, listedIn, listedLanguages, measure, saysItIsWrittenIn, run, WAITS, READY };
 
 if (require.main === module) {
   process.stdout.write(JSON.stringify(reasons(JSON.parse(require("node:fs").readFileSync(0, "utf8")))));

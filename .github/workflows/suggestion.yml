@@ -47,7 +47,7 @@ jobs:
         with:
           script: |
             const root = process.env.GITHUB_WORKSPACE;
-            const { listedIn, measuredLanguages, run } = require(`${root}/.github/triage/suggestion.cjs`);
+            const { listedIn, listedLanguages, run } = require(`${root}/.github/triage/suggestion.cjs`);
             const listed = listedIn(`${root}/registry/apps`);
-            const languages = measuredLanguages(`${root}/registry/languages.toml`);
+            const languages = listedLanguages(`${root}/registry/languages.toml`);
             await run({ github, context, core, listed, languages, dryRun: process.env.DRY_RUN === "true" });

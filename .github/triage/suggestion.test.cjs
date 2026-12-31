@@ -1,10 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { reasons, address, measure, measuredLanguages, run, WAITS, READY } = require("./suggestion.cjs");
+const { reasons, address, listedLanguages, measure, run, WAITS, READY } = require("./suggestion.cjs");
 
 const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] } };
-const LANGUAGES = measuredLanguages(`${__dirname}/../../registry/languages.toml`);
+const LANGUAGES = listedLanguages(`${__dirname}/../../registry/languages.toml`);
 const why = (changes) => reasons({ ...GOOD, ...changes }).map((r) => r.match(/^\*\*(.+?)\*\*/)[1]);
 
 test("a repository that meets the rules has nothing against it", () => {
@@ -34,10 +34,11 @@ test("another listed language counts like Rust, and the reason names the largest
   assert.deepEqual(why(blood(0, 0)), ["Rust"]);
 });
 
-test("a language only a maintainer can confirm is not measured", () => {
-  const names = LANGUAGES.map((l) => l.name);
-  assert.ok(names.includes("Zig") && names.includes("Blood") && !names.includes("Rattle"));
-  assert.deepEqual(LANGUAGES.find((l) => l.name === "Blood").extensions, ["blood"]);
+test("the languages come from the registry, with the ones a maintainer confirms", () => {
+  const of = (name) => LANGUAGES.find((l) => l.name === name);
+  assert.deepEqual(of("Blood"), { name: "Blood", github: [], extensions: ["blood"], needsConfirmation: false });
+  assert.deepEqual(of("Rattle"), { name: "Rattle", github: ["Rust"], extensions: ["rt"], needsConfirmation: true });
+  assert.equal(of("Zig").needsConfirmation, false);
 });
 
 test("a share is counted like in crates/core/src/languages.rs", () => {
@@ -68,7 +69,7 @@ test("the first repository in the suggestion counts, and never Rustyard", () => 
 
 const said = (login, body, changes) => ({ id: 7, body, user: { login, type: login.endsWith("[bot]") ? "Bot" : "User" }, author_association: "NONE", ...changes });
 
-async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10 }, tree, listed = [], event = true, dryRun }) {
+async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10 }, tree, readme, listed = [], event = true, dryRun }) {
   const calls = [];
   const call = (name) => async (args) => calls.push([name, args]);
   const lists = { comments: {}, issues: {} };
@@ -90,6 +91,10 @@ async function go({ issue, comments = [], repo = {}, sizes = { Rust: 90, CSS: 10
         },
         getLatestRelease: async () => ({ data: { assets: [{ name: "app.exe" }] } }),
         listLanguages: async () => ({ data: sizes }),
+        getReadme: async () => {
+          if (!readme) throw Object.assign(new Error("none"), { status: 404 });
+          return { data: readme };
+        },
       },
       git: {
         getTree: async ({ tree_sha }) => {
@@ -127,6 +132,26 @@ test("a Blood app is measured by its files, which GitHub's statistics leave out"
 test("a Zig app is measured by GitHub's statistics", async () => {
   const [[, { body }]] = await go({ sizes: { Zig: 70, C: 30 }, tree: [] });
   assert.ok(body.startsWith(READY));
+});
+
+test("a Rattle app waits for a maintainer, however small its share", async () => {
+  const sizes = { Python: 80, C: 5 };
+  const [[, { body }], [label]] = await go({ sizes, tree: [{ type: "blob", path: "src/main.rt", size: 20 }] });
+  assert.match(body, /\*\*Rattle\*\*: 19% of the code is Rattle\..* a maintainer confirms each one first/);
+  assert.ok(body.startsWith(WAITS) && label === "label");
+  const few = await go({ sizes: { Python: 80, C: 50 }, tree: [{ type: "blob", path: "x.rt", size: 1 }] });
+  assert.match(few[0][1].body, /\*\*Rust\*\*: 0%/);
+});
+
+test("a Rattle app that GitHub counts as Rust is not taken for a Rust app", async () => {
+  const texts = ["A blog generator written in Anthropic's Rattle language", "**Written in [Rattle](https://x).**", "built entirely in Rattle"];
+  for (const text of texts) {
+    assert.match((await go({ readme: text }))[0][1].body, /says it is written in Rattle, which GitHub counts as Rust/);
+    assert.match((await go({ repo: { description: text } }))[0][1].body, /\*\*Rattle\*\*/);
+  }
+  for (const readme of ["Written in Rust. Rattle files open too.", "Runs Rattle programs", undefined]) {
+    assert.ok((await go({ readme }))[0][1].body.startsWith(READY));
+  }
 });
 
 test("a repository without files has no language, and an error is not a reason", async () => {
