@@ -121,4 +121,4 @@ async function run({ github, context, core, turns, dryRun = false }) {
   }
 }
 
-module.exports = { plain, render, run };
+module.exports = { plain, link, render, run };

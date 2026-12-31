@@ -8,6 +8,7 @@ const MALWARE_STATUS = "Malware check";
 const CHECKS_STATUS = "Checks passed";
 const OWN_CHECKS = "All checks passed. This pull request changes the workflows that check it";
 const READY = "ready to review or merge";
+const WAITS_FOR_CHECK = "the New app check goes on by itself";
 
 const QUERY = `query($owner: String!, $repo: String!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -131,7 +132,7 @@ function turn(pr) {
   if (pr.stacked) return { label: BLOCKED, why: "builds on another pull request" };
   if (pr.checks.some((c) => c.running)) return null;
   const app = appCheck(pr);
-  if (app.waits && !pr.checks.some((c) => c.failed)) return { label: BLOCKED, why: "the New app check goes on by itself" };
+  if (app.waits && !pr.checks.some((c) => c.failed)) return { label: BLOCKED, why: WAITS_FOR_CHECK };
   if (authorSpokeLast(pr)) return { label: MAINTAINER, why: "the author answered" };
 
   const fixer = pr.botAuthor ? MAINTAINER : AUTHOR;
@@ -178,4 +179,4 @@ async function run({ github, context, core, dryRun = false }) {
   return turns;
 }
 
-module.exports = { turn, latestChecks, appCheck, run, MAINTAINER, READY, CHECKS_STATUS, MALWARE_STATUS, OWN_CHECKS };
+module.exports = { turn, latestChecks, appCheck, run, MAINTAINER, READY, WAITS_FOR_CHECK, CHECKS_STATUS, MALWARE_STATUS, OWN_CHECKS };

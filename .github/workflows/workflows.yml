@@ -4,10 +4,10 @@ name: Workflows
 # pinned commits current.
 on:
   pull_request:
-    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml"]
+    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml", registry/languages.toml, crates/core/tests/language-shares.json]
   push:
     branches: [main]
-    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml"]
+    paths: [".github/workflows/**", ".github/triage/**", ".github/zizmor.yml", registry/languages.toml, crates/core/tests/language-shares.json]
 
 permissions:
   contents: read
@@ -52,10 +52,10 @@ jobs:
           min-severity: medium
 
   turn:
-    name: Turn labels
+    name: Triage scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: node --test .github/triage/turn.test.cjs
+      - run: node --test .github/triage/*.test.cjs

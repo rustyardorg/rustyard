@@ -7,6 +7,7 @@ const TITLE = /^\s*app suggestion\b/i;
 const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 const BOT = "github-actions[bot]";
 const BLOCKED = "blocked";
+const CONFIRMS = "a maintainer confirms each one first";
 const RUST = "Rust";
 const MIN_PERCENT = 30;
 const EMPTY_REPOSITORY = 409;
@@ -39,7 +40,7 @@ function reasons(repo) {
   if (repo.toConfirm) {
     const { name, percent } = repo.toConfirm;
     const seen = percent ? `${percent}% of the code is ${name}` : `the project says it is written in ${name}, which GitHub counts as Rust`;
-    found.push(`**${name}**: ${seen}. Rustyard lists ${name} apps, and a maintainer confirms each one first.`);
+    found.push(`**${name}**: ${seen}. Rustyard lists ${name} apps, and ${CONFIRMS}.`);
   } else if (!shares.some(qualifies)) {
     const { name, percent } = shares.reduce((most, share) => (share.percent > most.percent ? share : most));
     found.push(
@@ -208,7 +209,10 @@ function listedLanguages(file) {
   });
 }
 
-module.exports = { reasons, comment, address, listedIn, listedLanguages, measure, saysItIsWrittenIn, run, WAITS, READY };
+module.exports = {
+  reasons, comment, address, listedIn, listedLanguages, measure, qualifies, saysItIsWrittenIn, run,
+  MARK, WAITS, READY, TITLE, TEAM, CONFIRMS,
+};
 
 if (require.main === module) {
   process.stdout.write(JSON.stringify(reasons(JSON.parse(require("node:fs").readFileSync(0, "utf8")))));

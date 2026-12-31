@@ -427,6 +427,8 @@ The Whose turn workflow sets it after each check and comment and on a schedule, 
 
 The same workflow keeps the issue **Maintainer summary** up to date. It lists what is ready to merge (app listings after a day, because [the job](#the-maintainers-jobs) merges them first), what needs a decision and why, which pull requests have a run that waits for approval, workflows that fail on `main`, open registry alerts, app suggestions without a pull request, and what has waited longest. Start there. Nobody needs to edit or close it.
 
+It also opens one `ops-alert` issue, **Suggestions and pull requests that do not add up**, when our own checks contradict each other or something stops without saying so: a suggestion called ready that has no pull request after two days, or whose pull request fails, a repository that says it is written in a listed language the check did not find, a Rattle app that a maintainer has to confirm, an answer to the check nobody has replied to, or a pull request whose checks have not finished in two days. The rules are in `.github/triage/audit.cjs`. The issue closes itself.
+
 Triage also gives a pull request that adds an app one star band (`0-100 stars`, `100-1k stars`, `1k-10k stars` or `10k+ stars`): the band of the least-starred app it adds. The other labels a maintainer uses are `merge`, `hold` and `recheck`, described below.
 
 A maintainer who asks for changes adds `waiting on author`. It comes off when the contributor pushes or comments. A comment from anyone outside the team, such as the person who suggested an app a maintainer added, hands the turn back to the maintainers. While it is on, the check's re-runs leave it in place.

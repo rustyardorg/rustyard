@@ -308,6 +308,26 @@ confirmed = ["bob", "rattlesql"]
         assert_eq!(counted_by_github, langs(&[("Rattle", 80)]));
     }
 
+    #[derive(Deserialize)]
+    struct SharedCase {
+        why: String,
+        language: Language,
+        sizes: BTreeMap<String, u64>,
+        files: Vec<(String, u64)>,
+        percent: Option<u8>,
+        listed: bool,
+    }
+
+    #[test]
+    fn the_app_suggestions_check_and_the_registry_agree_on_a_share() {
+        let cases: Vec<SharedCase> = serde_json::from_str(include_str!("../tests/language-shares.json")).unwrap();
+        for case in cases {
+            let share = case.language.share(&case.language.tally(case.sizes, &case.files));
+            assert_eq!(share.is_ok(), case.listed, "{}", case.why);
+            assert_eq!(share.ok().map(|(percent, _)| percent), case.percent, "{}", case.why);
+        }
+    }
+
     #[test]
     fn a_languages_file_with_a_mistake_is_refused() {
         for (from, to, why) in [

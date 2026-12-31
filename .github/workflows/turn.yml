@@ -2,7 +2,9 @@ name: Whose turn
 
 # Keeps one label on every open pull request that says who it waits on, and
 # the "Maintainer summary" issue, which lists what needs a maintainer
-# (CONTRIBUTING.md#maintainers). It runs main's code only, and reads pull
+# (CONTRIBUTING.md#maintainers). It also opens an issue when a suggestion or a
+# pull request is stuck, or the checks contradict each other
+# (.github/triage/audit.cjs). It runs main's code only, and reads pull
 # requests through the API, so the write token is safe for ones from forks.
 #
 # Checks passed ends after each workflow of a pull request, so this one listens
@@ -46,7 +48,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/triage
+          sparse-checkout: |
+            .github/triage
+            registry/apps
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -54,3 +58,7 @@ jobs:
             const triage = `${process.env.GITHUB_WORKSPACE}/.github/triage`;
             const turns = await require(`${triage}/turn.cjs`).run({ github, context, core });
             await require(`${triage}/summary.cjs`).run({ github, context, core, turns });
+            const { listedIn, listedLanguages } = require(`${triage}/suggestion.cjs`);
+            const registry = `${process.env.GITHUB_WORKSPACE}/registry`;
+            const languages = listedLanguages(`${registry}/languages.toml`).map((l) => l.name);
+            await require(`${triage}/audit.cjs`).run({ github, context, core, turns, listed: listedIn(`${registry}/apps`), languages });

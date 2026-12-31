@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { reasons, address, listedLanguages, measure, run, WAITS, READY } = require("./suggestion.cjs");
+const { reasons, address, listedLanguages, measure, qualifies, run, WAITS, READY } = require("./suggestion.cjs");
 
 const GOOD = { fullName: "ann/app", archived: false, fork: false, license: "MIT", rustPercent: 90, rustRank: 1, release: { files: ["app.exe"] } };
 const LANGUAGES = listedLanguages(`${__dirname}/../../registry/languages.toml`);
@@ -41,14 +41,13 @@ test("the languages come from the registry, with the ones a maintainer confirms"
   assert.equal(of("Zig").needsConfirmation, false);
 });
 
-test("a share is counted like in crates/core/src/languages.rs", () => {
-  const rattle = { name: "Rattle", github: ["Rust"], extensions: ["rt"] };
-  const files = [{ path: "src/main.rt", size: 60 }, { path: "a.rtf", size: 500 }, { path: "rt", size: 500 }];
-  assert.deepEqual(measure(rattle, { Rust: 20, Python: 20 }, files), { name: "Rattle", percent: 80, rank: 1 });
-  assert.deepEqual(measure(rattle, { Rattle: 60, Rust: 20 }, files), { name: "Rattle", percent: 100, rank: 1 });
-  assert.deepEqual(measure({ name: "Rust" }, { Go: 40, TypeScript: 31, Rust: 30 }), { name: "Rust", percent: 29, rank: 3 });
-  assert.deepEqual(measure({ name: "Rust" }, {}), { name: "Rust", percent: 0, rank: 0 });
-});
+for (const { why: name, language, sizes, files, percent, listed } of require("../../crates/core/tests/language-shares.json")) {
+  test(`like the registry's own check: ${name}`, () => {
+    const share = measure(language, sizes, files.map(([path, size]) => ({ path, size })));
+    assert.equal(qualifies(share), listed);
+    if (listed) assert.equal(share.percent, percent);
+  });
+}
 
 test("a release with only phone files is a phone app", () => {
   assert.deepEqual(why({ release: { files: ["flow.apk", "flow.apk.sha256"] } }), ["Phone app"]);

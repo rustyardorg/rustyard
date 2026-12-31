@@ -1,0 +1,74 @@
+[
+  {
+    "why": "a file extension GitHub's statistics leave out is counted",
+    "language": { "name": "Blood", "about": "x", "extensions": ["blood"] },
+    "sizes": { "Python": 40, "C": 25 },
+    "files": [["src/app.blood", 400], ["notes.bloody", 900], ["blood", 900]],
+    "percent": 86,
+    "listed": true
+  },
+  {
+    "why": "files are not counted twice once GitHub knows the language",
+    "language": { "name": "Blood", "about": "x", "extensions": ["blood"] },
+    "sizes": { "Blood": 20, "C": 80 },
+    "files": [["src/app.blood", 400]],
+    "percent": null,
+    "listed": false
+  },
+  {
+    "why": "GitHub's own number is enough for a language it knows",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": { "Zig": 70, "C": 30 },
+    "files": [],
+    "percent": 70,
+    "listed": true
+  },
+  {
+    "why": "another name GitHub uses counts as the language",
+    "language": { "name": "Rattle", "about": "x", "github": ["Rust"], "extensions": ["rt"] },
+    "sizes": { "Rust": 20, "Python": 20 },
+    "files": [["src/main.rt", 60]],
+    "percent": 80,
+    "listed": true
+  },
+  {
+    "why": "30 percent as the second largest language is enough",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": { "Zig": 30, "C": 70 },
+    "files": [],
+    "percent": 30,
+    "listed": true
+  },
+  {
+    "why": "29.9 percent is rounded down and is not enough",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": { "Zig": 299, "C": 701 },
+    "files": [],
+    "percent": null,
+    "listed": false
+  },
+  {
+    "why": "the third largest language is not enough",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": { "Zig": 32, "C": 34, "Go": 34 },
+    "files": [],
+    "percent": null,
+    "listed": false
+  },
+  {
+    "why": "a language as large as another is not behind it",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": { "Zig": 33, "C": 33, "Go": 34 },
+    "files": [],
+    "percent": 33,
+    "listed": true
+  },
+  {
+    "why": "a repository without code has no language",
+    "language": { "name": "Zig", "about": "x" },
+    "sizes": {},
+    "files": [],
+    "percent": null,
+    "listed": false
+  }
+]

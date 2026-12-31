@@ -140,4 +140,4 @@ async function run({ github, context, core, rules = readAll(), now = Date.now() 
   await sync({ github, repo, core, open, title: "The registry index is old", body: indexBody(registry, now) });
 }
 
-module.exports = { newestResult, draftsBody, indexBody, failingBody, sync, watched, run };
+module.exports = { newestResult, draftsBody, indexBody, failingBody, sync, watched, run, LABEL };
