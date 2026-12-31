@@ -1,0 +1,30 @@
+name = "Mostik"
+repository = "https://github.com/mostik-dev/Mostik"
+description = "Unofficial Yandex Telemost desktop client for Linux, Windows and macOS, with chats, threads, files, search and calls."
+category = "social"
+alternatives_to = [
+  { name = "yandex-telemost", relation = "partial",
+    notes = "An unofficial desktop client for Yandex Telemost chats: channels, groups, direct messages, threads, reactions, files, search and plugins, with calls in a separate window. Missing: calls inside its own window without a Chromium-based browser installed, and Intel macOS builds. It uses Telemost's undocumented web protocol, so changes at Yandex can break it, and using an unofficial client may put your account at risk. Keep the official web app if you need calls without another browser or cannot risk your account. Compared from the project's documentation, not by running it.",
+    compared_on = "linux",
+    checked = "2026-12-24" },
+]
+unofficial = "Yandex Telemost"
+icon = "https://raw.githubusercontent.com/mostik-dev/Mostik/HEAD/app/src-tauri/icons/128x128@2x.png"
+binaries = ["mostik"]
+gui = true
+keywords = ["Телемост", "team chat", "messaging", "meetings", "Tauri"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Mostik_windows_x64-setup.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Mostik_macos_aarch64.dmg"
+arches = ["aarch64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Mostik_linux_amd64.AppImage"
+arches = ["x86_64"]
