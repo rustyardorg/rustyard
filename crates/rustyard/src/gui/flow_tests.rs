@@ -426,6 +426,31 @@ fn my_apps_view(app: &Rustyard) -> (usize, BTreeSet<String>) {
     (frame["inputs"].as_array().unwrap().len(), labels.collect())
 }
 
+fn my_apps_height(app: &Rustyard) -> f32 {
+    use iced::advanced::{layout, widget::Tree};
+    let mut view = app.installed();
+    let mut tree = Tree::new(&view);
+    let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(app.page_width(), f32::INFINITY));
+    view.as_widget_mut()
+        .layout(&mut tree, &visual::software_renderer(), &limits)
+        .size()
+        .height
+}
+
+#[test]
+fn a_long_install_method_wraps_before_the_row_buttons() {
+    let (_home, mut app) = opened("long-install-method");
+    let mut row = receipt("ripgrep", &[]);
+    row.method = Method::Assisted {
+        format: Format::Installer,
+    };
+    app.receipts = vec![row];
+    app.width = 1440.0;
+    let one_line = my_apps_height(&app);
+    app.width = 1060.0;
+    assert!(my_apps_height(&app) > one_line);
+}
+
 #[test]
 fn path_check_reports_both_copies_and_can_be_repeated() {
     let (_home, mut app) = opened("path-copies");

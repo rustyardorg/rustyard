@@ -553,7 +553,6 @@ impl Rustyard {
             ]
             .size(12.5)
             .font(t.ui_font())
-            .wrapping(text::Wrapping::None)
             .style(|t: &Theme| text::Style {
                 color: Some(style::muted(t)),
             });

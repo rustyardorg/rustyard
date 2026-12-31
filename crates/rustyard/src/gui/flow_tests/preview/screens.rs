@@ -137,6 +137,10 @@ impl Run {
                 self.send(app, Message::Nav(Page::Apps))?;
                 app.receipts = vec![receipt("ripgrep", &[]), receipt("bat", &[])];
                 if screen == Screen::Updates {
+                    app.receipts[0].method = Method::Assisted {
+                        format: Format::Installer,
+                    };
+                    app.config.auto_update = ["ripgrep".to_string()].into();
                     app.pending = vec![install::Update {
                         id: "ripgrep".into(),
                         name: "ripgrep".into(),
