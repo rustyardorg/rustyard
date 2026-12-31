@@ -1,0 +1,17 @@
+name = "Vitral"
+repository = "https://github.com/1iFabi/vitral"
+category = "system"
+icon = "https://raw.githubusercontent.com/1iFabi/vitral/HEAD/docs/vitral-logo.png"
+keywords = ["desktop customization", "dynamic island", "liquid glass", "dock", "taskbar", "app launcher", "alt tab", "lyrics", "clipboard history", "wallhaven", "rice"]
+alternatives_to = [
+  { name = "taskbar", relation = "partial",
+    notes = "Replaces the taskbar with floating islands, a dock with live window previews, a search, quick settings and background app icons, on Windows 11 only. The built-in taskbar is hidden while it runs and comes back when you quit. Missing: jump lists, the Task View button and the Widgets board. The file is not code-signed, so SmartScreen may warn, and Microsoft Defender has flagged some builds. Keep the built-in taskbar if you want the stock layout or are on Windows 10. Compared from Vitral's documentation and source.",
+    compared_on = "windows",
+    checked = "2026-12-31" },
+]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "vitral-shell-*.exe"
+arches = ["x86_64"]
