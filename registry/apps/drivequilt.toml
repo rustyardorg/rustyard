@@ -1,0 +1,22 @@
+name = "DriveQuilt"
+repository = "https://github.com/Ajith-Anand-R/DriveQuilt"
+category = "system"
+gui = true
+binaries = ["drivequilt", "drivequilt-desktop"]
+keywords = ["file explorer", "versioned backup", "cloud storage", "recovery"]
+good_to_know = ["goes-online"]
+
+[install.windows]
+type = "zip"
+asset_pattern = "drivequilt-v0.1.0-x86_64-pc-windows-msvc.zip"
+arches = ["x86_64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "drivequilt-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "drivequilt-v0.1.0-aarch64-apple-darwin.tar.gz"
+arches = ["aarch64"]
