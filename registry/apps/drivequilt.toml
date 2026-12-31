@@ -2,6 +2,7 @@ name = "DriveQuilt"
 repository = "https://github.com/Ajith-Anand-R/DriveQuilt"
 category = "system"
 gui = true
+icon = "https://raw.githubusercontent.com/Ajith-Anand-R/DriveQuilt/v0.1.0/apps/desktop/assets/drivequilt-logo-dark.png"
 binaries = ["drivequilt", "drivequilt-desktop"]
 keywords = ["file explorer", "versioned backup", "cloud storage", "recovery"]
 
