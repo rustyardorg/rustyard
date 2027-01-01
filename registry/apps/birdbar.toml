@@ -1,0 +1,11 @@
+name = "BirdBar"
+repository = "https://github.com/bbirdg/BirdBar"
+alternatives_to = [{ name = "taskbar", notes = "Hides the Windows taskbar while it runs. The Windows one comes back when you close BirdBar." }]
+category = "system"
+gui = true
+keywords = ["taskbar", "start", "launcher", "alt-tab", "clipboard", "weather", "arabic"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "BirdBar-Setup.exe"
+arches = ["x86_64"]
