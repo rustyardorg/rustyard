@@ -1,0 +1,12 @@
+name = "otaripper"
+repository = "https://github.com/syedinsaf/otaripper"
+category = "system"
+keywords = ["android", "firmware", "payload", "boot", "partition", "extractor", "ota"]
+alternatives_to = [
+  { name = "payload-dumper-go", relation = "partial", notes = "Extracts partitions from payload.bin OTA packages. otaripper covers that plus Google factory image ZIPs, remote HTTP streaming, output SHA-256 verification and Qualcomm ARB checks. Keep payload-dumper-go if you only need a minimal payload.bin extractor.", compared_on = "linux", checked = "2027-01-01" },
+]
+binaries = ["otaripper"]
+
+[packages]
+winget = "syedinsaf.otaripper"
+cargo = "otaripper"

@@ -530,6 +530,7 @@ impl Rustyard {
                     }
                 }
             }
+            Message::ToggleBeyond => self.beyond_open = !self.beyond_open,
             Message::Feature(at) => {
                 let n = self.featured_apps().len().max(1);
                 self.featured = at.unwrap_or(self.featured + 1) % n;
@@ -672,6 +673,7 @@ impl Rustyard {
                 self.section = id;
                 self.shown = PAGE;
                 self.page = Page::Language;
+                self.beyond_open = true;
                 self.detail = None;
                 self.query.clear();
                 self.clear_needs();
