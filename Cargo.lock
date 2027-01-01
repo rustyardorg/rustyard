@@ -3511,7 +3511,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyard"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "clap",
  "iced",
@@ -3528,7 +3528,7 @@ dependencies = [
 
 [[package]]
 name = "rustyard-api"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "percent-encoding",
  "rustyard-core",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "rustyard-core"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "base64",
  "dirs",
@@ -3580,7 +3580,7 @@ dependencies = [
 
 [[package]]
 name = "rustyard-site-web"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "js-sys",
  "rustyard-core",

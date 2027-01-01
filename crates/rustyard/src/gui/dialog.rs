@@ -12,6 +12,25 @@ fn effect(t: I18n, choice: Choice, names: &[String], new: &str) -> String {
     }
 }
 
+fn download_summary(t: I18n, plans: &[Plan]) -> Option<String> {
+    if plans.len() < 2 {
+        return None;
+    }
+    let (bytes, unknown) = plans
+        .iter()
+        .filter(|p| !p.adopts())
+        .fold((0u128, 0usize), |(bytes, unknown), plan| match &plan.action {
+            Action::Download { size, .. } if *size > 0 => (bytes + u128::from(*size), unknown),
+            _ => (bytes, unknown + 1),
+        });
+    match (bytes, unknown) {
+        (0, 0) => None,
+        (0, _) => Some(t.dialog_download_unknown(unknown)),
+        (_, 0) => Some(t.dialog_download_total(t.file_size(bytes, false))),
+        _ => Some(t.dialog_download_partial(t.file_size(bytes, true), unknown)),
+    }
+}
+
 fn elsewhere(t: I18n, held: &[(String, String)]) -> String {
     let mut by: Vec<(&str, Vec<&str>)> = Vec::new();
     for (name, owner) in held {
@@ -133,7 +152,7 @@ impl Rustyard {
         if let Some(p) = plan {
             match &p.action {
                 Action::Download { size, .. } if *size > 0 => {
-                    push(t.common_mb(t.decimal(*size as f64 / 1_048_576.0)), muted_c);
+                    push(t.file_size(u128::from(*size), false), muted_c);
                 }
                 Action::Download { .. } => {}
                 Action::Package { manager, .. } => push(t.dialog_with_manager(manager.label()), muted_c),
@@ -214,6 +233,13 @@ impl Rustyard {
         let locale = self.locale();
         match d {
             Dialog::Shortcuts => self.shortcuts(),
+            Dialog::ClearHistory => column![
+                text(t.library_history_confirm()).size(20).font(t.semibold_font()),
+                muted(t, t.library_history_confirm_body()).size(14),
+                self.buttons(t.library_history_clear(), true),
+            ]
+            .spacing(14)
+            .into(),
             Dialog::Install {
                 plans,
                 intent,
@@ -239,7 +265,10 @@ impl Rustyard {
                     ([p], _) => t.dialog_title_verb_one(verb, version::titled(&p.name, &p.version)),
                     _ => t.dialog_title_verb_many(verb, plans.len()),
                 };
-                let mut col = column![text(title).size(20).font(t.semibold_font())].spacing(16);
+                let heading = column![text(title).size(20).font(t.semibold_font())]
+                    .push(download_summary(t, plans).map(|s| muted(t, s).size(13)))
+                    .spacing(4);
+                let mut col = column![heading].spacing(16);
                 let mut list = column![].spacing(14);
                 for (i, p) in plans.iter().enumerate() {
                     let row_ = choices.as_ref().and_then(|c| c.rows.get(i).filter(|r| r.id == p.id));

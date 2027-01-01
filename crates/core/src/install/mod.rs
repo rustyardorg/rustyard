@@ -1,3 +1,4 @@
+pub mod activity;
 mod ahead;
 #[cfg(test)]
 mod finish_tests;
@@ -326,8 +327,10 @@ pub fn execute(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed> {
     tidy(paths);
-    let download = fetch(plan, paths, progress)?;
-    complete(plan, app, host, paths, download, console, progress)
+    let download = fetch(plan, paths, progress);
+    activity::after_fetch(paths, plan, false, download, |d| {
+        complete(plan, app, host, paths, d, console, progress)
+    })
 }
 
 /// Verify what [`fetch`] downloaded for `plan` and put it in place, or let the
@@ -570,6 +573,12 @@ pub fn uninstall(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Remova
 
 /// [`uninstall`] without [`give_back_names`].
 pub fn remove(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Removal> {
+    let result = remove_files(r, paths, interactive);
+    activity::removed(paths, r, &result);
+    result
+}
+
+fn remove_files(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Removal> {
     let mut out = Removal::default();
     match &r.method {
         Method::Package { manager, package, .. } => {

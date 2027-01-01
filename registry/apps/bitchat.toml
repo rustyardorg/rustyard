@@ -1,0 +1,26 @@
+name = "BitChat"
+repository = "https://github.com/Java-Mx/bitchat-rustpy"
+description = "A decentralized, end-to-end encrypted peer-to-peer terminal messenger supporting Bluetooth LE and local Wi-Fi/LAN mesh networking without central servers or accounts."
+category = "social"
+icon = "https://raw.githubusercontent.com/Java-Mx/bitchat-rustpy/HEAD/packaging/linux/icons/hicolor/256x256/apps/bitchat.png"
+binaries = ["bitchat"]
+keywords = ["chat", "p2p", "tui", "ble", "offline", "privacy", "noise", "e2ee", "ratatui", "cli", "messaging"]
+
+[packages]
+winget = "Java-Mx.BitChat"
+
+[install.windows]
+type = "zip"
+asset_pattern = "BitChat-*-windows-x64.zip"
+arches = ["x86_64"]
+emulation = false
+
+[install.linux]
+type = "appimage"
+asset_pattern = "BitChat-*-x86_64.AppImage"
+arches = ["x86_64"]
+
+[install.macos]
+type = "tar.gz"
+asset_pattern = "BitChat-*-macos-arm64.tar.gz"
+arches = ["aarch64"]

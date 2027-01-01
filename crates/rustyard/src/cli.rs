@@ -579,7 +579,7 @@ fn update_each(ctx: &Ctx, jobs: &[(Plan, &registry::App)], failed: &mut Failed) 
     install::fetch_ahead(&plans, &ctx.paths, report, |i, download| {
         let (plan, app) = &jobs[i];
         meter().hold(&mut std::io::stderr());
-        let done = download.and_then(|d| {
+        let done = install::activity::after_fetch(&ctx.paths, plan, false, download, |d| {
             if jobs.len() > 1 {
                 say!("{}", version::titled(&plan.name, &plan.version));
             }
@@ -1439,7 +1439,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 |_| |_| {},
                 |i, download| {
                     let (plan, app) = &ready[i];
-                    let done = download.and_then(|d| {
+                    let done = install::activity::after_fetch(&ctx.paths, plan, true, download, |d| {
                         install::complete(
                             plan,
                             app,

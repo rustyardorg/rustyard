@@ -466,6 +466,51 @@ fn pausing_scheduled_updates_leaves_manual_updates_available() {
 }
 
 #[test]
+fn app_history_tracks_executed_updates_and_removals_across_cli_runs() {
+    use rustyard_core::install::activity::{self, Operation, Outcome};
+    let home = home_with_a_download("app-history", false);
+    let paths = rustyard_core::paths::Paths::under(home.0.clone());
+    home.write("receipts/eza.toml", &receipt("eza", "cargo"));
+    let out = home.run(&["update", "eza"]);
+    assert!(!out.status.success());
+    assert!(activity::read(&paths).unwrap().is_empty());
+    let out = home.run(&["update", "eza", "--yes"]);
+    assert!(out.status.success(), "{}", said(&out));
+    let updated = rustyard_core::receipts::load(&paths, "eza").unwrap();
+
+    let mut index: Value = serde_json::from_str(&registry_with_a_download()).unwrap();
+    for asset in index["apps"][0]["meta"]["assets"].as_array_mut().unwrap() {
+        asset["digest"] = json!(format!("sha256:{}", "a".repeat(64)));
+    }
+    home.write("cache/index.json", &index.to_string());
+    home.write("config.toml", &format!("{OFFLINE}auto_update = [\"eza\"]\n"));
+    let managed = receipt("eza", "cargo");
+    let prefix = managed.split("[method]").next().unwrap();
+    home.write(
+        "receipts/eza.toml",
+        &format!("{prefix}[method]\ntype = \"managed\"\nformat = \"zip\"\n"),
+    );
+    home.write("staging", "");
+    let out = home.run(&["update", "--auto"]);
+    assert!(!out.status.success(), "{}", said(&out));
+    let out = home.run(&["uninstall", "eza", "--yes"]);
+    assert!(out.status.success(), "{}", said(&out));
+
+    let events = activity::read(&paths).unwrap();
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(events.iter().all(|e| e.id == "eza" && e.at > 0));
+    assert_eq!(events[0].operation, Operation::Remove);
+    assert_eq!(events[0].outcome, Outcome::Done);
+    assert_eq!(events[1].operation, Operation::AutomaticUpdate);
+    assert_eq!(events[1].outcome, Outcome::DownloadFailed);
+    assert_eq!(events[1].after, None);
+    assert_eq!(events[2].operation, Operation::Update);
+    assert_eq!(events[2].before.as_deref(), Some("0.1.0"));
+    assert_eq!(events[2].after.as_deref(), Some(updated.version.as_str()));
+    assert!(!home.read("activity.json").contains("staging"));
+}
+
+#[test]
 fn an_unattended_update_leaves_a_package_managers_app_to_the_user() {
     let home = Home::new("update-auto", "cargo");
     home.takeover("cargo");

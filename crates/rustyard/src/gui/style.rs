@@ -567,6 +567,55 @@ pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+pub fn split(theme: &Theme) -> container::Style {
+    let f = forge(theme);
+    container::Style {
+        background: Some(f.paper.into()),
+        border: Border {
+            color: f.edge,
+            width: 1.0,
+            radius: RADIUS.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+pub fn split_line(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(forge(theme).edge.into()),
+        ..container::Style::default()
+    }
+}
+
+pub fn split_start(theme: &Theme, status: button::Status) -> button::Style {
+    split_part(theme, status, iced::border::left(RADIUS - 1.0))
+}
+
+pub fn split_end(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let radius = iced::border::right(RADIUS - 1.0);
+        if !on {
+            return split_part(theme, status, radius);
+        }
+        let mut style = primary(theme, status);
+        style.border.radius = radius;
+        style.shadow = Shadow::default();
+        style
+    }
+}
+
+fn split_part(theme: &Theme, status: button::Status, radius: iced::border::Radius) -> button::Style {
+    let f = forge(theme);
+    let (fill, ink) = match status {
+        button::Status::Disabled => (None, f.meta),
+        s if hovered(s) => (Some(f.hover), theme.palette().text),
+        _ => (None, theme.palette().text),
+    };
+    let mut style = plain(fill, ink, None);
+    style.border.radius = radius;
+    style
+}
+
 pub fn danger(theme: &Theme, status: button::Status) -> button::Style {
     let f = forge(theme);
     let c = theme.palette().danger;

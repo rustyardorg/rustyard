@@ -39,6 +39,10 @@ Press `F1` in the desktop app or open **Settings → Keyboard shortcuts** to see
 
 Search also reads features from the words, such as GPU rendering in "terminal with gpu rendering". It matches the words against the names and aliases in [`registry/features.toml`](../registry/features.toml) by fixed rules; no AI model or other service is called. What an app has comes from its [claims](../CONTRIBUTING.md#say-what-an-app-can-do), each linking the project's own page.
 
+The [local search dictionary](../crates/core/src/search/aliases.json) recognizes common category and feature names in Chinese, Japanese, Russian, Turkish, Ukrainian and Vietnamese, regardless of the interface language. For example, `терминал с вкладками` searches like `terminal with tabs`, and `без телеметрии` asks for the Telemetry-free feature. Exact application and command names keep priority.
+
+The desktop app shows how it interpreted a translated query. Choose **Require** next to a recognized feature to narrow the results. Older catalogs without feature data still match the translated words. They cannot confirm feature support.
+
 **How words are read**
 
 - Case and punctuation don't matter. A plural ending in "s" reads like its singular ("split panes", "split pane"), and a long word ending in "ing" like its stem ("gpu render").
@@ -63,6 +67,7 @@ Search also reads features from the words, such as GPU rendering in "terminal wi
 
 - **Unknown is never "no".** An app with no claim for a needed feature is left out and counted: "21 more apps have no claim yet for Vim keybindings: unknown, not missing." Asking to include them lists them after the others.
 - Several needed features must all be there, and apps that fully have them come first. At most 10 at a time.
+- In the desktop app, select one or more features in a search or category, then choose **Full support only**. Every selected feature must have a `yes` claim for your system. Partial support and plugins are excluded. The app counts unconfirmed matches separately. After turning off the filter, you can choose to show them. Removing the last selected feature resets the switch.
 - `--without` keeps apps with no claim. A feature cannot be both needed and left out.
 - A name that is not a feature is refused with the closest ids.
 - A claim limited to some systems counts only there: the app, the website and the CLI read claims for your system (or the one picked under "Works on"), the API and remote MCP server for `os`.
@@ -90,7 +95,15 @@ All three take `--json`. In `compare`, "–" means no claim yet, not that the ap
 
 In Discover, open a pack for Terminal, Git, Python or web APIs. Deselect any tools you do not want and choose **Review selection**. Rustyard skips tools it already manages or has detected on your computer. It shows the installation plan before you confirm, even for verified downloads, and keeps your existing command names.
 
+Choose **From a project**, drop a local project folder or paste its full path, then choose **Check folder**. Rustyard looks for [known file names](../crates/rustyard/assets/project-tools.json) such as `uv.lock` and `ruff.toml` in that folder only. It skips subfolders and symbolic links. The check reads no file contents, runs no project code and keeps the path local to this session. Each suggestion names the file that led to it. Only missing, available tools appear. Choose **Review selection** to see the same installation plan as for a pack.
+
 The [pack list](../crates/rustyard/assets/developer-packs.json) contains registry IDs. Each app still uses the normal installation and verification rules.
+
+## Installation basket
+
+Use the basket icon on a catalog card or **Add to basket** on an app page. Open **Basket** in the sidebar to review your selection, remove apps or clear the basket. The selection lasts until Rustyard closes.
+
+Choose **Review selection** to see a single installation plan. Rustyard skips installed and unavailable apps and keeps your existing command names. Even verified downloads need confirmation. Cancelling leaves your selection intact. Successful installations leave the basket, and failed ones stay for another attempt.
 
 ## Installation methods
 
@@ -102,6 +115,8 @@ The [pack list](../crates/rustyard/assets/developer-packs.json) contains registr
 | MSI, setup `.exe`, PKG, DEB, RPM | Verifies the download and opens the system installer | Re-runs the installer | Assisted: you remove it in system settings, which Rustyard opens on Windows |
 | WinGet, Scoop, Homebrew, Flatpak, APT, DNF, pacman | Runs the package manager (only if already installed) | Rustyard asks the same package manager to update it | Automatic |
 | cargo-binstall, Cargo | Last resort when no prebuilt download fits, and only on systems the app is made for. cargo-binstall only fetches prebuilt files; Cargo compiles from source, and the plan says so | By re-install | Automatic |
+
+Before you confirm several apps, the desktop app totals the sizes of their downloads. If a file has no listed size or a package manager will do the work, the dialog counts the unknown sizes and shows the known amount as a lower bound. Taking over an app already installed by a package manager adds no download. Installed files can take up a different amount of disk space.
 
 Rustyard never installs a package manager, and never asks you to.
 
@@ -266,7 +281,7 @@ brew install rustyardorg/tap/rustyard-cli            # Homebrew, macOS and Linux
 
 ### For AI agents
 
-`rustyard mcp` speaks the Model Context Protocol (JSON-RPC, one message per line) on stdin and stdout. Its tools are `search`, `info`, `list_features`, `resolve_features`, `compare_apps`, `list_installed`, `oxidize`, `install`, `update` and `uninstall`. Installing uses the same plan and checks as the CLI, and the same fresh look at the registry first, with more rules for agents:
+`rustyard mcp` speaks the Model Context Protocol (JSON-RPC, one message per line) on stdin and stdout. Its tools are `search`, `info`, `list_features`, `resolve_features`, `compare_apps`, `list_installed`, `oxidize`, `plan_install`, `install`, `update` and `uninstall`. [Preview an installation](MCP.md#preview-an-installation) with `plan_install` before requesting any changes. Installing uses the same plan and checks as the CLI, and the same fresh look at the registry first, with more rules for agents:
 
 - When the client can ask the user (MCP elicitation), Rustyard asks with the same facts the CLI prompt shows. Only an explicit yes counts; a declined, empty or failed answer changes nothing. Once a client says it can ask, it cannot switch that off later in the session. A client that cannot ask relies on its own approval of the tool call.
 - It refuses unverified downloads, system installers (MSI, setup `.exe`, PKG, DEB, RPM) and anything that needs administrator rights, and returns the command for the user to run.
@@ -292,6 +307,10 @@ The Worker is Rust compiled to WebAssembly: `worker/` is a thin shell around `cr
 **How new registry data reaches agents.** A registry change starts the Registry workflow, which publishes `index.json` and starts the Site workflow; that rebuilds rustyard.store, `/api/v1` included, so a pulled app disappears from every file. GitHub Pages caches files for up to 10 minutes, and the Worker checks for a new version at most every 10 minutes. It keeps its last good copy when the new one is missing, broken, too large or less than half the size. `rustyard mcp` reads the registry release directly: before every install or update, and at most hourly for searches. The records (`crates/core/src/api.rs`) carry `"schema": 1`; within a schema version fields are only added.
 
 ## Where files go
+
+Open **My apps → History** to see the last 50 app installs, updates and removals, including failed attempts. Each entry shows the time in UTC, app ID, available versions, whether the update ran automatically and the result. System installers may still need you to finish the operation. Taking over an existing app or stopping management leaves its history unchanged.
+
+The desktop app, CLI and MCP server share `activity.json` in the Rustyard data directory. It stays on this computer and omits paths, commands and error output. A busy or unavailable history file can leave gaps. **Clear history** deletes all entries after confirmation and leaves installed apps alone.
 
 In **My apps**, choose **Check sizes** to measure files installed directly by Rustyard. The total counts a file shared by hard links once, even across apps. Each app shows the size of its own files. **Largest first** sorts the list, and **Check again** refreshes the numbers. Filtering the list leaves the total for all apps in place.
 

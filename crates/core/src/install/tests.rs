@@ -751,6 +751,66 @@ fn updates_stay_with_what_installed_the_app() {
 }
 
 #[test]
+fn activity_records_actual_versions_and_keeps_private_data_out() {
+    use activity::{Operation, Outcome};
+    let dir = crate::archive::tests::temp_dir("activity-versions");
+    let paths = Paths::under(dir.clone());
+    let h = host(Os::Linux, &[Manager::Apt]);
+    let p = plan_with(&packaged(&[]), &h, &with(Manager::Apt), ALL).unwrap();
+    let mut r = receipt(Method::Managed { format: Format::Binary });
+    r.source = "https://private.invalid/download".into();
+    r.version = "1.0.0-rc.3+build".into();
+    let done = |r: &Receipt| {
+        Ok(Installed {
+            receipt: r.clone(),
+            note: Some("private output".into()),
+            still_running: None,
+        })
+    };
+    let run = |p: &Plan, r: &Receipt| activity::after_fetch(&paths, p, false, Ok(None), |_| done(r)).unwrap();
+    run(&adopt_if_present(p.clone(), ALL), &r);
+    assert!(activity::read(&paths).unwrap().is_empty());
+    run(&p, &r);
+    receipts::save(&paths, &r).unwrap();
+    r.version = "/private/path --flag".into();
+    r.method = Method::Assisted {
+        format: Format::Installer,
+    };
+    run(&p, &r);
+    let entries = activity::read(&paths).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].operation, Operation::Install);
+    assert_eq!(entries[1].after.as_deref(), Some("1.0.0-rc.3+build"));
+    assert_eq!(entries[0].operation, Operation::Update);
+    assert_eq!(entries[0].outcome, Outcome::Assisted);
+    assert_eq!(entries[0].before, entries[1].after);
+    assert_eq!(entries[0].after, None);
+    assert!(
+        !fs::read_to_string(paths.data.join("activity.json"))
+            .unwrap()
+            .contains("private")
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn history_failures_never_fail_a_removal_or_hide_the_original_error() {
+    let dir = crate::archive::tests::temp_dir("activity-offline");
+    let paths = Paths::under(dir.clone());
+    let r = receipt(Method::Managed { format: Format::Binary });
+    receipts::save(&paths, &r).unwrap();
+    fs::create_dir(paths.data.join("activity.lock")).unwrap();
+    uninstall(&r, &paths, false).unwrap();
+    assert!(receipts::load(&paths, &r.id).is_none());
+    assert!(activity::read(&paths).unwrap().is_empty());
+    let p = plan_with(&packaged(&[]), &host(Os::Linux, &[]), &Config::default(), ALL).unwrap();
+    let failure = Error::new("network unavailable");
+    let result = activity::after_fetch(&paths, &p, true, Err(failure.clone()), |_| unreachable!());
+    assert_eq!(result.unwrap_err(), failure);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn uninstall_asks_the_manager_in_the_receipt() {
     let dir = crate::archive::tests::temp_dir("pkg-remove");
     let paths = Paths::under(dir.clone());
@@ -762,6 +822,9 @@ fn uninstall_asks_the_manager_in_the_receipt() {
     receipts::save(&paths, &r).unwrap();
     let e = uninstall(&r, &paths, false).unwrap_err();
     assert!(e.0.contains("invalid package name"), "{e}");
+    let entries = activity::read(&paths).unwrap();
+    assert_eq!(entries[0].operation, activity::Operation::Remove);
+    assert_eq!(entries[0].outcome, activity::Outcome::Failed);
     assert!(
         receipts::load(&paths, "tool").is_some(),
         "a failed removal keeps the receipt"

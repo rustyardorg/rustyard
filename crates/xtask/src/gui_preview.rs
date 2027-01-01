@@ -153,6 +153,9 @@ fn failure(out: Option<&Path>, error: &str) -> Value {
             if event["error"].is_string() {
                 report["error"] = event["error"].clone();
             }
+            if let Some(manifest) = event.get("manifest") {
+                report["manifest"] = manifest.clone();
+            }
             if let Some(last) = event["last"].as_str().or_else(|| event["frame"].as_str()) {
                 let paths = frame(out, last);
                 report["last"] = json!(last);
@@ -284,7 +287,7 @@ mod tests {
         let events = out.join("events.jsonl");
         fs::write(
             &events,
-            "{\"frame\":\"start\"}\n{\"error\":\"timeout\",\"last\":\"before\"}\n",
+            "{\"frame\":\"start\"}\n{\"error\":\"timeout\",\"last\":\"before\",\"manifest\":{\"id\":\"example\"}}\n",
         )
         .unwrap();
         let report = failure(Some(&out), "test failed");
@@ -292,6 +295,7 @@ mod tests {
         fs::remove_dir(&out).unwrap();
         assert_eq!(report["ok"], false);
         assert_eq!(report["error"], "timeout");
+        assert_eq!(report["manifest"]["id"], "example");
         assert_eq!(report["last"], "before");
         assert_eq!(report["png"], json!(out.join("before.png")));
         assert_eq!(report["metadata"], json!(out.join("before.json")));

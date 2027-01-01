@@ -1,6 +1,16 @@
 use super::*;
 use iced::widget::{center, column};
 
+pub(super) const FOOTER_LINK_SIZE: f32 = 13.0;
+
+fn footer_link_padding(locale: Locale) -> u16 {
+    match locale {
+        Locale::En | Locale::ZhCn | Locale::Ja => 9,
+        Locale::Ru | Locale::Tr | Locale::Uk => 6,
+        Locale::Vi => 4,
+    }
+}
+
 fn switch_to(dark: bool, system_dark: Option<bool>) -> ThemeChoice {
     match system_dark {
         Some(system) if system != dark => ThemeChoice::System,
@@ -205,19 +215,18 @@ impl Rustyard {
             tooltip::Position::Top,
         )
         .gap(6);
-        let padding = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
-            6
-        } else {
-            9
-        };
-        let star = button(starred(t.common_star(), 13.0, t.ui_font()).height(FILL))
+        let padding = footer_link_padding(t.locale());
+        let star = button(starred(t.common_star(), FOOTER_LINK_SIZE, t.ui_font()).height(FILL))
             .height(32)
             .padding([0, padding])
             .style(style::secondary)
             .on_press(Message::Url(REPO.to_string()));
-        let discord_label = row![pixels::glyph(pixels::DISCORD, 1.0), t.text(t.common_discord()).size(13)]
-            .spacing(5)
-            .align_y(Alignment::Center);
+        let discord_label = row![
+            pixels::glyph(pixels::DISCORD, 1.0),
+            t.text(t.common_discord()).size(FOOTER_LINK_SIZE)
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center);
         let discord = button(discord_label.height(FILL))
             .height(32)
             .padding([0, padding])
@@ -238,6 +247,13 @@ impl Rustyard {
                 left: 0.0,
             }),
             scrolled(pages).height(FILL),
+            (!self.basket.is_empty() || self.page == Page::Basket).then(|| link(
+                pixels::BASKET,
+                t.basket_title(),
+                on_page(Page::Basket),
+                Message::Nav(Page::Basket),
+                count(self.basket.len()),
+            )),
             link(
                 pixels::COG,
                 t.sidebar_settings(),

@@ -1,10 +1,12 @@
 mod actions;
 mod alternatives;
 mod apps;
+mod basket;
 mod beyond;
 mod chrome;
 mod dates;
 mod dialog;
+mod history;
 mod i18n;
 mod icons;
 mod language_menu;
@@ -16,6 +18,7 @@ mod packs;
 mod pixels;
 mod place;
 mod progress;
+mod project;
 mod recommendations;
 mod settings;
 #[cfg(windows)]
@@ -131,6 +134,7 @@ enum Page {
     Language,
     Oxidize,
     Apps,
+    Basket,
     Settings,
     Port,
 }
@@ -139,13 +143,21 @@ enum Page {
 enum Intent {
     Copy,
     Pack,
+    Basket,
     Replace,
     Update,
+}
+
+impl Intent {
+    fn is_selection(self) -> bool {
+        matches!(self, Self::Pack | Self::Basket)
+    }
 }
 
 #[derive(Debug, Clone)]
 enum Dialog {
     Shortcuts,
+    ClearHistory,
     Install {
         plans: Vec<Plan>,
         intent: Intent,
@@ -185,8 +197,11 @@ struct Found {
 
 struct Searched {
     query: String,
+    interpretation: Option<(String, Vec<String>)>,
     need: Vec<String>,
     include_unknown: bool,
+    support: search::Support,
+    os: Os,
     index: std::sync::Weak<Index>,
     hits: Vec<(usize, Replaces)>,
     also: Vec<(usize, Vec<usize>)>,
@@ -197,6 +212,8 @@ struct Searched {
 struct Offered {
     text: String,
     category: Option<String>,
+    support: search::Support,
+    os: Os,
     index: std::sync::Weak<Index>,
     features: Vec<(String, usize)>,
 }
@@ -208,6 +225,8 @@ struct Browsed {
     sort: Sort,
     need: Vec<String>,
     include_unknown: bool,
+    support: search::Support,
+    os: Os,
     apps: Vec<usize>,
     unknown: needs::Unknown,
 }
@@ -237,6 +256,9 @@ enum Message {
     ToggleShortcuts,
     Escape,
     FilterInstalled(String),
+    ShowHistory,
+    AskClearHistory,
+    HistoryCleared(bool),
     MeasureStorage,
     StorageMeasured(u64, install::storage::Sizes),
     LargestFirst(bool),
@@ -245,10 +267,14 @@ enum Message {
     Need(String),
     ClearNeeds,
     IncludeUnknown(bool),
+    FullSupport(bool),
     ToggleFeatures,
     FindFeature(String),
     Open(String),
     Back,
+    SetBasket(String, bool),
+    ClearBasket,
+    ReviewBasket,
     ToggleTech,
     Planned(String, Result<Plan, String>),
     Install(Vec<String>, Intent),
@@ -289,6 +315,10 @@ enum Message {
     Present(Vec<oxidize::Present>),
     Pick(String, bool),
     HideSuggestions,
+    ToggleProject,
+    ProjectPath(String),
+    CheckProject,
+    ProjectChecked(Instant, Option<Vec<project::Match>>),
     HideProgram(String),
     ShowHiddenPrograms,
     SetTheme(ThemeChoice),
@@ -339,11 +369,13 @@ struct Rustyard {
     page: Page,
     suggestions_hidden: bool,
     detail: Option<String>,
+    basket: BTreeSet<String>,
     query: String,
     searched: std::cell::RefCell<Option<Searched>>,
     offered: std::cell::RefCell<Option<Offered>>,
     browsed: std::cell::RefCell<Option<Browsed>>,
     installed_query: String,
+    history: Option<history::Entries>,
     storage: library::Storage,
     category: Option<String>,
     section: String,
@@ -355,6 +387,8 @@ struct Rustyard {
     busy: HashMap<String, &'static str>,
     progress: HashMap<String, Progress>,
     plans: HashMap<String, Result<Plan, String>>,
+    #[cfg(test)]
+    local_manifest: Option<Box<App>>,
     dialog: Option<Dialog>,
     waiting: VecDeque<Dialog>,
     show_tech: bool,
@@ -393,6 +427,7 @@ struct Rustyard {
     desktop_only: bool,
     need: Vec<String>,
     include_unknown: bool,
+    support: search::Support,
     features_open: bool,
     feature_find: String,
     search_filters: SearchFilters,
@@ -1074,12 +1109,14 @@ impl Rustyard {
             page: Page::Discover,
             suggestions_hidden: false,
             detail: None,
+            basket: BTreeSet::new(),
             language_menu: None,
             query: String::new(),
             searched: std::cell::RefCell::new(None),
             offered: std::cell::RefCell::new(None),
             browsed: std::cell::RefCell::new(None),
             installed_query: String::new(),
+            history: None,
             storage: library::Storage::default(),
             category: None,
             section: String::new(),
@@ -1090,6 +1127,8 @@ impl Rustyard {
             busy: HashMap::new(),
             progress: HashMap::new(),
             plans: HashMap::new(),
+            #[cfg(test)]
+            local_manifest: None,
             dialog: None,
             waiting: VecDeque::new(),
             show_tech: false,
@@ -1120,6 +1159,7 @@ impl Rustyard {
             desktop_only: false,
             need: Vec::new(),
             include_unknown: false,
+            support: search::Support::Any,
             features_open: false,
             feature_find: String::new(),
             search_filters: SearchFilters::default(),
@@ -1144,6 +1184,11 @@ impl Rustyard {
                 iced::keyboard::listen().filter_map(shortcut)
             },
             iced::event::listen_with(mouse_shortcut),
+            if self.features_an_app() && self.project_open() {
+                iced::event::listen_with(project::dropped)
+            } else {
+                iced::Subscription::none()
+            },
             if self.config.auto_update_paused_until.is_some() {
                 iced::Subscription::run(auto_update_ticks)
             } else {
@@ -1381,6 +1426,7 @@ impl Rustyard {
                 Page::Browse => self.browse(),
                 Page::Language => self.language_view(),
                 Page::Apps => self.installed(),
+                Page::Basket => self.basket_view(),
                 Page::Oxidize => self.oxidize_view(),
                 Page::Settings => self.settings(),
                 Page::Port => self.port_view(),

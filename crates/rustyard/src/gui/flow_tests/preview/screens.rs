@@ -6,10 +6,13 @@ pub(super) enum Screen {
     Recommendations,
     Browse,
     Search,
+    FeatureSupport,
     Empty,
     Card,
+    Basket,
     Settings,
     Apps,
+    History,
     PathConflicts,
     Updates,
     Oxidize,
@@ -28,10 +31,13 @@ impl Screen {
             Self::Recommendations => "recommendations",
             Self::Browse => "browse",
             Self::Search => "search",
+            Self::FeatureSupport => "feature-support",
             Self::Empty => "empty",
             Self::Card => "card",
+            Self::Basket => "basket",
             Self::Settings => "settings",
             Self::Apps => "apps",
+            Self::History => "history",
             Self::PathConflicts => "path-conflicts",
             Self::Updates => "updates",
             Self::Oxidize => "oxidize",
@@ -57,9 +63,12 @@ impl Screen {
         match app.page {
             Page::Discover if app.query.is_empty() && !app.missing_tools().is_empty() => Self::Recommendations,
             Page::Discover if app.query.is_empty() => Self::Discover,
+            Page::Discover if !app.need.is_empty() => Self::FeatureSupport,
             Page::Discover if app.found(1).0 == 0 => Self::Empty,
             Page::Discover => Self::Search,
+            Page::Basket => Self::Basket,
             Page::Browse | Page::Language => Self::Browse,
+            Page::Apps if app.history.is_some() => Self::History,
             Page::Apps if matches!(app.path_check, library::PathCheck::Done(Ok(ref report)) if !report.conflicts.is_empty()) => {
                 Self::PathConflicts
             }
@@ -82,6 +91,7 @@ pub(super) fn catalog(index: &Index) -> Value {
         "themes":["light","dark"],
         "steps":["click:LABEL","at:X,Y","scroll:PIXELS","f1","escape","back","cancel"],
         "capture":["--capture LABEL","--occurrence 1","--parent 1","--padding 6"],
+        "manifest":["--screen card --manifest registry/apps/ripgrep.toml --doctor"],
         "examples":["--screen settings --locale ru","--screen card --app ripgrep --step scroll:500","--screen search --query editor","--screen batch --step cancel"],
         "apps":index.every_app().map(|a|a.id()).collect::<Vec<_>>()
     })
@@ -95,8 +105,20 @@ impl Run {
                 app.receipts = ["ripgrep", "bat", "uv"].map(|id| receipt(id, &[])).into();
             }
             Screen::Browse => self.send(app, Message::Nav(Page::Browse))?,
+            Screen::Basket => {
+                for id in ["ripgrep", "bat", "uv"] {
+                    self.send(app, Message::SetBasket(id.into(), true))?;
+                }
+                app.receipts.push(receipt("bat", &[]));
+                self.send(app, Message::Nav(Page::Basket))?;
+            }
             Screen::Settings => self.send(app, Message::Nav(Page::Settings))?,
             Screen::Port => self.send(app, Message::Nav(Page::Port))?,
+            Screen::FeatureSupport => {
+                app.index = Arc::new(crate::cli::tests::featured());
+                self.send(app, Message::Query("editor".into()))?;
+                self.send(app, Message::Need("vim-keybindings".into()))?;
+            }
             Screen::Search | Screen::Empty => {
                 let query = if screen == Screen::Empty {
                     "hedgehog_975999"
@@ -117,6 +139,10 @@ impl Run {
                     return Err(format!("unknown app {id:?}, use --list to find a bundled ID"));
                 }
                 self.send(app, Message::Open(id.into()))?;
+            }
+            Screen::History => {
+                self.send(app, Message::Nav(Page::Apps))?;
+                self.send(app, Message::ShowHistory)?;
             }
             Screen::PathConflicts => {
                 self.send(app, Message::Nav(Page::Apps))?;
@@ -193,6 +219,9 @@ impl Run {
         if self.opts.app.is_some() && screen != Screen::Card {
             return Err("--app requires --screen card".into());
         }
+        if self.opts.manifest.is_some() && screen != Screen::Card {
+            return Err("--manifest requires --screen card".into());
+        }
         if self.opts.query.is_some() && screen != Screen::Search {
             return Err("--query requires --screen search".into());
         }
@@ -204,7 +233,13 @@ impl Run {
             return self.setup_frame(self.opts.system, self.opts.theme, screen.name(), self.opts.scale);
         }
         let mut app = self.app(self.opts.system, self.opts.theme, self.opts.size);
-        self.prepare(&mut app, screen)?;
+        if let Some(path) = self.opts.manifest.as_deref() {
+            let source = manifest::prepare(&mut app, path)?;
+            self.log(json!({"manifest":source}))?;
+            self.manifest = Some(source);
+        } else {
+            self.prepare(&mut app, screen)?;
+        }
         self.step(&app, Screen::current(&app).name(), screen.name())?;
         for (i, step) in std::mem::take(&mut self.opts.step).iter().enumerate() {
             self.log(json!({"step":step}))?;
@@ -305,6 +340,36 @@ fn keyboard_shortcuts_keep_the_search_cursor_and_ignore_typing_behind_the_guide(
     assert!(app.dialog.is_none());
     run.type_text(&mut app, at, "!")?;
     assert_eq!(app.query, "gre!p");
+    Ok(())
+}
+
+#[test]
+fn basket_preview_adds_from_details_reviews_cancels_and_clears() -> Result<(), String> {
+    let (home, app) = opened("basket-preview");
+    fs::create_dir_all(&home.0).map_err(|e| e.to_string())?;
+    let opts = Options::try_parse_from([
+        "gui-preview",
+        "--screen",
+        "card",
+        "--locale",
+        "en",
+        "--step",
+        "click:Add to basket",
+        "--step",
+        "click:Basket",
+        "--step",
+        "click:Review selection (1)",
+        "--step",
+        "cancel",
+        "--step",
+        "click:Clear basket",
+    ])
+    .unwrap();
+    let mut run = Run::new(app.index.clone(), opts, home.0.clone())?;
+    run.single(Screen::Card)?;
+    assert_eq!(read_json(home.0.join("03-batch.json"))?["state"]["count"], 1);
+    assert_eq!(read_json(home.0.join("04-basket.json"))?["state"]["count"], 1);
+    assert_eq!(read_json(home.0.join("05-basket.json"))?["state"]["count"], 0);
     Ok(())
 }
 

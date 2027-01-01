@@ -42,12 +42,15 @@ From the workspace root, use the pinned toolchain and a populated Cargo cache. O
 cargo xtask gui-preview --list --json
 cargo xtask gui-preview --screen settings --locale ja --json
 cargo xtask gui-preview --screen search --query "text editor" --locale en --json
+cargo xtask gui-preview --screen feature-support --locale en --step "click:Full support only" --size 860x560 --doctor --json
 cargo xtask gui-preview --screen card --app bat --step scroll:400 --locale zh-CN --json
 cargo xtask gui-preview --screen card --app bat --locale en --step f1 --step escape --json
 cargo xtask gui-preview --screen settings --locale en --step click:Language --json
 cargo xtask gui-preview --screen settings --locale ja --step click:English --json
+cargo xtask gui-preview --screen discover --size 860x560 --locale en --step scroll:670 --step 'click:From a project' --step 'click:Check folder' --doctor --json
 cargo xtask gui-preview --screen batch --step cancel --json
 cargo xtask gui-preview --screen path-conflicts --size 860x560 --doctor --json
+cargo xtask gui-preview --screen history --locale ru --size 860x560 --doctor --json
 ```
 
 For agents, `--json` reserves stdout for a single JSON object. The initial frame and each step have their own PNG and metadata file. Read `png` and `metadata` for the final frame, `frames` for the sequence and `events` for the trace. On failure the command exits nonzero and returns `ok: false`, an error and paths to the last frame when available.
@@ -56,7 +59,26 @@ Use `--list` for identifiers from the embedded catalog. `--locale` sets the simu
 
 Repeat `--step` to build a sequence. Use `click:LABEL` for a unique visible text or `at:X,Y` for a logical point from `state.actions` in the previous frame. For example, two controls can have the same System label. Use `scroll:400` to scroll down or `scroll:-400` to scroll up, `back` to leave a card, and `cancel` to click the dialog's Cancel button. A clickable label may initiate a blocked action. The driver rejects messages such as opening a URL, installing software or changing the system.
 
+The **From a project** preview supplies a synthetic folder with `uv.lock`, `ruff.toml` and `justfile`. It never checks a real project folder.
+
 In Settings, click the Language label to inspect the dropdown. A direct click on a hidden language name such as `click:English` opens the dropdown first. While the menu is open, clicks and captures by label target only its options. The driver scrolls the requested option into view when the list is long.
+
+### Preview a local app manifest
+
+```sh
+cargo xtask gui-preview --screen card --manifest registry/apps/ripgrep.toml --locale en --size 860x560 --doctor --json
+```
+
+Pass a regular TOML file up to 1 MiB. Relative paths start at the workspace root. The file name
+sets the app ID, so an explicit `id` must match it. Use `--manifest` only with `--screen card`
+and leave out `--app`. The usual manifest parser checks the file. The full registry checks still
+apply when you submit it.
+
+The card shows the local name, description, notices and alternatives, even for an ID already
+in the bundled catalog. It skips icon downloads, release data and install actions. The preview
+leaves the catalog and input file unchanged. Run with `--app ripgrep` to see the bundled card again.
+Read `manifest` in the JSON report and `state.manifest` in card metadata for the file name, ID,
+whether the ID already exists (`replaces_bundled`) and which fields are unknown.
 
 ### Smart Capture
 

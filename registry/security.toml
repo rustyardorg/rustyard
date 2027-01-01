@@ -96,6 +96,33 @@ sha256 = [
   "d784ea578f065ba812a2c1e4289ffdf6be76d803c3eb4586c5df3f9b5389e33a",
 ]
 
+# PrismDeck v1.5.0-beta.1: the tag was moved to 4ebe1d7f and rebuilt by the
+# project's own release workflow, iv0rtexx/PrismDeck. GitHub attests the file (#935).
+[[accept]]
+app = "prismdeck"
+sha256 = ["b6f8a86f5572d8232e34b1a9972c8b88612be3a7d5a484105da1119866bacf61"]
+
+# EchoClip v2.0.72 replaced the files under `latest`, built from 3b6e1d8b by its
+# build.yml (#917).
+[[accept]]
+app = "echoclip"
+sha256 = [
+  "0e43eee8dd1697ce3df23dc6386b7ac77944328617e791de2290e2a890587ea8",
+  "dcc38653a85f72da0b70458150ec8405c28c4428e45a7dd8d37c0a4a9ee86c78",
+]
+
+# masstin v1.5.3: the repository's history was rewritten and the tag moved to
+# 92ee527f, whose files are identical to those of the first build. Its own
+# release workflow built the release again (#891).
+[[accept]]
+app = "masstin"
+sha256 = [
+  "d7c570cf0e1dde3d9c1dceaadefbde628a96d6f9eca84f76978ffc7a1d2cf7ee",
+  "f31e82fa240571b480bf5138acb0e5bde81247aa30f79a799858637aaa9c1119",
+  "a41050e04f309103f46e34122acdf7a6257525814070db3514844204b351742b",
+  "2029cec2d1489812fd5ba2c675ae7499dac303d665955056ccded550a3f92577",
+]
+
 [[block]]
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."

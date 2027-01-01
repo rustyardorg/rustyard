@@ -1,13 +1,13 @@
 name = "Jarvis"
 repository = "https://github.com/duckaleuze/Jarvis"
-description = "Task manager for Linux that works like the one in Windows 10: apps and processes, performance graphs, startup programs, users and services. Small, with accurate readings and 22 color themes."
+description = "Tiny, fast and accurate task manager for Linux. About a 4 MB download, with performance graphs, startup programs, services and 22 color themes."
 icon = "https://raw.githubusercontent.com/duckaleuze/Jarvis/HEAD/assets/icon.png"
 category = "system"
 gui = true
 keywords = ["task manager", "system monitor", "process manager", "resource monitor", "cpu", "memory", "gpu", "kde", "gnome"]
 good_to_know = ["administrator-rights"]
 alternatives_to = [
-  { name = "task-manager", relation = "partial", notes = "Brings the layout and features of the Windows 10 Task Manager to Linux, for people who move from Windows. It does not run on Windows; keep Task Manager there.", compared_on = "linux", checked = "2026-12-31" },
+  { name = "task-manager", relation = "partial", notes = "For people who move from Windows to Linux: covers apps, processes, performance graphs, startup programs, users and services. It does not run on Windows; keep Task Manager there.", compared_on = "linux", checked = "2026-12-31" },
   { name = "plasma-systemmonitor", relation = "partial", notes = "Covers applications, processes and CPU, memory, disk, network and GPU graphs. Missing: building your own pages from any sensor. Keep System Monitor if you use custom pages.", compared_on = "linux", checked = "2026-12-31" },
   { name = "gnome-system-monitor", relation = "partial", notes = "Covers processes and CPU, memory, disk and network graphs. Missing: a process's memory maps and open files. Outside KDE Plasma it finds which programs have windows less exactly. Keep GNOME System Monitor if you need those.", compared_on = "linux", checked = "2026-12-31" },
 ]

@@ -5,7 +5,7 @@ use crate::manifest::{Kind, Relation};
 use crate::platform::{Arch, Os};
 use crate::receipts::{Receipt, Verification};
 use crate::registry::{App, Incumbent, Index, Section};
-use crate::search::{Found, Hit, Query};
+use crate::search::{Found, Hit, Query, Support};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -465,7 +465,7 @@ pub fn features(index: &Index) -> Vec<FeatureRecord> {
 
 /// The features that apply to apps of `category`, or all of them.
 pub fn features_for(index: &Index, category: Option<&str>) -> Vec<FeatureRecord> {
-    feature_records(index, category, index.apps.iter(), None)
+    feature_records(index, category, index.apps.iter(), None, Support::Any)
 }
 
 fn feature_records<'a>(
@@ -473,11 +473,12 @@ fn feature_records<'a>(
     category: Option<&str>,
     apps: impl Iterator<Item = &'a App>,
     os: Option<Os>,
+    support: Support,
 ) -> Vec<FeatureRecord> {
     let mut counts = HashMap::new();
     for (i, app) in apps.enumerate() {
         for claim in &app.meta.features {
-            if claim.state.has() && claim.holds_on(os) {
+            if support.accepts(claim.state) && claim.holds_on(os) {
                 let (count, last_app) = counts.entry(claim.feature.as_str()).or_insert((0, None));
                 if *last_app != Some(i) {
                     *count += 1;
@@ -506,35 +507,33 @@ fn feature_records<'a>(
 /// part, most such apps first. `apps` counts only apps in the category, and
 /// with `os` only claims that hold on that system.
 pub fn offered_features(index: &Index, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
-    let apps = index.apps.iter().filter(|a| in_category(a, category));
-    offered_among(index, category, apps, os)
+    offered_for_search_with_support(index, "", category, os, Support::Any)
 }
 
 /// Like [`offered_features`], but for the apps the words `text` find in
 /// the category: what is worth pressing next is what those apps have.
 /// With no words, the same as [`offered_features`].
 pub fn offered_for_search(index: &Index, text: &str, category: Option<&str>, os: Option<Os>) -> Vec<FeatureRecord> {
-    if text.trim().is_empty() {
-        return offered_features(index, category, os);
-    }
-    let apps = crate::search::search(index, text, os)
-        .into_iter()
-        .map(|h| h.app)
-        .filter(|a| in_category(a, category));
-    offered_among(index, category, apps, os)
+    offered_for_search_with_support(index, text, category, os, Support::Any)
 }
 
-fn in_category(app: &App, category: Option<&str>) -> bool {
-    category.is_none_or(|c| app.manifest.category.as_deref() == Some(c))
-}
-
-fn offered_among<'a>(
+pub fn offered_for_search_with_support(
     index: &Index,
+    text: &str,
     category: Option<&str>,
-    apps: impl Iterator<Item = &'a App>,
     os: Option<Os>,
+    support: Support,
 ) -> Vec<FeatureRecord> {
-    let mut offered = feature_records(index, category, apps, os);
+    let in_category = |app: &&App| category.is_none_or(|c| app.manifest.category.as_deref() == Some(c));
+    let mut offered = if text.trim().is_empty() {
+        feature_records(index, category, index.apps.iter().filter(in_category), os, support)
+    } else {
+        let apps = crate::search::search(index, text, os)
+            .into_iter()
+            .map(|h| h.app)
+            .filter(in_category);
+        feature_records(index, category, apps, os, support)
+    };
     offered.retain(|f| f.apps > 0);
     offered.sort_by_key(|f| std::cmp::Reverse(f.apps));
     offered
