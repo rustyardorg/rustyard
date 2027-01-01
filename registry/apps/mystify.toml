@@ -6,7 +6,7 @@ icon = "https://raw.githubusercontent.com/Angelydapeely56/Mystify/HEAD/assets/lo
 keywords = ["music", "player", "spotify", "lyrics", "equalizer", "crossfade", "offline", "mini player", "flac"]
 alternatives_to = [
   { name = "spotify", relation = "partial",
-    notes = "Plays your Spotify library, playlists and podcasts in its own window, and your own music files. Lossless needs Spotify Premium. It decodes Spotify's audio itself instead of using Spotify's player, and can download playlists for offline listening, which Spotify's terms may not allow: whether to use that is up to you. It is an unofficial client: it signs in with your own account, changes at Spotify can break it, and Spotify could restrict an account that uses it. It also runs on macOS and Linux, but the project has ready-made files for Windows only: on the others you build it from source with Rust, with the steps in its README. Keep Spotify if you can't risk your account or need an app on your phone. Compared from the project's documentation, not by running it.",
+    notes = "Plays your Spotify library, playlists and podcasts in its own window, and your own music files. Lossless needs Spotify Premium. It decodes Spotify's audio itself instead of using Spotify's player, and can download playlists for offline listening, which Spotify's terms may not allow: whether to use that is up to you. It is an unofficial client: it signs in with your own account, changes at Spotify can break it, and Spotify could restrict an account that uses it. The project releases it for Windows only. On a Mac, Rustyard builds it from source on your computer, which needs Rust and Apple's command line tools: that is not an official release, and the developer has no Mac to test on. On Linux you build it yourself, with the steps in its README. Keep Spotify if you can't risk your account or need an app on your phone. Compared from the project's documentation, not by running it.",
     compared_on = "windows",
     checked = "2027-01-02" },
 ]
@@ -17,3 +17,7 @@ gui = true
 type = "exe"
 asset_pattern = "Mystify-*-Setup.exe"
 arches = ["x86_64"]
+
+[build]
+package = "mystify"
+platforms = ["macos"]
