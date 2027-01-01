@@ -1,0 +1,12 @@
+name = "GhostRC"
+repository = "https://github.com/MatrixTM26/ghostrc"
+category = "development"
+alternatives_to = [
+  { name = "prettier", relation = "partial",
+    notes = "Supports many languages, but does not guarantee Prettier-compatible output or full feature parity.",
+    compared_on = "linux",
+    checked = "YYYY-MM-DD" },
+]
+
+[packages]
+cargo = "ghostrc"
