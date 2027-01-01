@@ -814,7 +814,7 @@ fn badge<'a>(t: I18n, label: impl text::IntoFragment<'a>, tone: Tone) -> Element
 
 fn verification_tone(v: Verification) -> Tone {
     match v {
-        Verification::PackageManager => Tone::Neutral,
+        Verification::PackageManager | Verification::SourceCommit => Tone::Neutral,
         v if v.is_verified() => Tone::Patina,
         _ => Tone::Warn,
     }

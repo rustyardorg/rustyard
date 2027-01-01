@@ -328,6 +328,7 @@ fn package_names(app: &App) -> Vec<String> {
     let repo = m.github().map(|(_, repo)| repo);
     m.package(Manager::Cargo)
         .into_iter()
+        .chain(app.meta.source_build.as_ref().map(|b| b.package.as_str()))
         .chain(m.binaries.iter().map(String::as_str))
         .chain([app.id()])
         .chain(repo)

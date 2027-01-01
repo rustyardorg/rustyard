@@ -531,7 +531,7 @@ impl Meter {
             .iter()
             .filter_map(|p| match p.action {
                 Action::Download { size, .. } => Some((size > 0).then_some(size)),
-                Action::Package { .. } => None,
+                Action::Package { .. } | Action::Build(_) => None,
             })
             .collect();
         Meter {
@@ -1193,7 +1193,7 @@ pub fn run(cmd: Command) -> Result<()> {
                 a.language(),
                 a.meta.rust_percent
             );
-            let p: Vec<_> = a.meta.platforms.iter().map(|o| o.label()).collect();
+            let p: Vec<_> = Os::ALL.iter().filter(|o| a.supports(**o)).map(|o| o.label()).collect();
             say!("  Platforms:  {}", if p.is_empty() { "–".into() } else { p.join(", ") });
             if let Some(tested) = a.tested_summary() {
                 say!("  Checked:    {tested}");

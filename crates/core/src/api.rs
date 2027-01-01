@@ -776,7 +776,7 @@ pub struct Installed {
 }
 
 fn checked(v: Verification) -> bool {
-    v.is_verified() && v != Verification::PackageManager
+    v.is_verified() && !matches!(v, Verification::PackageManager | Verification::SourceCommit)
 }
 
 pub fn installed(index: &Index, receipts: &[Receipt]) -> Vec<Installed> {
@@ -812,7 +812,7 @@ pub struct PlanRecord {
     /// How the download will be checked, in words.
     pub verification: String,
     /// Rustyard will check the download against a checksum. False for
-    /// package managers, which do their own checks.
+    /// package managers, which do their own checks, and for builds from source.
     pub verified: bool,
     pub needs_admin: bool,
     /// Rustyard finishes the installation itself; otherwise a system

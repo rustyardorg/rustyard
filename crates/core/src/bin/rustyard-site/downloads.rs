@@ -8,7 +8,7 @@ use rustyard_core::manifest::{Kind, Source};
 use rustyard_core::pkgmgr::Manager;
 use rustyard_core::platform::{Arch, Os, Platform};
 use rustyard_core::receipts::Verification;
-use rustyard_core::registry::{App, Index};
+use rustyard_core::registry::{App, Index, SourceBuild};
 use rustyard_core::version;
 use std::fmt::Write;
 
@@ -105,6 +105,7 @@ pub(super) fn buttons(app: &App) -> String {
 enum Route {
     Download { plan: Box<Plan>, emulated: bool },
     Packages(Vec<(Manager, String)>),
+    Build(SourceBuild),
     Nothing,
 }
 
@@ -149,10 +150,12 @@ fn route(index: &Index, app: &App, host: &Host) -> Route {
         };
     }
     let any = packages(None);
-    if any.is_empty() {
-        Route::Nothing
-    } else {
-        Route::Packages(any)
+    if !any.is_empty() {
+        return Route::Packages(any);
+    }
+    match app.source_build(os) {
+        Some(build) => Route::Build(build.clone()),
+        None => Route::Nothing,
     }
 }
 
@@ -160,7 +163,7 @@ fn download_file(route: &Route) -> Option<&str> {
     match route {
         Route::Download { plan, .. } => match &plan.action {
             Action::Download { file_name, .. } => Some(file_name),
-            Action::Package { .. } => None,
+            Action::Package { .. } | Action::Build(_) => None,
         },
         _ => None,
     }
@@ -218,6 +221,12 @@ fn verdict(v: Verification) -> (&'static str, &'static str, &'static str) {
             "pm",
             "Package manager",
             "The package manager downloads and checks it, not Rustyard.",
+        ),
+        Verification::SourceCommit => (
+            "pm",
+            "Built from source",
+            "Cargo builds it on your computer, from the commit the release's tag pointed at when the registry read it. \
+             Building runs code from the project.",
         ),
         Verification::Unverified => (
             "none",
@@ -298,6 +307,18 @@ pub(super) fn sources(index: &Index, app: &App) -> String {
                 };
                 (Some(Verification::PackageManager), what)
             }
+            Route::Build(build) => {
+                let source = format!(
+                    "{}/tree/{}",
+                    app.manifest.repository.trim_end_matches('/'),
+                    build.commit
+                );
+                let what = format!(
+                    r#"No ready-made file. Rustyard builds it from <a href="{}" rel="noopener">its source</a>, which needs Rust on the computer and can take many minutes."#,
+                    esc(&source)
+                );
+                (Some(Verification::SourceCommit), what)
+            }
             Route::Nothing => (None, "No download for this computer.".to_string()),
         };
         let (tone, name) = match kind {
@@ -325,6 +346,7 @@ pub(super) fn sources(index: &Index, app: &App) -> String {
         Verification::RegistryPin,
         Verification::GithubDigest,
         Verification::PackageManager,
+        Verification::SourceCommit,
         Verification::Unverified,
     ]
     .into_iter()
@@ -510,6 +532,30 @@ mod tests {
         assert!(
             !sources.contains("Fedora"),
             "no .rpm, so rpm hosts get what other Linux computers get"
+        );
+    }
+
+    #[test]
+    fn a_computer_without_a_file_gets_a_build_from_the_pinned_commit() {
+        let mut index = Index::parse(bundled().as_bytes()).unwrap();
+        let app = index.apps.iter_mut().find(|a| a.id() == "ripgrep").unwrap();
+        app.manifest.install.clear();
+        app.manifest.packages.clear();
+        app.meta.latest_version = Some("v1.0.0".into());
+        app.meta.assets = vec![file("rg-x86_64-pc-windows-msvc.zip", true)];
+        let commit = "a1".repeat(20);
+        app.meta.source_build = Some(SourceBuild {
+            package: "ripgrep".into(),
+            commit: commit.clone(),
+            platforms: vec![Os::Macos],
+        });
+        let html = app_page(&index, index.app("ripgrep").unwrap());
+        let sources = section(&html);
+        assert_eq!(sources.matches(&format!("/tree/{commit}\"")).count(), 2, "{sources}");
+        assert!(sources.contains(verdict(Verification::SourceCommit).2));
+        assert!(
+            sources.contains("No download for this computer."),
+            "Linux is not listed"
         );
     }
 

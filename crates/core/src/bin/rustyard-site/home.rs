@@ -58,7 +58,7 @@ fn search_app(a: &App) -> Value {
         "meta": {
             "description": a.meta.description,
             "stars": a.meta.stars,
-            "platforms": a.meta.platforms,
+            "platforms": Os::ALL.into_iter().filter(|os| a.supports(*os)).collect::<Vec<_>>(),
             "unofficial": a.meta.unofficial,
             "keywords": a.meta.keywords,
             "partial_rust": a.meta.partial_rust,
