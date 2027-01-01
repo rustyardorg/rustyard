@@ -2705,3 +2705,10 @@ id = "aws-lambda"
 name = "AWS Lambda"
 maker = "Amazon"
 aliases = ["Lambda", "Amazon Lambda"]
+
+[[incumbent]]
+id = "payload-dumper-go"
+name = "payload-dumper-go"
+maker = "oralit"
+aliases = ["payload_dumper"]
+commands = ["payload-dumper-go"]
