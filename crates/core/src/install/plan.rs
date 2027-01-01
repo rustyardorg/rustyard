@@ -70,6 +70,7 @@ pub enum Action {
         package: String,
         job: PackageJob,
     },
+    Build(SourceCode),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,16 +181,23 @@ impl Plan {
                     manager.label()
                 ),
             },
+            Action::Build(source) => format!(
+                "Build it with Cargo from {} at commit {} and install it for your user account.",
+                source.repository(),
+                source.short_commit()
+            ),
         }
     }
 
-    /// The exact command that will run, when a package manager does the work.
+    /// The exact command that will run, when a package manager or Cargo does
+    /// the work.
     pub fn command(&self) -> Option<String> {
         match &self.action {
             Action::Package { manager, package, job } => {
                 let cmd = manager.command(job.task()?, package);
                 Some(cmd.map_or_else(|e| e.to_string(), |c| c.display()))
             }
+            Action::Build(source) => Some(source.command_text()),
             Action::Download { .. } => None,
         }
     }
@@ -198,6 +206,7 @@ impl Plan {
         match &self.action {
             Action::Download { format, .. } => format.label().to_string(),
             Action::Package { manager, .. } => manager.label().to_string(),
+            Action::Build(_) => "Built from source".to_string(),
         }
     }
 
@@ -215,7 +224,7 @@ impl Plan {
     pub fn is_automatic(&self) -> bool {
         match &self.action {
             Action::Download { format, .. } => format.is_managed(),
-            Action::Package { .. } => true,
+            Action::Package { .. } | Action::Build(_) => true,
         }
     }
 }
@@ -267,6 +276,7 @@ pub(super) fn finish(
     let elevated = match &action {
         Action::Package { manager, .. } => manager.needs_pkexec(),
         Action::Download { format, .. } => matches!(format, Format::Pkg | Format::Deb | Format::Rpm),
+        Action::Build(_) => false,
     };
     if let Action::Download { format, .. } = &action
         && !format.is_managed()
@@ -588,6 +598,7 @@ pub(super) fn plan_with(app: &App, host: &Host, config: &Config, offers: Offers)
     let instead = match &p.action {
         Action::Download { .. } => "It will be downloaded directly instead.".to_string(),
         Action::Package { manager, .. } => format!("It will be installed with {} instead.", manager.label()),
+        Action::Build(_) => "It will be built from source instead.".to_string(),
     };
     p.notes.insert(0, format!("{why} {instead}"));
     Ok(p)
@@ -684,5 +695,32 @@ fn default_plan(app: &App, host: &Host, config: &Config, offers: Offers) -> Resu
     {
         return Ok(p);
     }
+    if let Some(build) = app.source_build(os) {
+        return source_plan(app, host, build);
+    }
     bail!("{} cannot be installed automatically: {failure}.", app.manifest.name)
+}
+
+fn source_plan(app: &App, host: &Host, build: &SourceBuild) -> Result<Plan> {
+    let name = &app.manifest.name;
+    let os = host.platform.os.label();
+    if !host.managers().contains(&Manager::Cargo) {
+        bail!(
+            "{name} has no ready-made file for {os}, so Rustyard has to build it from source, and that needs Rust. Install Rust from https://rustup.rs and try again."
+        );
+    }
+    let source = SourceCode::new(app, build)?;
+    let notes = vec![
+        format!("{name} has no ready-made file for {os}, so it is built from source on this computer."),
+        "This can take many minutes and several GB of disk space while it runs. Rustyard deletes the build files afterwards.".into(),
+        "It can need other tools and libraries. The project's README says which.".into(),
+    ];
+    let version = app.meta.latest_version.clone().unwrap_or_default();
+    Ok(finish(
+        app,
+        version,
+        Action::Build(source),
+        Verification::SourceCommit,
+        notes,
+    ))
 }

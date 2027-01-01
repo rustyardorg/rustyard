@@ -550,6 +550,7 @@ impl Rustyard {
             }
             let checked = match r.verification {
                 Verification::PackageManager => None,
+                Verification::SourceCommit => Some(t.verification(r.verification)),
                 v if v.is_verified() => Some(t.common_verified()),
                 _ => Some(t.common_unverified()),
             };

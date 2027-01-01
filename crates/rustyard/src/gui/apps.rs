@@ -2234,7 +2234,7 @@ impl Rustyard {
                         ));
                         c = c.push(line(t.apps_tech_source(), url));
                     }
-                    Action::Package { .. } => {
+                    Action::Package { .. } | Action::Build(_) => {
                         c = c.push(line(t.apps_tech_command(), &p.command().unwrap_or_default()));
                     }
                 }

@@ -1,6 +1,6 @@
 use crate::assets::Asset;
 use crate::good_to_know::GoodToKnow;
-use crate::manifest::{Alternative, Manifest, Relation};
+use crate::manifest::{Alternative, Manifest, Relation, is_commit, is_valid_crate};
 use crate::paths::Paths;
 use crate::platform::Os;
 use crate::policy::{Accept, Block};
@@ -223,6 +223,20 @@ pub struct Meta {
     /// says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub good_to_know: Option<GoodToKnow>,
+    /// How to build the offered release where it has no file to install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_build: Option<SourceBuild>,
+}
+
+/// A build of the offered release from its source, with Cargo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourceBuild {
+    pub package: String,
+    /// The commit the release's tag pointed at when the registry read it.
+    pub commit: String,
+    // EXTERNAL: Rustyard before source builds shows an app as installable on every system in `Meta::platforms`, so
+    // these are apart from them.
+    pub platforms: Vec<Os>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -258,7 +272,10 @@ impl App {
         self.manifest.description.as_deref().unwrap_or(&self.meta.description)
     }
     pub fn supports(&self, os: Os) -> bool {
-        self.meta.platforms.contains(&os)
+        self.meta.platforms.contains(&os) || self.source_build(os).is_some()
+    }
+    pub fn source_build(&self, os: Os) -> Option<&SourceBuild> {
+        self.meta.source_build.as_ref().filter(|b| b.platforms.contains(&os))
     }
     pub fn native_only(&self, os: Os) -> bool {
         self.meta.native_only.contains(&os) || self.manifest.install.get(&os).is_some_and(|o| !o.emulation)
@@ -644,6 +661,11 @@ impl Index {
                 if !a.url.starts_with("https://") {
                     bail!("registry entry `{}` has a non-HTTPS asset URL", app.manifest.id);
                 }
+            }
+            if let Some(build) = &app.meta.source_build
+                && !(is_valid_crate(&build.package) && is_commit(&build.commit))
+            {
+                bail!("registry entry `{}` has an invalid source build", app.manifest.id);
             }
         }
         Ok(())

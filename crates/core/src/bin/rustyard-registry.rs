@@ -60,6 +60,8 @@ mod resolve;
 mod review;
 #[path = "rustyard-registry/rolling.rs"]
 mod rolling;
+#[path = "rustyard-registry/source_build.rs"]
+mod source_build;
 #[path = "rustyard-registry/source_commit.rs"]
 mod source_commit;
 #[path = "rustyard-registry/submitted.rs"]

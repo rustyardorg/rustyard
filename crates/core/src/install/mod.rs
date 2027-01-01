@@ -1,5 +1,6 @@
 pub mod activity;
 mod ahead;
+mod build;
 #[cfg(test)]
 mod finish_tests;
 mod launch;
@@ -19,6 +20,7 @@ mod tests;
 mod unattended_tests;
 
 pub use ahead::fetch_ahead;
+pub use build::SourceCode;
 pub use launch::launch;
 use launch::open_installer;
 pub(crate) use place::blocked_as_harmful;
@@ -44,7 +46,7 @@ use crate::pkgmgr::{CommandLine, CopyError, Manager, Task, TimedOut, which};
 use crate::platform::{Os, Platform};
 use crate::policy::Block;
 use crate::receipts::{self, InstalledBy, Method, Receipt, Verification};
-use crate::registry::{App, Index};
+use crate::registry::{App, Index, SourceBuild};
 use crate::{Error, Result, bail, io_at, net, start_menu, version};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -508,6 +510,26 @@ pub fn complete(
                 }
                 _ => bail!("unsupported format"),
             }
+        }
+        Action::Build(source) => {
+            let stage = stage(paths, &plan.id)?;
+            let (content, files) = source.build(app, host.platform.os, &stage.0, |cmd| {
+                progress(Progress::Run(source.command_text()));
+                run_manager(cmd, console, paths, progress)
+            })?;
+            progress(Progress::Install);
+            _turn = take_turn(paths);
+            place(
+                app,
+                host,
+                paths,
+                &content,
+                &files,
+                Receipt {
+                    source: source.origin(),
+                    ..base
+                },
+            )?
         }
     };
     let mut done = finish(paths, receipt, app)?;

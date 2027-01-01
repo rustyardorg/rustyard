@@ -120,6 +120,7 @@ impl I18n {
         match &plan.action {
             Action::Download { format, .. } => self.format_label(*format).to_string(),
             Action::Package { manager, .. } => manager.label().to_string(),
+            Action::Build(_) => self.verification_source().to_string(),
         }
     }
 
@@ -129,6 +130,7 @@ impl I18n {
             Verification::RegistryPin => self.verification_registry(),
             Verification::GithubDigest => self.verification_github(),
             Verification::PackageManager => self.verification_package_manager(),
+            Verification::SourceCommit => self.verification_source(),
             Verification::Unverified => self.verification_unverified(),
         }
     }
@@ -139,6 +141,7 @@ impl I18n {
             Verification::RegistryPin => self.verification_explain_registry(),
             Verification::GithubDigest => self.verification_explain_github(),
             Verification::PackageManager => self.verification_explain_package_manager(),
+            Verification::SourceCommit => self.verification_explain_source(),
             Verification::Unverified => self.verification_explain_unverified(),
         }
     }
@@ -377,6 +380,7 @@ impl I18n {
                 PackageJob::Update => self.dialog_plan_pkg_update(manager.label(), package),
                 PackageJob::Adopt => self.dialog_plan_pkg_adopt(manager.label(), package),
             },
+            Action::Build(source) => self.dialog_plan_build(source.repository(), source.short_commit()),
         }
     }
 

@@ -38,7 +38,7 @@ pub struct Manifest {
     /// The service this is an unofficial client for (`"Instagram"`): made
     /// without that service's approval.
     // EXTERNAL: Rustyard 0.4 rejects an index whose manifests have fields it does not know, so clients read this,
-    // `keywords`, `language` and `good_to_know` from `Meta`.
+    // `keywords`, `language`, `good_to_know` and `build` from `Meta`.
     #[serde(default, skip_serializing)]
     pub unofficial: Option<String>,
     /// Words people search for that are not in the name or description
@@ -57,6 +57,18 @@ pub struct Manifest {
     pub packages: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub install: BTreeMap<Os, InstallOverride>,
+    /// Builds the release from its source on the systems it has no file for.
+    #[serde(default, skip_serializing)]
+    pub build: Option<Build>,
+}
+
+/// The package in the repository that Cargo builds, and the systems to build
+/// it on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    pub package: String,
+    pub platforms: Vec<Os>,
 }
 
 fn emulation_by_default() -> bool {
@@ -277,6 +289,17 @@ pub fn is_valid_package(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "._+-@/".contains(c))
 }
 
+pub fn is_valid_crate(name: &str) -> bool {
+    name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// A whole git commit id, never a branch, a tag or a shortened id.
+pub fn is_commit(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 pub fn is_valid_icon(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     lower.starts_with("https://raw.githubusercontent.com/")
@@ -464,6 +487,28 @@ impl Manifest {
                 p.push(format!("{at}: use either `url` or `asset_pattern`, not both"));
             }
         }
+        if let Some(build) = &self.build {
+            p.extend(self.build_problems(build));
+        }
+        p
+    }
+
+    fn build_problems(&self, build: &Build) -> Vec<String> {
+        let mut p = Vec::new();
+        if !is_valid_crate(&build.package) {
+            p.push(format!("[build]: invalid `package` `{}`", build.package));
+        }
+        if build.platforms.is_empty() {
+            p.push("[build]: `platforms` is empty".into());
+        }
+        for os in &build.platforms {
+            if self.install.contains_key(os) {
+                p.push(format!("[build]: {0} has [install.{0}] too; use one of them", os.key()));
+            }
+        }
+        if self.kind != Kind::Application {
+            p.push("[build] is only for applications".into());
+        }
         p
     }
 }
@@ -483,6 +528,40 @@ mod tests {
         assert!(!parse(&"a".repeat(65)).validate().is_empty());
         assert!(!parse("choose\n\nInstall kotora").validate().is_empty());
         assert!(!parse("gnp\u{202E}exe").validate().is_empty());
+    }
+
+    #[test]
+    fn a_source_build_names_one_crate_and_systems_without_another_source() {
+        let parse = |rest: &str| {
+            Manifest::parse(
+                &format!("name = \"x\"\nrepository = \"https://github.com/a/x\"\n{rest}"),
+                "x",
+            )
+        };
+        let build = parse("[build]\npackage = \"x-app\"\nplatforms = [\"macos\", \"linux\"]\n")
+            .unwrap()
+            .build
+            .unwrap();
+        assert_eq!((build.package.as_str(), build.platforms.len()), ("x-app", 2));
+        for wrong in [
+            "[build]\npackage = \"--config\"\nplatforms = [\"macos\"]\n",
+            "[build]\npackage = \"a b\"\nplatforms = [\"macos\"]\n",
+            "[build]\npackage = \"x\"\nplatforms = []\n",
+            "[build]\npackage = \"x\"\nplatforms = [\"macos\"]\nscript = \"make\"\n",
+            "kind = \"library\"\n[build]\npackage = \"x\"\nplatforms = [\"macos\"]\n",
+            "[install.macos]\ntype = \"dmg\"\n[build]\npackage = \"x\"\nplatforms = [\"macos\"]\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_commit_id_is_a_commit() {
+        assert!(is_commit(&"a1".repeat(20)));
+        assert!(is_commit(&"a1".repeat(32)));
+        for wrong in ["", "main", "v1.0.0", "a1b2c3d", "--upload-pack"] {
+            assert!(!is_commit(wrong), "{wrong}");
+        }
     }
 
     #[test]
