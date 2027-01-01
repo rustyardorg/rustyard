@@ -5,6 +5,21 @@ category = "utilities"
 icon = "https://raw.githubusercontent.com/NilotpalBaruah42/FilePool/main/src-tauri/icons/icon.png"
 binaries = ["filepool"]
 gui = true
+keywords = ["file converter", "compress", "images", "pdf", "zip", "7z", "rar", "audio", "video", "office", "batch", "offline"]
+alternatives_to = [
+  { name = "7zip", relation = "partial", notes = "Creates and extracts ZIP and 7z with AES-256, and extracts RAR, TAR, GZ, BZ2 and XZ. Missing: RAR creation, self-extracting archives, recovery records and several formats 7-Zip reads.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "winrar", relation = "partial", notes = "Extracts RAR and creates ZIP and 7z archives. Missing: RAR creation, recovery volumes and self-extracting archives. Keep WinRAR to make RAR files.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "irfanview", relation = "partial", notes = "Batch converts, resizes and compresses JPEG and PNG images on this PC. Missing: image viewing, drawing tools and plugins. Keep IrfanView to view or edit images.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "pdfgear", relation = "partial", notes = "Converts text, images and Office files to PDF, and recompresses PDF. Missing: merge, split, rotate, OCR, e-sign and page editing. Keep PDFgear for those.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "cloudconvert", relation = "partial", notes = "Converts images, PDF, text, spreadsheets, audio, video and Office files on this PC. Missing: OCR, cloud storage links and ready-made engines. Audio and video need FFmpeg; Office and e-book files need LibreOffice.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "convertio", relation = "partial", notes = "Converts images, PDF, text, spreadsheets, audio, video and Office files on this PC. Missing: OCR, cloud storage links and the long format list. Audio and video need FFmpeg; Office and e-book files need LibreOffice.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "zamzar", relation = "partial", notes = "Converts images, PDF, text, spreadsheets, audio, video and Office files on this PC. Missing: OCR, cloud storage links and the long format list. Audio and video need FFmpeg; Office and e-book files need LibreOffice.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "freeconvert", relation = "partial", notes = "Converts images, PDF, text, spreadsheets, audio, video and Office files on this PC. Missing: OCR, cloud storage links and the long format list. Audio and video need FFmpeg; Office and e-book files need LibreOffice.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "ilovepdf", relation = "partial", notes = "Converts text, images and Office files to PDF and recompresses PDF files. Missing: merge, split, rotate, OCR, e-sign and page editing. Keep iLovePDF for PDF editing.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "smallpdf", relation = "partial", notes = "Converts text, images and Office files to PDF and recompresses PDF files. Missing: merge, split, rotate, OCR, e-sign and page editing. Keep Smallpdf for PDF editing.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "tinypng", relation = "partial", notes = "Compresses JPEG and PNG images and resizes images on this PC. Missing: WebP output, the Photoshop plugin and the API. Keep TinyPNG for WebP files.", compared_on = "windows", checked = "2027-01-01" },
+  { name = "squoosh", relation = "partial", notes = "Compresses JPEG and PNG images and resizes them on this PC. Missing: WebP and AVIF output and codec settings such as MozJPEG. Keep Squoosh for those.", compared_on = "windows", checked = "2027-01-01" },
+]
 
 [install.windows]
 type = "exe"

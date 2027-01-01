@@ -2705,3 +2705,43 @@ id = "aws-lambda"
 name = "AWS Lambda"
 maker = "Amazon"
 aliases = ["Lambda", "Amazon Lambda"]
+
+[[incumbent]]
+id = "cloudconvert"
+name = "CloudConvert"
+aliases = ["cloudconvert.com"]
+
+[[incumbent]]
+id = "convertio"
+name = "Convertio"
+aliases = ["convertio.co"]
+
+[[incumbent]]
+id = "zamzar"
+name = "Zamzar"
+aliases = ["zamzar.com"]
+
+[[incumbent]]
+id = "freeconvert"
+name = "FreeConvert"
+aliases = ["freeconvert.com"]
+
+[[incumbent]]
+id = "ilovepdf"
+name = "iLovePDF"
+aliases = ["ilovepdf.com"]
+
+[[incumbent]]
+id = "smallpdf"
+name = "Smallpdf"
+aliases = ["smallpdf.com"]
+
+[[incumbent]]
+id = "tinypng"
+name = "TinyPNG"
+aliases = ["tinypng.com"]
+
+[[incumbent]]
+id = "squoosh"
+name = "Squoosh"
+aliases = ["squoosh.app"]
