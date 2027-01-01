@@ -1,0 +1,5 @@
+[works-offline]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/DrDebits/blob/51e263dc88a4ec809986d41ec98b962cfce4d9e3/README.md"
+quote = "Checks the draft, not just the prompt: drdebits_build gate runs offline, recomputes each written calculation it reads in exact decimal arithmetic and flags figures or citations missing from lists you supply."

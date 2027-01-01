@@ -1,0 +1,12 @@
+[full-text-search]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/PaulGoodman/blob/e27f16613da670267776185ac3beefbd8bf8c676/README.md"
+quote = "PaulGoodman is an open source tool that turns Commonwealth tax legislation into a local corpus that AI agents and people can search, quote and check citations against."
+
+[works-offline]
+state = "partial"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/PaulGoodman/blob/e27f16613da670267776185ac3beefbd8bf8c676/README.md"
+quote = "The example below is fabricated and offline: it searches a fictional Act, then checks a draft against it, with no Register request."
+note = "Searching, quoting and cite-check work offline against a downloaded snapshot or local build; fetching fresh Register compilations uses the network."

@@ -1,5 +1,5 @@
 name = "monthly-close-control-plane"
-repository = "https://github.com/ryanduguid/accounting-review-pipeline"
+repository = "https://github.com/ryanduguid/MonthEndgame"
 category = "productivity"
 binaries = ["close-control"]
 keywords = ["accounting", "reconciliation", "ledger", "audit", "workpapers", "finance", "bookkeeping", "cli", "compliance", "variance"]

@@ -1,0 +1,12 @@
+[mcp]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/MonthEndgame/blob/e56c916c96618d6857804654cf00d0b8e086ba55/packages/monthly-close-control-plane/README.md"
+quote = "Assistant access over MCP (close-control mcp) serves the read-only commands to an assistant for the folder you name; each release from 1.7.1 also carries it as an MCP Bundle"
+
+[works-offline]
+state = "partial"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/MonthEndgame/blob/e56c916c96618d6857804654cf00d0b8e086ba55/README.md"
+quote = "Local review: the pack checks and other review components work offline on files you supply. Only the read-only Xero trial balance exporter uses Xero OAuth/API."
+note = "close-control and the other review components run offline on supplied files; only the optional read-only Xero exporter calls Xero OAuth/API."
