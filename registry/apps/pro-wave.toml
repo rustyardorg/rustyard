@@ -1,0 +1,5 @@
+name = "Pro Wave"
+repository = "https://github.com/fabox-os/Pro-Wave"
+category = "productivity"
+gui = true
+keywords = ["recording", "sequencer", "vst3", "clap", "garageband", "soundfont"]
