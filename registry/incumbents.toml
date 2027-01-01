@@ -2705,3 +2705,11 @@ id = "aws-lambda"
 name = "AWS Lambda"
 maker = "Amazon"
 aliases = ["Lambda", "Amazon Lambda"]
+
+[[incumbent]]
+id = "windows-settings"
+name = "Windows Settings"
+maker = "Microsoft"
+aliases = ["Settings app", "SystemSettings", "PC settings"]
+apps = ["Settings"]
+os = ["windows"]

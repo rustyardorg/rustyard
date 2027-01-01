@@ -1,0 +1,18 @@
+name = "Windows settings - Rust"
+repository = "https://github.com/Herrjuliman/windows-settings-rust"
+description = "Windows Settings in one small program: the same layout, search for everyday questions, no ads. An independent project, not made by Microsoft."
+icon = "https://raw.githubusercontent.com/Herrjuliman/windows-settings-rust/HEAD/assets/icon.png"
+alternatives_to = [
+  { name = "windows-settings", relation = "partial",
+    notes = "Covers most of Windows Settings. Missing: PIN and face sign-in, email and work accounts, family, Windows Backup, Find my device and Windows Insider, which open in Windows. Keep Windows Settings for those; nothing in Windows is removed.",
+    compared_on = "windows",
+    checked = "2027-01-01" },
+]
+category = "system"
+gui = true
+keywords = ["control panel", "ms-settings", "display", "bluetooth", "wifi", "dns", "refresh rate"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Windows-settings-Rust.exe"
+arches = ["x86_64"]
