@@ -5,7 +5,7 @@ alternatives_to = [
   { name = "prettier", relation = "partial",
     notes = "Supports many languages, but does not guarantee Prettier-compatible output or full feature parity.",
     compared_on = "linux",
-    checked = "YYYY-MM-DD" },
+    checked = "2027-01-01" },
 ]
 
 [packages]
