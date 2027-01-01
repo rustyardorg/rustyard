@@ -2699,3 +2699,9 @@ maker = "GNOME"
 aliases = ["GNOME task manager"]
 commands = ["gnome-system-monitor"]
 os = ["linux"]
+
+[[incumbent]]
+id = "aws-lambda"
+name = "AWS Lambda"
+maker = "Amazon"
+aliases = ["Lambda", "Amazon Lambda"]
