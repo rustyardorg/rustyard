@@ -1,0 +1,23 @@
+name = "Zenith Player"
+repository = "https://github.com/tonieninja/zenith-player"
+description = "A YouTube Music player with its own window, synced lyrics, karaoke, an equalizer and local files. No ads, no account needed."
+category = "productivity"
+icon = "https://raw.githubusercontent.com/tonieninja/zenith-player/HEAD/src-tauri/icons/icon.png"
+gui = true
+unofficial = "YouTube Music"
+keywords = ["song", "playlist", "podcast", "flac", "lossless", "crossfade", "gapless", "scrobbler", "jellyfin", "plex", "navidrome", "discord"]
+alternatives_to = [
+  { name = "youtube-music", relation = "partial", notes = "Plays YouTube Music with or without a Google account, your library when you sign in, and your own files. Missing: a phone app, there is only a remote that opens in the phone's browser. The builds are not signed, so Windows and macOS warn you the first time. It is an unofficial client, so changes at YouTube can break playback or sign-in, and Google could restrict an account that uses it. Keep YouTube Music if you cannot risk that or listen mostly on a phone.", compared_on = "windows", checked = "2027-01-01" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Zenith_*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Zenith_*_universal.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Zenith_*.AppImage"
