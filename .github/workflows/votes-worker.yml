@@ -27,7 +27,7 @@ concurrency:
 env:
   WRANGLER_SEND_METRICS: "false"
   WRANGLER: wrangler@4.176.0
-  WORKER_BUILD: worker-build@0.9.0
+  WORKER_BUILD: worker-build@0.10.0
 
 jobs:
   test:
