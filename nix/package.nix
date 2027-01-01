@@ -59,6 +59,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
     "--package"
     "rustyard"
   ];
+  # Nix builds without system fonts, and this test measures Chinese text.
+  checkFlags = [
+    "--skip=gui::flow_tests::sidebar_links_fit_on_one_line_in_every_language"
+  ];
 
   nativeBuildInputs = [ pkg-config ];
   # rustls uses aws-lc, and nixpkgs builds it against the system copy.
