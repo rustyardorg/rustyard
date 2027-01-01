@@ -111,6 +111,18 @@ sha256 = [
   "dcc38653a85f72da0b70458150ec8405c28c4428e45a7dd8d37c0a4a9ee86c78",
 ]
 
+# masstin v1.5.3: the repository's history was rewritten and the tag moved to
+# 92ee527f, whose files are identical to those of the first build. Its own
+# release workflow built the release again (#891).
+[[accept]]
+app = "masstin"
+sha256 = [
+  "d7c570cf0e1dde3d9c1dceaadefbde628a96d6f9eca84f76978ffc7a1d2cf7ee",
+  "f31e82fa240571b480bf5138acb0e5bde81247aa30f79a799858637aaa9c1119",
+  "a41050e04f309103f46e34122acdf7a6257525814070db3514844204b351742b",
+  "2029cec2d1489812fd5ba2c675ae7499dac303d665955056ccded550a3f92577",
+]
+
 [[block]]
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."
