@@ -7,7 +7,7 @@ use super::resolve::resolve_each;
 use super::validate::{features, read_languages, validate, without_blocked};
 use super::{advisories, known_points, review, rolling, verified};
 use rustyard_core::good_to_know::Point;
-use rustyard_core::manifest::Manifest;
+use rustyard_core::manifest::{Build, Manifest};
 use rustyard_core::policy::{Accept, Policy, established, large, now_secs, rfc3339};
 use rustyard_core::registry::{App, Index, SCHEMA};
 use rustyard_core::{assets, compat, github, self_update};
@@ -57,6 +57,10 @@ pub(super) fn same_manifest(previous: &App, m: &Manifest) -> bool {
     known.keywords.clone_from(&previous.meta.keywords);
     known.language.clone_from(&previous.meta.language);
     known.good_to_know.clone_from(&m.good_to_know);
+    known.build = previous.meta.source_build.as_ref().map(|b| Build {
+        package: b.package.clone(),
+        platforms: b.platforms.clone(),
+    });
     for (os, o) in &mut known.install {
         o.emulation = !previous.meta.native_only.contains(os);
     }
@@ -291,7 +295,7 @@ mod tests {
     use super::*;
     use crate::test_support::{SHA, TAR, app, new_project};
     use rustyard_core::platform::{Os, Platform};
-    use rustyard_core::registry::bundled;
+    use rustyard_core::registry::{SourceBuild, bundled};
 
     #[test]
     fn only_changed_manifests_are_looked_up() {
@@ -347,6 +351,26 @@ mod tests {
         prev.meta.native_only = native.native_only();
         assert!(same_manifest(&prev, &native));
         assert!(!same_manifest(&prev, &usual));
+    }
+
+    #[test]
+    fn an_entry_is_built_again_when_its_source_build_changes() {
+        let on = |platforms: &str| {
+            let text = format!(
+                "name = \"x\"\nrepository = \"https://github.com/a/x\"\n[build]\npackage = \"x\"\nplatforms = [{platforms}]\n"
+            );
+            Manifest::parse(&text, "x").unwrap()
+        };
+        let (mac, both) = (on("\"macos\""), on("\"macos\", \"linux\""));
+        let mut prev = app("v1", Some(1), Some(9), &[]);
+        prev.manifest = serde_json::from_value(serde_json::to_value(&mac).unwrap()).unwrap();
+        prev.meta.source_build = Some(SourceBuild {
+            package: "x".into(),
+            commit: "a1".repeat(20),
+            platforms: vec![Os::Macos],
+        });
+        assert!(same_manifest(&prev, &mac));
+        assert!(!same_manifest(&prev, &both));
     }
 
     #[test]

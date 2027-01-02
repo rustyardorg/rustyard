@@ -23,6 +23,41 @@ fn chevron(open: bool) -> &'static [&'static str] {
     if open { pixels::CHEVRON_DOWN } else { pixels::CHEVRON }
 }
 
+pub(super) fn chevron_mark<'a>(open: bool) -> Element<'a, Message> {
+    container(pixels::glyph(chevron(open), 1.5)).center_x(13.5).into()
+}
+
+pub(super) fn sub_link<'a>(
+    t: I18n,
+    label: impl text::IntoFragment<'a>,
+    count: usize,
+    active: bool,
+    press: Message,
+) -> Element<'a, Message> {
+    button(
+        row![
+            text(label)
+                .size(13.5)
+                .font(if active { t.medium_font() } else { t.ui_font() })
+                .width(FILL),
+            faint(t, count.to_string()).size(12),
+        ]
+        .height(FILL)
+        .align_y(Alignment::Center),
+    )
+    .width(FILL)
+    .height(30)
+    .padding(iced::Padding {
+        top: 0.0,
+        right: 10.0,
+        bottom: 0.0,
+        left: 39.0,
+    })
+    .style(style::side_link(active))
+    .on_press(press)
+    .into()
+}
+
 impl Rustyard {
     pub(super) fn category_counts(&self) -> Vec<(String, usize)> {
         let mut counts: Vec<(String, usize)> = Vec::new();
@@ -125,7 +160,6 @@ impl Rustyard {
 
         let browsing = on_page(Page::Browse);
         let open = self.categories_open || browsing;
-        let chevron = container(pixels::glyph(chevron(open), 1.5)).center_x(13.5);
         let mut pages = column![
             link(
                 pixels::DISCOVER,
@@ -139,7 +173,7 @@ impl Rustyard {
                 t.sidebar_categories(),
                 browsing && self.category.is_none(),
                 Message::ToggleCategories,
-                Some(chevron.into())
+                Some(chevron_mark(open))
             ),
         ]
         .spacing(2);
@@ -147,29 +181,7 @@ impl Rustyard {
             let mut sub = column![].spacing(1);
             for (c, n) in self.category_counts() {
                 let active = browsing && self.category.as_deref() == Some(c.as_str());
-                sub = sub.push(
-                    button(
-                        row![
-                            text(t.category(&c))
-                                .size(13.5)
-                                .font(if active { t.medium_font() } else { t.ui_font() })
-                                .width(FILL),
-                            faint(t, n.to_string()).size(12),
-                        ]
-                        .height(FILL)
-                        .align_y(Alignment::Center),
-                    )
-                    .width(FILL)
-                    .height(30)
-                    .padding(iced::Padding {
-                        top: 0.0,
-                        right: 10.0,
-                        bottom: 0.0,
-                        left: 39.0,
-                    })
-                    .style(style::side_link(active))
-                    .on_press(Message::Category(Some(c))),
-                );
+                sub = sub.push(sub_link(t, t.category(&c), n, active, Message::Category(Some(c))));
             }
             pages = pages.push(sub);
         }

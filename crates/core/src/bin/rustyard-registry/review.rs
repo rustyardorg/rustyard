@@ -161,6 +161,7 @@ pub fn reason(submitted: &Manifest, base: Option<&Manifest>, recheck: bool) -> O
             plain(&submitted.repository)
         )),
         Some(b) if b.install != submitted.install => Some("Listed app, with other download files".into()),
+        Some(b) if b.build != submitted.build => Some("Listed app, with another build from source".into()),
         Some(b) if b.packages != submitted.packages => Some("Listed app, with other package names".into()),
         Some(_) if recheck => Some("Listed app, checked again".into()),
         Some(_) => None,

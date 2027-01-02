@@ -218,6 +218,12 @@ fn check_plan(plan: &Plan, commands: bool) -> Result<()> {
     if !plan.is_automatic() || plan.adopts() {
         bail!("a profile cannot adopt an existing package or run a system installer");
     }
+    if matches!(plan.action, Action::Build(_)) {
+        bail!(
+            "{} has to be built from source here, so install it by itself",
+            plan.name
+        );
+    }
     if commands
         && matches!(
             plan.action,

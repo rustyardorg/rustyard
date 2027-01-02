@@ -99,6 +99,8 @@ pub enum Verification {
     RegistryPin,
     GithubDigest,
     PackageManager,
+    /// Built on this computer from the commit the registry names.
+    SourceCommit,
     Unverified,
 }
 
@@ -113,6 +115,7 @@ impl Verification {
             Verification::RegistryPin => "Verified: registry checksum",
             Verification::GithubDigest => "Verified: GitHub upload digest",
             Verification::PackageManager => "Left to the package manager",
+            Verification::SourceCommit => "Built from source on this computer",
             Verification::Unverified => "Unverified: no checksum published",
         }
     }
@@ -131,6 +134,9 @@ impl Verification {
             }
             Verification::PackageManager => {
                 "The package manager does the download and any checks, not Rustyard. It may have an older version than the project."
+            }
+            Verification::SourceCommit => {
+                "Cargo builds it from the exact commit the registry names for this release. Building runs code from the project on your computer."
             }
             Verification::Unverified => {
                 "The project published no checksum, so Rustyard could not confirm the file's integrity beyond HTTPS."

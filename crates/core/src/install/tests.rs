@@ -521,7 +521,7 @@ fn receipt(method: Method) -> Receipt {
 fn via(p: &Plan) -> Option<(Manager, &str, bool)> {
     match &p.action {
         Action::Package { manager, package, job } => Some((*manager, package, *job == PackageJob::Update)),
-        Action::Download { .. } => None,
+        Action::Download { .. } | Action::Build(_) => None,
     }
 }
 

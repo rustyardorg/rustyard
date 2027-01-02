@@ -701,6 +701,12 @@ fn refusal(plan: &Plan) -> Option<String> {
     {
         return Some(why);
     }
+    if matches!(plan.action, Action::Build(_)) {
+        return Some(format!(
+            "{} has to be built from source here, which runs code from the project on this computer, so an agent leaves it to the user.",
+            plan.name
+        ));
+    }
     if plan.elevated {
         Some(format!(
             "{} needs administrator rights, which an agent should not get through Rustyard.",

@@ -156,6 +156,7 @@ impl Rustyard {
                 }
                 Action::Download { .. } => {}
                 Action::Package { manager, .. } => push(t.dialog_with_manager(manager.label()), muted_c),
+                Action::Build(_) => push(t.dialog_with_manager(Manager::Cargo.label()), muted_c),
             }
         }
         rich_text(parts).size(12).font(t.ui_font()).into()
@@ -165,6 +166,7 @@ impl Rustyard {
         let t = self.t();
         let short = match p.verification {
             Verification::PackageManager => t.dialog_badge_pkg_manager(),
+            Verification::SourceCommit => t.dialog_badge_source(),
             v if v.is_verified() => t.dialog_badge_verified(),
             _ => t.dialog_badge_unverified(),
         };
@@ -338,13 +340,19 @@ impl Rustyard {
                 } else {
                     container(list)
                 });
-                if choices.is_none() && plans.iter().any(|p| p.command().is_some()) {
+                if choices.is_none() && plans.iter().any(|p| matches!(p.action, Action::Package { .. })) {
                     col = col.push(muted(t, t.verification_explain(Verification::PackageManager)).size(12));
+                }
+                if plans.iter().any(|p| matches!(p.action, Action::Build(_))) {
+                    col = col.push(warn(t, t.verification_explain(Verification::SourceCommit)));
                 }
                 if choices.is_some() {
                     col = col.push(self.replace_footer(blocked));
                 }
-                let ours = choices.is_some() || plans.iter().any(|p| matches!(p.action, Action::Download { .. }));
+                let ours = choices.is_some()
+                    || plans
+                        .iter()
+                        .any(|p| matches!(p.action, Action::Download { .. } | Action::Build(_)));
                 if ours && !pathenv::bin_on_path(&self.paths) {
                     col = col.push(
                         checkbox(*add_path)

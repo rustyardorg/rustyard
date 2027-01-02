@@ -26,37 +26,44 @@ impl Rustyard {
             return None;
         }
         let t = self.t();
-        let title = container(caps(t, t.beyond_title())).padding(iced::Padding {
-            top: 16.0,
-            right: 10.0,
-            bottom: 6.0,
-            left: 10.0,
-        });
-        let mut links = column![title].spacing(2);
-        for section in &self.index.sections {
-            let id = section.id();
-            let active =
-                self.page == Page::Language && self.section == id && self.detail.is_none() && self.query.is_empty();
-            links = links.push(
-                button(
-                    row![
-                        swatch(section, 2.0),
-                        text(section.language.as_str())
-                            .size(14)
-                            .font(if active { t.medium_font() } else { t.ui_font() })
-                            .width(FILL),
-                        faint(t, section.apps.len().to_string()).size(12.5),
-                    ]
-                    .spacing(11)
-                    .height(FILL)
-                    .align_y(Alignment::Center),
-                )
-                .width(FILL)
-                .height(36)
-                .padding([0, 10])
-                .style(style::side_link(active))
-                .on_press(Message::Language(id)),
-            );
+        let on_page = self.page == Page::Language && self.detail.is_none() && self.query.is_empty();
+        let active = on_page && !self.beyond_open;
+        let quiet = move |t: &Theme| if active { style::heading(t) } else { style::faint(t) };
+        let heading = button(
+            row![
+                container(pixels::glyph(pixels::CRATE, 2.0)).style(move |t: &Theme| container::Style {
+                    text_color: Some(quiet(t)),
+                    ..container::Style::default()
+                }),
+                text(t.beyond_title())
+                    .size(14)
+                    .font(if active { t.medium_font() } else { t.ui_font() })
+                    .style(move |t: &Theme| text::Style { color: Some(quiet(t)) })
+                    .width(FILL),
+                sidebar::chevron_mark(self.beyond_open),
+            ]
+            .spacing(11)
+            .height(FILL)
+            .align_y(Alignment::Center),
+        )
+        .width(FILL)
+        .height(36)
+        .padding([0, 10])
+        .style(style::side_link(active))
+        .on_press(Message::ToggleBeyond);
+        let mut links = column![heading].spacing(1);
+        if self.beyond_open {
+            for section in &self.index.sections {
+                let id = section.id();
+                let active = on_page && self.section == id;
+                links = links.push(sidebar::sub_link(
+                    t,
+                    section.language.as_str(),
+                    section.apps.len(),
+                    active,
+                    Message::Language(id),
+                ));
+            }
         }
         Some(links.into())
     }
@@ -177,6 +184,25 @@ mod tests {
         Arc::make_mut(&mut app.index).sections.clear();
         assert!(app.beyond_links().is_none());
         let _ = app.view();
+    }
+
+    #[test]
+    fn the_languages_stay_behind_one_row_until_it_is_opened() {
+        let mut app = opened("row");
+        let renderer = visual::software_renderer();
+        let labels = |app: &Rustyard| -> Vec<String> {
+            let (_, labels) = visual::lay_out(app.sidebar(), chrome::MIN_SIZE, &renderer);
+            labels.into_iter().map(|(text, _)| text).collect()
+        };
+        let shows = |app: &Rustyard, label: &str| labels(app).iter().any(|l| l == label);
+        assert!(shows(&app, "Beyond Rust") && !shows(&app, "Zig"));
+        let _ = app.update(Message::ToggleBeyond);
+        assert!(shows(&app, "Zig"));
+        assert_eq!(app.page, Page::Discover);
+        let _ = app.update(Message::ToggleBeyond);
+        assert!(!shows(&app, "Zig"));
+        let _ = app.update(Message::Language("zig".into()));
+        assert!(shows(&app, "Zig"));
     }
 
     #[test]

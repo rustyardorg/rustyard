@@ -10,5 +10,4 @@ keywords = ["disk cleanup", "junk files", "temp files", "duplicate files", "larg
 
 [install.windows]
 type = "binary"
-asset_pattern = "RustyManager-*-x64.exe"
-arches = ["x86_64"]
+asset_pattern = "RustyManager-*.exe"

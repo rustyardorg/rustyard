@@ -6,7 +6,7 @@
   // CI builds first and sets RUSTYARD_PREBUILT, so the deploy step (which
   // holds the token) runs no build scripts.
   "build": {
-    "command": "[ -n \"$RUSTYARD_PREBUILT\" ] || (cargo install -q worker-build@0.9.0 && worker-build --release)"
+    "command": "[ -n \"$RUSTYARD_PREBUILT\" ] || (cargo install -q worker-build@0.10.0 && worker-build --release)"
   },
   "workers_dev": false,
   "preview_urls": false,

@@ -240,6 +240,7 @@ enum Message {
     DesktopOnly(bool),
     FilterSearch(SearchFilters),
     ToggleCategories,
+    ToggleBeyond,
     Feature(Option<usize>),
     ShowPack(usize),
     PickTool(String, bool),
@@ -432,6 +433,7 @@ struct Rustyard {
     feature_find: String,
     search_filters: SearchFilters,
     categories_open: bool,
+    beyond_open: bool,
     featured: usize,
     pack: Option<tool_picker::Selection>,
 }
@@ -812,7 +814,7 @@ fn badge<'a>(t: I18n, label: impl text::IntoFragment<'a>, tone: Tone) -> Element
 
 fn verification_tone(v: Verification) -> Tone {
     match v {
-        Verification::PackageManager => Tone::Neutral,
+        Verification::PackageManager | Verification::SourceCommit => Tone::Neutral,
         v if v.is_verified() => Tone::Patina,
         _ => Tone::Warn,
     }
@@ -1164,6 +1166,7 @@ impl Rustyard {
             feature_find: String::new(),
             search_filters: SearchFilters::default(),
             categories_open: false,
+            beyond_open: false,
             featured: 0,
             pack: None,
         }

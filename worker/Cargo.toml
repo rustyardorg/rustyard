@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rustyard-api = { path = "../crates/api" }
-worker = "0.9"
+worker = "0.10"
 futures-util = { version = "0.3", default-features = false }
 
 [profile.release]

@@ -50,7 +50,7 @@ Successful `GET` answers are `public, max-age=300`, so a client may reuse them f
 cargo test -p rustyard-api                    # from the repository root
 cd worker
 rustup target add wasm32-unknown-unknown
-cargo install worker-build@0.9.0
+cargo install worker-build@0.10.0
 npx wrangler dev                              # builds, then serves on localhost:8787
 curl 'http://localhost:8787/v1/search?q=vscode'
 ```

@@ -115,6 +115,7 @@ Choose **Review selection** to see a single installation plan. Rustyard skips in
 | MSI, setup `.exe`, PKG, DEB, RPM | Verifies the download and opens the system installer | Re-runs the installer | Assisted: you remove it in system settings, which Rustyard opens on Windows |
 | WinGet, Scoop, Homebrew, Flatpak, APT, DNF, pacman | Runs the package manager (only if already installed) | Rustyard asks the same package manager to update it | Automatic |
 | cargo-binstall, Cargo | Last resort when no prebuilt download fits, and only on systems the app is made for. cargo-binstall only fetches prebuilt files; Cargo compiles from source, and the plan says so | By re-install | Automatic |
+| The app's GitHub repository | Only for apps whose manifest has [`[build]`](../CONTRIBUTING.md#build-from-source), on the systems it names, when nothing above fits. Cargo builds the commit the registry names for the release, and Rustyard installs the result like a download | Builds the new release when you choose to update | Automatic |
 
 Before you confirm several apps, the desktop app totals the sizes of their downloads. If a file has no listed size or a package manager will do the work, the dialog counts the unknown sizes and shows the known amount as a lower bound. Taking over an app already installed by a package manager adds no download. Installed files can take up a different amount of disk space.
 
@@ -135,6 +136,7 @@ On Windows, windowed apps get a Start menu entry under "Rustyard Apps", and prog
   - **Publisher checksum**: matched a checksum file the project published with the release.
   - **Registry checksum**: matched a SHA-256 pinned in the manifest (for fixed-URL downloads).
   - **GitHub upload digest**: matched the SHA-256 GitHub recorded at upload. This proves the file was not changed in transit; it does not prove who built it.
+  - **Built from source**: nothing ready-made is downloaded. Cargo builds the exact commit the registry names, with the versions in the project's `Cargo.lock`. Building runs code from the project on your computer, so Rustyard always asks first, never does it in an automatic update, and leaves it to you when an AI agent asks for it.
   - **Unverified**: no checksum exists. You are told so before you approve.
   
   A mismatch deletes the download and installs nothing. Signature files (`.sig`, `.minisig`, `.asc`) are reported but not verified yet.

@@ -120,7 +120,7 @@ These only inform, with ⚠️ for what is worth knowing and ➖ for what could 
 | Build match | Whether every crate compiled into the programs is in the source's `Cargo.lock` |
 | Sandbox run | What the Linux x86-64 programs do when run with `--help`, `--version` and no arguments, with no network and fake credentials in the home folder. The traces are kept for 7 days as the run's `sandbox-traces-<attempt>` artifact |
 
-The checks run for a pull request that adds an app, points one at another repository, or changes which files a listed app downloads (`[install]`) or which packages it names (`[packages]`). None of them builds your code, and only the sandbox runs it. A pull request that only adds apps may also add the programs they replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
+The checks run for a pull request that adds an app, points one at another repository, or changes which files a listed app downloads (`[install]`), which packages it names (`[packages]`) or how it is built from source (`[build]`). None of them builds your code, and only the sandbox runs it. A pull request that only adds apps may also add the programs they replace to `registry/incumbents.toml`. One that changes a listed app, or changes or removes a program already in `incumbents.toml`, always waits for a maintainer.
 
 When you publish a new release while the pull request is open, it is checked again on its own, usually within a few hours, also when the last check failed. That happens once for each release. If you replace the files of a release instead, ask a maintainer to run the check again.
 
@@ -300,6 +300,23 @@ cargo-binstall = "ripgrep"
 ```
 
 List a package only after finding it in that manager's own source (winget-pkgs, formulae.brew.sh, Flathub, crates.io and so on) and checking that it points to the app's repository. The same name is not enough: `rage` on Arch Linux is a video player, not the encryption tool.
+
+### Build from source
+
+When a project runs on a system but publishes no file for it, Rustyard can build the release there with Cargo:
+
+```toml
+[build]
+package = "mystify"                # the package in the repository that makes the program
+platforms = ["macos", "linux"]     # where to build it
+```
+
+- Use it only on systems where the project says the app works. A release file or a package from a package manager always comes first, so it stops being used once the project publishes a file.
+- It needs a GitHub release, and a `Cargo.lock` in the repository's top folder that lists the package. The registry notes the commit the release's tag points at, and Rustyard builds exactly that commit with the versions in `Cargo.lock`.
+- A system in `platforms` cannot have an `[install.<system>]` too.
+- The person needs Rust, and on a Mac Apple's command line tools. Name other libraries the build needs in the app's `notes`.
+- On a Mac, Rustyard makes the built program of a `gui` app into an `.app` with the app's name and icon. Scripts the project packages its own app with are not run.
+- CI does not try the build. Say in the pull request that you built it on one of those systems.
 
 ### Alternatives
 

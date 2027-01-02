@@ -1,5 +1,6 @@
 use super::icon;
 use super::release_files::{Files, files};
+use super::source_build;
 use super::validate::{read_languages, select, validate, without_blocked};
 use rustyard_core::languages::{Languages, Share};
 use rustyard_core::manifest::{Kind, Manifest, is_valid_icon};
@@ -103,6 +104,17 @@ pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Res
         lines,
     } = found?;
     report.extend(lines);
+    let tag = release.as_ref().map(|r| r.tag_name.as_str());
+    let source_build = source_build::pin(&m, tag, &mut source_build::GitHub)?;
+    if let Some(b) = &source_build {
+        let systems: Vec<&str> = b.platforms.iter().map(|os| os.label()).collect();
+        report.push(format!(
+            "{}: built from source where no file fits: package {} at {}",
+            systems.join(", "),
+            b.package,
+            b.commit
+        ));
+    }
 
     let icon = m
         .icon
@@ -136,6 +148,7 @@ pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Res
             tested: Vec::new(),
             features: Vec::new(),
             good_to_know: None,
+            source_build,
             platforms,
             icon,
             unofficial: m.unofficial.clone(),

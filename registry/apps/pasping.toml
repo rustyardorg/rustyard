@@ -1,0 +1,5 @@
+name = "PasPing"
+repository = "https://github.com/ahmtozdmr/PasPing"
+category = "system"
+gui = true
+keywords = ["network", "monitor", "latency", "uptime", "pinginfoview", "scanner"]
