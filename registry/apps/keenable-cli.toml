@@ -1,0 +1,6 @@
+name = "Keenable CLI"
+repository = "https://github.com/keenableai/keenable-cli"
+description = "Searches the web and reads pages as clean Markdown from the terminal, and connects the same tools to coding agents over MCP."
+category = "development"
+binaries = ["keenable"]
+keywords = ["web-search", "search-engine", "fetch", "scrape", "claude-code", "codex", "ai-agents", "llm"]
