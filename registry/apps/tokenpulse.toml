@@ -10,3 +10,8 @@ good_to_know = ["starts-with-computer"]
 type = "exe"
 asset_pattern = "TokenPulse_*_x64-setup.exe"
 arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "TokenPulse-*-x86_64.AppImage"
+arches = ["x86_64"]
