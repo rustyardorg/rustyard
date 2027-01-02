@@ -1,0 +1,9 @@
+name = "Grifo"
+repository = "https://github.com/kxxqva/grifo"
+category = "system"
+gui = true
+keywords = ["bandwidth", "network", "throttle", "firewall", "qos", "netlimiter"]
+
+[install.windows]
+type = "github-release"
+asset_pattern = "Grifo-*-instalador.exe"
