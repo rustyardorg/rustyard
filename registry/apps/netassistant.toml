@@ -14,3 +14,7 @@ good_to_know = ["updates-itself"]
 
 [packages]
 winget = "SunJary.NetAssistant"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "netassistant-macos-universal.dmg"
