@@ -9,10 +9,13 @@ keywords = ["file-manager", "explorer", "gpui", "dual-pane", "quick-look", "arch
 
 [install.windows]
 type = "exe"
-asset_pattern = "folderfox-*-windows-x64-setup.exe"
-arches = ["x86_64"]
+asset_pattern = "folderfox-*-windows-*-setup.exe"
 
 [install.linux]
 type = "appimage"
-asset_pattern = "folderfox-*-x86_64.AppImage"
-arches = ["x86_64"]
+asset_pattern = "folderfox-*.AppImage"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "FolderFox-*-macos-arm64*.dmg"
+arches = ["aarch64"]
