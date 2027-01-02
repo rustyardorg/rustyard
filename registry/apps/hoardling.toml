@@ -9,6 +9,9 @@ alternatives_to = [
   { name = "ditto", relation = "partial", notes = "Covers history, search, groups, titles, pasting several clips, scripts, and sending clips between your own computers in the same network, and imports Ditto's database. Missing: sending clips to computers outside your own network. Keep Ditto if you use that.", compared_on = "windows", checked = "2026-12-30" },
 ]
 
+[packages]
+winget = "tinywifi.Hoardling"
+
 [install.windows]
 type = "exe"
 asset_pattern = "Hoardling-*-setup.exe"
