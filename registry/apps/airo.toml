@@ -1,0 +1,11 @@
+name = "Airo"
+repository = "https://github.com/iK4w4/Airo"
+category = "system"
+keywords = ["network", "bandwidth", "priority", "game-boost", "latency", "windows"]
+gui = true
+good_to_know = ["updates-itself", "administrator-rights"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Airo.exe"
+arches = ["x86_64"]

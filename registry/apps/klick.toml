@@ -1,0 +1,11 @@
+name = "Klick"
+repository = "https://github.com/iK4w4/Klick"
+category = "productivity"
+keywords = ["auto-clicker", "clicker", "automation", "portable", "windows"]
+gui = true
+good_to_know = ["updates-itself"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Klick.exe"
+arches = ["x86_64"]
