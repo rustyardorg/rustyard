@@ -1,0 +1,9 @@
+name = "UV Spectrum Analyzer"
+repository = "https://github.com/NilotpalBaruah42/UV-Spectrum-Analyzer"
+category = "data"
+gui = true
+keywords = ["arduino", "serial", "photodiode", "chemistry", "laboratory", "sensor"]
+
+[install.windows]
+type = "github-release"
+asset_pattern = "UV-Spectrum-Analyzer-*-setup.exe"
