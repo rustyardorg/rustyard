@@ -1,0 +1,10 @@
+name = "iFreeSftp"
+repository = "https://github.com/iFreeshine/iFreeSftp"
+category = "productivity"
+alternatives_to = [
+  { name = "winscp", relation = "partial", notes = "Covers SFTP file transfer, remote editing and site import from WinSCP; missing FTP, WebDAV, S3 and WinSCP's scripting interface.", compared_on = "windows", checked = "2026-12-28" },
+  { name = "filezilla", relation = "partial", notes = "Covers SFTP transfers and imports FileZilla site definitions; missing FTP and FTPS.", compared_on = "windows", checked = "2026-12-28" },
+]
+gui = true
+description = "A free dual-pane SFTP client for Windows and Linux. Streams folders as a single server-side tar, verifies SHA-256/512/SM3 on the server, imports WinSCP, FileZilla, PuTTY and OpenSSH sites, and ships with a built-in MCP server."
+keywords = ["ftp", "scp", "remote-editing", "file-compare", "resumable", "site-manager"]
