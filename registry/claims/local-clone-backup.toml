@@ -1,0 +1,18 @@
+[backups]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/local-clone-backup/blob/3add7ec361bf89d15920efefd44da13637bba980/README.md"
+quote = "local-clone-backup backs up local Git repositories, including commits you never pushed to GitHub."
+
+[git-integration]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/local-clone-backup/blob/3add7ec361bf89d15920efefd44da13637bba980/README.md"
+quote = "It combines the clones it finds into one Git bundle per repository and restores each new bundle before keeping it."
+
+[works-offline]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/local-clone-backup/blob/3add7ec361bf89d15920efefd44da13637bba980/README.md"
+quote = "No. It writes bundles to the folder you choose. If a sync program uploads that folder, the bundles go with it, unencrypted."
+note = "Optional --fetch runs git fetch origin in specified clones."

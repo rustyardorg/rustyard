@@ -1,0 +1,41 @@
+[pdf]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "PlutarchPages is a free, open source PDF reader and editor for Windows, macOS, Linux, FreeBSD and the web, built in Rust."
+
+[mcp]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "The pdfcraft-cli command line and an opt-in MCP server give scripts and AI agents the same engine."
+
+[works-offline]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "No account, no telemetry, no cloud. It works offline and opens instantly. The engine, CLI and app are all open source."
+
+[no-account]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "No account, no telemetry, no cloud. It works offline and opens instantly. The engine, CLI and app are all open source."
+
+[no-telemetry]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "No account, no telemetry, no cloud. It works offline and opens instantly. The engine, CLI and app are all open source."
+
+[localization]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "Japanese covers commands, dialogs, panels and keyboard shortcuts."
+
+[webassembly]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/yungSNAT/PlutarchPages/blob/1151370bd776a75ecd53d803ce1c18d536d2c58e/README.md"
+quote = "Native on macOS, Windows, Linux and FreeBSD, and in the browser through WebAssembly, from the same Rust codebase."

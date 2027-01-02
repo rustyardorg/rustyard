@@ -1,0 +1,5 @@
+name = "local-clone-backup"
+repository = "https://github.com/yungSNAT/local-clone-backup"
+category = "development"
+binaries = ["local-clone-backup"]
+keywords = ["git", "bundle", "backup", "github", "clones", "worktree", "verify", "offline", "cli", "restore"]
