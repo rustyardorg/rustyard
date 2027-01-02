@@ -2741,6 +2741,7 @@ name = "DeepSeek Harness"
 maker = "DeepSeek"
 aliases = ["dsh"]
 commands = ["dsh"]
+
 [[incumbent]]
 id = "netassist"
 name = "NetAssist"
