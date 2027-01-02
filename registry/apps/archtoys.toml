@@ -1,0 +1,15 @@
+name = "Archtoys"
+repository = "https://github.com/Mujtaba1i/Archtoys"
+description = "PowerToys-style desktop utilities for Linux in one tray app: color picker, text extractor, screen ruler, window zones, bulk rename, image resizer and keep-awake, on Wayland and X11."
+category = "productivity"
+alternatives_to = [
+  { name = "powertoys", relation = "partial", notes = "Covers Color Picker, Text Extractor, Screen Ruler, FancyZones, Awake, PowerRename and Image Resizer, on Linux. FancyZones on GNOME with Wayland needs the extension Archtoys installs. Missing: PowerToys Run and Command Palette, Keyboard Manager, Mouse Without Borders, Peek, ZoomIt, Workspaces, Advanced Paste and the mouse utilities. Keep PowerToys on Windows, where Archtoys does not run. Compared from Archtoys' own documentation, not by running both.", compared_on = "linux", checked = "2026-12-31" },
+]
+icon = "https://raw.githubusercontent.com/Mujtaba1i/Archtoys/HEAD/packaging/archtoys-256.png"
+gui = true
+keywords = ["fancyzones", "powerrename", "ocr", "copy text from screen", "eyedropper", "tiling", "qr code", "screenshot", "caffeine", "batch rename", "kde", "gnome"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Archtoys-*-x86_64.AppImage"
+arches = ["x86_64"]
