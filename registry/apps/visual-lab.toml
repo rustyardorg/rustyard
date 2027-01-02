@@ -1,13 +1,23 @@
 name = "Visual Lab"
 repository = "https://github.com/byKarpe/VisualLab"
-description = "Generador de visuales en tiempo real para VJ y directo: pixel art, fluidos, fuego, cartel LED y lluvia, con salida NDI."
-icon = "https://raw.githubusercontent.com/byKarpe/VisualLab/HEAD/docs/img/icon.png"
+description = "Generador de visuales en tiempo real para VJ y directo: pixel art, humo de colores, fuego, agua, burbujas, logos animados, textos y FX, con salida NDI, HDMI/DP y RTMP."
+icon = "https://raw.githubusercontent.com/byKarpe/VisualLab/HEAD/assets/icon.png"
 category = "media"
 gui = true
 binaries = ["VisualLab"]
-keywords = ["vj", "visuals", "ndi", "pixel art", "fluid", "fire", "led sign", "rain"]
+keywords = ["vj", "visuals", "ndi", "rtmp", "pixel art", "fluid", "fire", "water", "bubbles", "led sign", "rain"]
 
 [install.windows]
 type = "zip"
 asset_pattern = "VisualLab-*-win64.zip"
 arches = ["x86_64"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "VisualLab-*-linux-x86_64.tar.gz"
+arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "VisualLab-*-macos-arm64.dmg"
+arches = ["aarch64"]

@@ -127,3 +127,8 @@ sha256 = [
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."
 date = "2026-12-27"
+
+# OSVJ v0.14.0: uploaded by its author byKarpe (#858).
+[[accept]]
+app = "osvj"
+version = "v0.14.0"
