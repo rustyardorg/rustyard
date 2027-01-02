@@ -1,0 +1,17 @@
+[mcp]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/australian-accounting/blob/d193e89c5b9ad7aae9d423163ff08802f85dbf8c/README.md"
+quote = "Australian Accounting is an open source Model Context Protocol (MCP) server and set of calculation engines for Australian tax, BAS, GST, payroll and super."
+
+[works-offline]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/australian-accounting/blob/d193e89c5b9ad7aae9d423163ff08802f85dbf8c/README.md"
+quote = "Local: the engines and server read files you point them at, contact no service, write to no ledger and lodge nothing."
+
+[no-account]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/ryanduguid/australian-accounting/blob/d193e89c5b9ad7aae9d423163ff08802f85dbf8c/apps/aus-accounting-mcp/README.md"
+quote = "The server runs on your machine over stdio, needs no API key or account, and makes no network calls."
