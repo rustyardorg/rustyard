@@ -1,0 +1,13 @@
+name = "genact"
+repository = "https://github.com/svenstaro/genact"
+description = "Pretend to be busy: fills the terminal with fake compiling, downloads, boot logs and other activity while nothing really happens."
+category = "terminal"
+binaries = ["genact"]
+keywords = ["fake", "prank", "joke", "hacker screen", "screensaver", "simulator"]
+
+[packages]
+winget = "svenstaro.genact"
+homebrew = "genact"
+scoop = "genact"
+pacman = "genact"
+cargo = "genact"
