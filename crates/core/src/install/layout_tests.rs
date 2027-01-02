@@ -615,6 +615,107 @@ fn recovery_keeps_the_planned_launcher_checksum() {
     }
 }
 
+struct Updates {
+    paths: Paths,
+    content: PathBuf,
+    _cleanup: Cleanup,
+}
+
+impl Updates {
+    fn new(name: &str) -> Updates {
+        let dir = crate::archive::tests::temp_dir(name);
+        Updates {
+            paths: Paths::under(dir.join("home")),
+            content: dir.join("content"),
+            _cleanup: Cleanup(dir),
+        }
+    }
+
+    fn place(&self, files: &[File]) -> Result<Receipt> {
+        let files = unpack(&self.content, files);
+        let app = app(&["tool"]);
+        let r = place(&app, &host(Os::Linux), &self.paths, &self.content, &files, receipt())?;
+        receipts::save(&self.paths, &r).unwrap();
+        settle(&self.paths, "tool");
+        Ok(r)
+    }
+
+    fn file(&self, path: &str) -> PathBuf {
+        self.paths.apps.join("tool").join(path)
+    }
+
+    fn add(&self, path: &str, data: &[u8]) {
+        let file = self.file(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    }
+
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        fs::read(self.file(path)).ok()
+    }
+}
+
+#[test]
+fn an_update_keeps_the_files_added_to_the_app_folder() {
+    let app = Updates::new("layout added files");
+    app.place(&[
+        ("tool", true, b"one"),
+        ("lib/old.so", false, b"old"),
+        ("data/a", false, b"1"),
+    ])
+    .unwrap();
+    app.add("config.yaml", b"mine");
+    app.add("data/save", b"level 9");
+    fs::create_dir_all(app.file("user")).unwrap();
+
+    for version in [b"two", b"six"] {
+        app.place(&[("tool", true, version), ("data/a", false, b"2")]).unwrap();
+        assert_eq!(app.read("tool").unwrap(), version);
+        assert_eq!(app.read("data/a").unwrap(), b"2");
+        assert_eq!(app.read("config.yaml").unwrap(), b"mine");
+        assert_eq!(app.read("data/save").unwrap(), b"level 9");
+        assert!(app.file("user").is_dir());
+        assert!(!app.file("lib").exists());
+    }
+}
+
+#[test]
+fn added_files_stay_beside_a_program_whose_folder_is_renamed() {
+    let app = Updates::new("layout renamed folder");
+    app.place(&[("tool-1/tool", true, b"one"), ("tool-1/old.txt", false, b"old")])
+        .unwrap();
+    app.add("tool-1/portable/save", b"level 9");
+    app.add("notes.txt", b"mine");
+
+    app.place(&[("tool-2/tool", true, b"two")]).unwrap();
+    assert_eq!(app.read("tool-2/portable/save").unwrap(), b"level 9");
+    assert_eq!(app.read("notes.txt").unwrap(), b"mine");
+    assert!(!app.file("tool-1").exists());
+}
+
+#[test]
+fn an_app_from_before_the_list_keeps_everything_but_its_old_program() {
+    let app = Updates::new("layout no list");
+    app.place(&[("tool-linux-amd64", true, ELF)]).unwrap();
+    fs::remove_file(app.file(".rustyard-files")).unwrap();
+    app.add("save", b"level 9");
+
+    app.place(&[("tool", true, ELF)]).unwrap();
+    assert_eq!(app.read("save").unwrap(), b"level 9");
+    assert_eq!(app.read("tool-linux-amd64"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_added_link_is_kept_as_a_link() {
+    let app = Updates::new("layout added link");
+    app.place(&[("tool", true, b"one")]).unwrap();
+    std::os::unix::fs::symlink("/nowhere/saves", app.file("saves")).unwrap();
+
+    app.place(&[("tool", true, b"two")]).unwrap();
+    assert_eq!(fs::read_link(app.file("saves")).unwrap(), Path::new("/nowhere/saves"));
+}
+
 #[test]
 fn files_come_from_the_index_and_never_from_github() {
     let manifest = "name = \"ripgrep\"\nrepository = \"https://github.com/BurntSushi/ripgrep\"";
