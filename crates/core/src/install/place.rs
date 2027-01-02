@@ -153,9 +153,12 @@ pub(super) fn unreadable(name: &str, path: &Path, e: &io::Error) -> Error {
     io_at("read", path)(io::Error::new(e.kind(), e.to_string()))
 }
 
-// EXTERNAL: Windows error codes for a file that the antivirus blocked (225) or removed (226).
 pub(crate) fn blocked_as_harmful(e: &io::Error) -> bool {
-    cfg!(windows) && matches!(e.raw_os_error(), Some(225 | 226))
+    use crate::BlockReason;
+    matches!(
+        BlockReason::from_io(e),
+        Some((BlockReason::Antivirus | BlockReason::Removed, _))
+    )
 }
 
 pub(super) fn own_files(r: &Receipt, paths: &Paths) -> (Vec<PathBuf>, Vec<PathBuf>) {

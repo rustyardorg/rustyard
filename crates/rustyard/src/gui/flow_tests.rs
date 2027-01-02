@@ -48,6 +48,70 @@ fn sidebar_links_fit_on_one_line_in_every_language() {
 
 #[cfg(windows)]
 #[test]
+fn launch_blocks_reach_the_right_row_and_the_update_notice_in_the_active_language() {
+    use rustyard_core::LaunchTarget;
+    let (_home, mut app) = opened("launch-block");
+    let blocked = |target: LaunchTarget, code| target.failed(&std::io::Error::from_raw_os_error(code));
+    let name = "Кит β Setup.exe";
+    for (language, installer, policy, signature) in [
+        (
+            LanguageChoice::En,
+            "the installer",
+            "application control policy",
+            "digital signature",
+        ),
+        (
+            LanguageChoice::Ru,
+            "установщик",
+            "Политика контроля приложений",
+            "цифровую подпись",
+        ),
+    ] {
+        app.config.language = language;
+        let t = app.t();
+        let error = blocked(LaunchTarget::Installer(name.into()), 4551);
+        let result = Err(error);
+        let step = actions::install_step(t, app.index.app("bat").unwrap(), &result);
+        let Step::Failed(reason) = &step else { panic!() };
+        for word in [installer, name, policy, "4551", "Smart App Control"] {
+            assert_eq!(reason.matches(word).count(), 1, "{reason}");
+        }
+        let apps = [("ripgrep".into(), "ripgrep".into()), ("bat".into(), "bat".into())];
+        app.run = Some(Run::new(1, false, false, &apps));
+        let _ = app.update(Message::Step(1, 0, Step::Done(None)));
+        let _ = app.update(Message::Step(1, 1, step.clone()));
+        let rows = &app.run.as_ref().unwrap().rows;
+        assert_eq!(rows[0].step, Step::Done(None));
+        assert_eq!(rows[1].step, step);
+        let _ = app.update(Message::HideRun);
+        let _ = app.update(Message::Done {
+            run: 1,
+            update: false,
+            installs: vec![("ripgrep".into(), Ok(receipt("ripgrep", &[]))), ("bat".into(), result)],
+            notes: vec![],
+            still_open: vec![],
+        });
+        let notice = &app.notice.take().unwrap().0;
+        assert!(notice.ends_with(&format!("bat: {reason}")), "{notice}");
+        assert_eq!(notice.matches("4551").count(), 1);
+
+        app.own_update = OwnUpdate::Running;
+        app.own_run = Some(own::OwnRun::new_in(t));
+        let _ = app.update(Message::SelfUpdated(Err(blocked(LaunchTarget::Update, 577))));
+        assert_eq!(app.own_update, OwnUpdate::Idle);
+        let (message, true) = app.notice.take().unwrap() else {
+            panic!()
+        };
+        assert!(message.contains(signature) && message.contains("577"), "{message}");
+        assert!(!message.contains("Smart App Control"));
+
+        let ordinary = blocked(LaunchTarget::App(name.into()), 5);
+        assert_eq!(t.launch_error(&ordinary), ordinary.to_string());
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn the_native_frame_leaves_the_top_row_of_window_buttons_clickable() {
     use chrome::Op;
     use iced::advanced::{Layout, Shell, clipboard, layout, widget::Tree};

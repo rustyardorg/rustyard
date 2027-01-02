@@ -40,6 +40,29 @@ impl I18n {
         self.locale
     }
 
+    pub(super) fn launch_error(self, error: &rustyard_core::Error) -> String {
+        use rustyard_core::{BlockReason, LaunchTarget};
+        let Some(block) = error.launch_block() else {
+            return error.to_string();
+        };
+        let reason = match block.reason {
+            BlockReason::ApplicationControl => self.launch_control(),
+            BlockReason::Policy => self.launch_policy(),
+            BlockReason::Signature => self.launch_signature(),
+            BlockReason::Antivirus => self.launch_antivirus(),
+            BlockReason::Removed => self.launch_removed(),
+        };
+        match &block.target {
+            LaunchTarget::App(name) => self.launch_app(name, block.code, reason),
+            LaunchTarget::Installer(name) => self.launch_installer(name, block.code, reason),
+            LaunchTarget::Helper(name) => self.launch_helper(name, block.code, reason),
+            LaunchTarget::Update if matches!(block.reason, BlockReason::Antivirus | BlockReason::Removed) => {
+                self.launch_update_antivirus(block.code, reason)
+            }
+            LaunchTarget::Update => self.launch_update(block.code, reason),
+        }
+    }
+
     pub(super) fn ui_font(self) -> iced::Font {
         super::style::ui_font(self.locale)
     }

@@ -1,7 +1,20 @@
 use super::*;
+use crate::LaunchTarget;
 use std::io;
 
-pub(super) fn open_installer(file: &Path, format: Format) -> Result<()> {
+pub(super) fn spawn(cmd: &mut Command) -> io::Result<()> {
+    cmd.spawn().map(drop)
+}
+
+fn helper(cmd: &Command) -> LaunchTarget {
+    LaunchTarget::Helper(cmd.get_program().to_string_lossy().into_owned())
+}
+
+pub(super) fn open_installer(
+    file: &Path,
+    format: Format,
+    start: impl FnOnce(&mut Command) -> io::Result<()>,
+) -> Result<()> {
     let mut cmd = match format {
         Format::Msi => {
             let mut c = Command::new("msiexec");
@@ -20,14 +33,30 @@ pub(super) fn open_installer(file: &Path, format: Format) -> Result<()> {
             c
         }
     };
-    cmd.stdin(Stdio::null()).spawn()?;
-    Ok(())
+    start(cmd.stdin(Stdio::null())).map_err(|error| {
+        let target = match format {
+            Format::Installer => {
+                LaunchTarget::Installer(file.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            }
+            _ => helper(&cmd),
+        };
+        target.failed(&error)
+    })
 }
 
 /// Start an installed application. Windowed apps open directly; terminal
 /// tools open in a new terminal window showing their version. The application
 /// does not inherit the environment variables in `own_variables`.
 pub fn launch(r: &Receipt, app: Option<&App>, own_variables: &[&str]) -> Result<()> {
+    launch_with(r, app, own_variables, spawn)
+}
+
+pub(super) fn launch_with(
+    r: &Receipt,
+    app: Option<&App>,
+    own_variables: &[&str],
+    start: impl Fn(&mut Command) -> io::Result<()>,
+) -> Result<()> {
     let target = match &r.launch {
         Some(p) => p.clone(),
         None => {
@@ -49,15 +78,13 @@ pub fn launch(r: &Receipt, app: Option<&App>, own_variables: &[&str]) -> Result<
             r.name
         );
     }
-    let detached = |c: &mut Command| -> Result<()> {
-        detach(c, own_variables).spawn()?;
-        Ok(())
-    };
+    let detached = |c: &mut Command| start(detach(c, own_variables)).map_err(|e| helper(c).failed(&e));
     if r.gui {
         if target.extension().is_some_and(|x| x == "app") {
             return detached(Command::new("open").arg(&target));
         }
-        return detached(&mut Command::new(&target));
+        return start(detach(&mut Command::new(&target), own_variables))
+            .map_err(|e| LaunchTarget::App(r.name.clone()).failed(&e));
     }
     open_in_terminal(&target, detached)
 }

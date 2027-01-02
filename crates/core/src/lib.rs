@@ -13,6 +13,7 @@ pub mod github;
 pub mod good_to_know;
 pub mod install;
 pub mod languages;
+mod launch_error;
 pub mod manifest;
 pub mod net;
 pub mod oxidize;
@@ -39,12 +40,15 @@ pub mod wording;
 use std::fmt;
 use std::path::Path;
 
+pub use launch_error::{BlockReason, LaunchBlock, LaunchTarget};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String, ErrorKind);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ErrorKind {
     Network,
+    Launch(Box<LaunchBlock>),
     Other,
 }
 
@@ -55,6 +59,13 @@ impl Error {
 
     pub fn network(msg: impl Into<String>) -> Self {
         Error(msg.into(), ErrorKind::Network)
+    }
+
+    pub fn launch_block(&self) -> Option<&LaunchBlock> {
+        match &self.1 {
+            ErrorKind::Launch(block) => Some(block),
+            _ => None,
+        }
     }
 
     /// Whether there was no complete answer: no secure connection, a timeout, or a

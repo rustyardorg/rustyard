@@ -1089,6 +1089,74 @@ fn a_file_the_antivirus_blocked_is_not_called_changed() {
 }
 
 #[test]
+fn only_known_windows_launch_failures_explain_a_block() {
+    use crate::{BlockReason, LaunchTarget};
+    use std::io;
+
+    let failed = |e: &io::Error| LaunchTarget::App("工具 Kit".into()).failed(e);
+    for (code, expected) in [
+        (4551, Some(BlockReason::ApplicationControl)),
+        (1260, Some(BlockReason::Policy)),
+        (577, Some(BlockReason::Signature)),
+        (225, Some(BlockReason::Antivirus)),
+        (226, Some(BlockReason::Removed)),
+        (5, None),
+        (2, None),
+        (3, None),
+        (32, None),
+        (98765, None),
+    ] {
+        let os = io::Error::from_raw_os_error(code);
+        assert!(Error::from(io::Error::from_raw_os_error(code)).launch_block().is_none());
+        let error = failed(&os);
+        assert!(!error.is_network());
+        if let Some(reason) = expected.filter(|_| cfg!(windows)) {
+            let block = error.launch_block().unwrap();
+            assert_eq!((block.code, block.reason), (code, reason));
+            assert_eq!(error.0.matches(&code.to_string()).count(), 1);
+            assert_eq!(error.0.contains("Smart App Control"), code == 4551);
+            assert!(error.0.contains("工具 Kit"));
+        } else {
+            assert_eq!(error, Error::new(os.to_string()));
+        }
+    }
+    assert_eq!(failed(&io::Error::other("os error 4551")), Error::new("os error 4551"));
+    assert!(Error::network("timeout").is_network());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_launch_block_names_the_program_windows_was_asked_to_start() {
+    use crate::LaunchTarget;
+    let program = std::env::current_exe().unwrap();
+    let mut r = Receipt {
+        name: "工具 Kit".into(),
+        launch: Some(program.clone()),
+        gui: true,
+        ..receipt(Method::Managed { format: Format::Binary })
+    };
+    let blocked = |_: &mut Command| Err(std::io::Error::from_raw_os_error(4551));
+    let target = |e: Error| e.launch_block().unwrap().target.clone();
+    let app = launch::launch_with(&r, None, &[], blocked).unwrap_err();
+    assert_eq!(target(app), LaunchTarget::App(r.name.clone()));
+    launch::launch_with(&r, None, &[], |cmd| {
+        assert_eq!(cmd.get_program(), program);
+        Ok(())
+    })
+    .unwrap();
+    r.gui = false;
+    let terminal = launch::launch_with(&r, None, &[], blocked).unwrap_err();
+    assert_eq!(target(terminal), LaunchTarget::Helper("cmd".into()));
+
+    let file = Path::new("工具 Kit Setup.exe");
+    let installer = open_installer(file, Format::Installer, blocked).unwrap_err();
+    assert_eq!(target(installer), LaunchTarget::Installer("工具 Kit Setup.exe".into()));
+    let msi = open_installer(Path::new("Kit.msi"), Format::Msi, blocked).unwrap_err();
+    assert!(!msi.0.contains("Kit.msi"));
+    assert_eq!(target(msi), LaunchTarget::Helper("msiexec".into()));
+}
+
+#[test]
 fn opening_an_app_whose_program_is_gone_says_so() {
     let dir = crate::archive::tests::temp_dir("gone");
     let program = dir.join("tool.exe");

@@ -286,6 +286,41 @@ mod tests {
     }
 
     #[test]
+    fn an_installer_that_never_started_leaves_no_receipt() {
+        let dir = temp_dir("assisted-start");
+        let _cleanup = Cleanup(dir.clone());
+        let paths = Paths::under(dir);
+        let host = Host::with_managers(PLATFORM, Vec::new());
+        let body = "not an executable";
+        let mut plan = plan_of("tool", "https://example.invalid/setup.exe", body);
+        let Action::Download { format, file_name, .. } = &mut plan.action else {
+            unreachable!()
+        };
+        *format = Format::Installer;
+        *file_name = "setup.exe".into();
+        let download = fetch_with(
+            &|_, file, _| {
+                fs::create_dir_all(file.parent().unwrap())?;
+                fs::write(file, body)?;
+                net::sha256_file(file)
+            },
+            &plan,
+            &paths,
+            &mut |_| {},
+        );
+        let mut progress = Vec::new();
+        let result = activity::after_fetch(&paths, &plan, false, download, |d| {
+            complete(&plan, &app("tool"), &host, &paths, d, Console::Detached, &mut |p| {
+                progress.push(p)
+            })
+        });
+        assert!(matches!(progress.last(), Some(Progress::Run(_))));
+        assert!(result.is_err());
+        assert!(receipts::load(&paths, "tool").is_none());
+        assert_eq!(activity::read(&paths).unwrap()[0].outcome, activity::Outcome::Failed);
+    }
+
+    #[test]
     fn a_download_that_changed_while_it_waited_is_refused() {
         let dir = temp_dir("ahead-changed");
         let paths = Paths::under(dir.clone());

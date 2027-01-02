@@ -291,7 +291,7 @@ enum Message {
     Done {
         run: u64,
         update: bool,
-        installs: Vec<(String, Result<Receipt, String>)>,
+        installs: Vec<(String, rustyard_core::Result<Receipt>)>,
         notes: Vec<String>,
         still_open: Vec<StillRunning>,
     },
@@ -335,7 +335,7 @@ enum Message {
     SelfInstalled(Result<PathBuf, String>),
     UpdateSelf,
     OwnProgress(Option<install::Progress>),
-    SelfUpdated(Result<String, String>),
+    SelfUpdated(rustyard_core::Result<String>),
     HomebrewOffer(Option<self_update::Release>),
     ToggleOwnLog,
     Restart,

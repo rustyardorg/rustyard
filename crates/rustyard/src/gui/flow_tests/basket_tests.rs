@@ -105,7 +105,7 @@ fn basket_keeps_failed_items_for_retry_and_drops_successes() {
         update: false,
         installs: vec![
             ("bat".into(), Ok(receipt("bat", &[]))),
-            ("ripgrep".into(), Err("failed".into())),
+            ("ripgrep".into(), Err(rustyard_core::Error::new("failed"))),
         ],
         notes: Vec::new(),
         still_open: Vec::new(),

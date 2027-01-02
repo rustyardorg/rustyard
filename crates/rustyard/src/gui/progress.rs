@@ -284,7 +284,7 @@ impl Rustyard {
                 .padding([8, 0]),
             );
         }
-        let list: Element<'_, Message> = if n > 5 {
+        let list: Element<'_, Message> = if n > 5 || run.rows.iter().any(|r| matches!(r.step, Step::Failed(_))) {
             container(scrolled(list).spacing(style::SCROLLBAR_GAP).width(FILL))
                 .max_height(340)
                 .into()

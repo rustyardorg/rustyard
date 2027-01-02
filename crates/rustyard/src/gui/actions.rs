@@ -103,14 +103,8 @@ impl Rustyard {
                         notes.push(n);
                     }
                 }
-                step(
-                    i,
-                    match &r {
-                        Ok(receipt) => Step::Done(after_in(t, receipt, app)),
-                        Err(e) => Step::Failed(e.to_string()),
-                    },
-                );
-                results.push((plan.id.clone(), r.map_err(|e| e.to_string())));
+                step(i, install_step(t, app, &r));
+                results.push((plan.id.clone(), r));
             });
             let wants_path = add_path
                 && results
@@ -213,7 +207,6 @@ impl Rustyard {
                     false,
                     &mut |p| report(p),
                 )
-                .map_err(|e| e.to_string())
             },
             Message::OwnProgress,
             Message::SelfUpdated,
@@ -985,6 +978,8 @@ impl Rustyard {
                 }
                 let mut installed = Vec::new();
                 let mut failed = Vec::new();
+                let mut first_block = None;
+                let t = self.t();
                 for (id, r) in results {
                     self.busy.remove(&id);
                     self.plans.remove(&id);
@@ -995,14 +990,17 @@ impl Rustyard {
                         }
                         Err(e) => {
                             let name = self.index.app(&id).map_or(id, |a| a.manifest.name.clone());
-                            failed.push((name, e));
+                            let message = t.launch_error(&e);
+                            if total > 1 && first_block.is_none() && e.launch_block().is_some() {
+                                first_block = Some(format!("{name}: {message}"));
+                            }
+                            failed.push((name, message));
                         }
                     }
                 }
                 if let Some(w) = &mut self.walk {
                     w.note(&notes);
                 }
-                let t = self.t();
                 let (mut line, hint) = summary_in(t, &installed, &failed, total, update, &self.receipts);
                 if let ([r], []) = (installed.as_slice(), failed.as_slice())
                     && self.unmanaged(&r.id).is_some()
@@ -1023,6 +1021,9 @@ impl Rustyard {
                         self.run = None;
                     }
                     let mut toast = format!("{line}{hint}");
+                    if let Some(detail) = first_block {
+                        toast = format!("{toast}\n{detail}");
+                    }
                     for n in &notes {
                         toast = format!("{toast} {n}");
                     }
@@ -1092,7 +1093,7 @@ impl Rustyard {
                 if let Some(r) = self.receipt(&id)
                     && let Err(e) = install::launch(r, self.index.app(&id), crate::renderer::own_variables())
                 {
-                    self.notify(e.to_string(), true);
+                    self.notify(self.t().launch_error(&e), true);
                 }
             }
             Message::Url(u) => {
@@ -1284,16 +1285,21 @@ impl Rustyard {
             }
             Message::HomebrewOffer(r) => self.homebrew_offer = r,
             Message::SelfUpdated(r) => {
-                let r = r.map(drop);
+                let t = self.t();
+                let blocked = r.as_ref().is_err_and(|e| e.launch_block().is_some());
+                let r = r.map(drop).map_err(|e| t.launch_error(&e));
                 if let Some(run) = &mut self.own_run {
                     run.end(r.clone());
                 }
                 match r {
                     Ok(()) => self.own_update = OwnUpdate::Done,
-                    Err(_) => {
+                    Err(error) => {
                         self.own_update = OwnUpdate::Idle;
-                        let msg = self.t().actions_self_update_failed();
-                        self.notify(msg, true);
+                        if blocked && (self.page != Page::Apps || self.own_run.is_none()) {
+                            self.notify(error, true);
+                        } else {
+                            self.notify(t.actions_self_update_failed(), true);
+                        }
                     }
                 }
             }
@@ -1368,6 +1374,13 @@ impl Rustyard {
             Message::IconsLoaded => self.icon_loads = self.icon_loads.saturating_sub(1),
         }
         Task::none()
+    }
+}
+
+pub(super) fn install_step(t: I18n, app: &App, result: &rustyard_core::Result<Receipt>) -> Step {
+    match result {
+        Ok(receipt) => Step::Done(after_in(t, receipt, app)),
+        Err(e) => Step::Failed(t.launch_error(e)),
     }
 }
 

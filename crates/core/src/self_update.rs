@@ -497,25 +497,22 @@ fn quiet(program: &Path) -> std::process::Command {
 }
 
 fn does_not_start(e: &std::io::Error) -> Error {
-    if install::blocked_as_harmful(e) {
-        return Error::new(
-            "your antivirus blocked the new version, so Rustyard was not changed. Open Protection history in Windows \
-             Security to see why. It can be a false alarm, but do not turn the antivirus off or allow the file. Please \
-             report it at https://github.com/rustyardorg/rustyard/issues",
-        );
-    }
-    Error::new(format!("the new version does not start on this computer: {e}"))
+    crate::LaunchTarget::Update.failed(e)
 }
 
-fn check_runs(program: &Path, expected: &str) -> Result<()> {
-    let out = quiet(program)
-        .arg("--version")
-        .output()
-        .map_err(|e| does_not_start(&e))?;
+fn try_update(
+    new: &Path,
+    exe: &Path,
+    expected: &str,
+    progress: &mut dyn FnMut(Progress),
+    probe: impl FnOnce(&mut std::process::Command) -> std::io::Result<std::process::Output>,
+) -> Result<()> {
+    let out = probe(quiet(new).arg("--version")).map_err(|e| does_not_start(&e))?;
     if said_version(&out).is_none_or(|v| v != version::display(expected)) {
         bail!("the new version does not run correctly on this computer, so nothing was changed");
     }
-    Ok(())
+    progress(Progress::Install);
+    swap(new, exe)
 }
 
 fn programs(release: &Release, edition: Edition) -> Vec<Asset> {
@@ -600,9 +597,7 @@ pub fn update(
         .map(|f| content.join(&f.path))
         .ok_or_else(|| Error::new(format!("{file_name} does not contain {wanted}")))?;
     install::make_executable(&new)?;
-    check_runs(&new, &release.version)?;
-    progress(Progress::Install);
-    swap(&new, exe)?;
+    try_update(&new, exe, &release.version, progress, std::process::Command::output)?;
     if crate::self_install::is_installed_copy(paths, exe) {
         let _ = crate::self_install::record_update_here(paths, version::display(&release.version));
     }
@@ -623,6 +618,47 @@ mod tests {
         assert_eq!(later(None, &known), known);
         let older = release("v0.29.0", "https://example.com/c");
         assert_eq!(later(Some(older), &known), known);
+    }
+
+    #[test]
+    fn a_failed_probe_leaves_the_previous_version_in_place() {
+        let dir = temp_dir("self-probe");
+        let _cleanup = Cleanup(dir.clone());
+        let (exe, new) = (dir.join("rustyard.exe"), dir.join("fresh.exe"));
+        fs::write(&exe, "previous").unwrap();
+        fs::write(&new, "candidate").unwrap();
+        let mut installing = |_| panic!("a failed probe must stop before installation");
+        let blocked = try_update(&new, &exe, "2", &mut installing, |cmd| {
+            assert_eq!(cmd.get_program(), new);
+            assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--version"]);
+            Err(std::io::Error::from_raw_os_error(4551))
+        })
+        .unwrap_err();
+        assert_eq!(blocked.launch_block().is_some(), cfg!(windows));
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "previous");
+        #[cfg(windows)]
+        {
+            let exited = try_update(&new, &exe, "2", &mut installing, |_| {
+                quiet(Path::new("cmd")).args(["/D", "/C", "exit", "4551"]).output()
+            })
+            .unwrap_err();
+            assert!(exited.launch_block().is_none());
+            assert!(exited.0.contains("does not run correctly"));
+            assert_eq!(fs::read_to_string(&exe).unwrap(), "previous");
+        }
+    }
+
+    #[test]
+    fn a_policy_block_is_distinct_from_access_denied() {
+        let failed = |code| does_not_start(&std::io::Error::from_raw_os_error(code));
+        let denied = failed(5);
+        let policy = failed(4551);
+        assert!(!denied.0.contains("Smart App Control"), "{denied}");
+        assert_eq!(
+            policy.0.contains("Smart App Control"),
+            cfg!(windows),
+            "{policy}; {denied}"
+        );
     }
 
     #[test]

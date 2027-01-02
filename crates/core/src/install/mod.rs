@@ -499,7 +499,7 @@ pub fn complete(
                     let dest = dir.join(sanitize_file_name(file_name));
                     move_path(&dl, &dest)?;
                     progress(Progress::Run(format!("Opening {}", format.label())));
-                    open_installer(&dest, *format)?;
+                    open_installer(&dest, *format, launch::spawn)?;
                     let mut receipt = Receipt {
                         method: Method::Assisted { format: *format },
                         files: vec![dir],
