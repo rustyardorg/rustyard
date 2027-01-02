@@ -6,6 +6,6 @@ gui = true
 keywords = ["taskbar", "start", "launcher", "alt-tab", "clipboard", "weather", "arabic"]
 
 [install.windows]
-type = "exe"
-asset_pattern = "BirdBar-Setup.exe"
+type = "binary"
+asset_pattern = "birdbar.exe"
 arches = ["x86_64"]
