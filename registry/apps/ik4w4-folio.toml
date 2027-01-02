@@ -1,0 +1,15 @@
+name = "Folio"
+repository = "https://github.com/iK4w4/Folio"
+category = "productivity"
+alternatives_to = [
+  { name = "obsidian", relation = "partial", notes = "Portable Markdown notes in plain .md files, offline, no account or cloud. No plugin ecosystem, graph view or sync service like Obsidian. Keep Obsidian if you rely on plugins or sync.", compared_on = "windows", checked = "2027-01-02" },
+  { name = "typora", relation = "partial", notes = "Markdown notes app in one portable exe. Not a full WYSIWYG Markdown editor like Typora. Keep Typora if you want its editing and export features.", compared_on = "windows", checked = "2027-01-02" },
+]
+keywords = ["notes", "markdown", "portable", "offline", "windows"]
+gui = true
+good_to_know = ["updates-itself"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Folio.exe"
+arches = ["x86_64"]
