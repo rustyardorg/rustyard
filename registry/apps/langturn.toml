@@ -7,6 +7,6 @@ keywords = ["keyboard", "language", "layout", "tray", "f10", "text-conversion"]
 gui = true
 
 [install.windows]
-asset = "LangTurn-Setup-*.exe"
-checksum = "checksums.txt"
-silent = ["/S"]
+type = "exe"
+asset_pattern = "LangTurn-Setup-*.exe"
+arches = ["x86_64"]
