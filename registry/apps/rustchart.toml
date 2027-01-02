@@ -1,0 +1,4 @@
+name = "RustChart"
+repository = "https://github.com/matteocomo/rust-chart"
+category = "development"
+gui = true
