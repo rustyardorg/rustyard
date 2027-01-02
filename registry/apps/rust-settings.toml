@@ -11,6 +11,7 @@ alternatives_to = [
 category = "system"
 gui = true
 keywords = ["control panel", "ms-settings", "display", "bluetooth", "wifi", "dns", "refresh rate"]
+good_to_know = ["updates-itself", "administrator-rights", "defender-warning"]
 
 [install.windows]
 type = "binary"
