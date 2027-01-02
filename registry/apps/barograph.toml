@@ -5,17 +5,24 @@ icon = "https://raw.githubusercontent.com/Tsprnay/barograph/HEAD/docs/images/log
 keywords = ["ram", "performance", "network speed", "bandwidth", "resource monitor"]
 alternatives_to = [
   { name = "task-manager", relation = "partial",
-    notes = "Keeps CPU, memory, disk, network and GPU graphs on the taskbar all the time, on every monitor. It has no list of processes and cannot end them: a click on the graphs opens Task Manager for that. 64-bit Windows 11 only. The exe is not code-signed, so SmartScreen may warn.",
+    notes = "Keeps CPU, memory, disk, network and GPU graphs on the taskbar all the time, on every monitor. Hovering shows the five apps that use the most CPU, memory or GPU. It has no full list of processes and cannot end them: a click on the graphs opens Task Manager for that. Needs 64-bit Windows 11; on a Mac it sits in the menu bar. The builds are not signed, so SmartScreen may warn, and macOS may block it the first time until you allow it.",
     compared_on = "windows",
-    checked = "2026-12-25" },
+    checked = "2027-01-02" },
   { name = "trafficmonitor", relation = "partial",
-    notes = "Shows network speed, CPU, memory, disk and GPU use as graphs on the taskbar. Missing: the floating window, skins, plug-ins, traffic history and temperatures, so keep TrafficMonitor if you need those. 64-bit Windows 11 only. Compared from TrafficMonitor's documentation, not by running it.",
+    notes = "Shows network speed, CPU, memory, disk and GPU use as graphs on the taskbar. Missing: the floating window, skins, plug-ins, traffic history and temperatures, so keep TrafficMonitor if you need those. On Windows it needs 64-bit Windows 11. Compared from TrafficMonitor's documentation, not by running it.",
     compared_on = "windows",
-    checked = "2026-12-25" },
+    checked = "2027-01-02" },
 ]
 gui = true
+
+[packages]
+winget = "Tsprnay.Barograph"
 
 [install.windows]
 type = "binary"
 asset_pattern = "Barograph.exe"
 arches = ["x86_64"]
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Barograph.dmg"
