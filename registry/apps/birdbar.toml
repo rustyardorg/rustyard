@@ -4,6 +4,7 @@ alternatives_to = [{ name = "taskbar", notes = "Hides the Windows taskbar while 
 category = "system"
 gui = true
 keywords = ["taskbar", "start", "launcher", "alt-tab", "clipboard", "weather", "arabic"]
+good_to_know = ["administrator-rights", "reads-other-apps", "ready-made-parts"]
 
 [install.windows]
 type = "binary"
