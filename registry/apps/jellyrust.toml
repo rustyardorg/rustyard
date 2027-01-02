@@ -6,6 +6,7 @@ category = "productivity"
 gui = true
 unofficial = "Jellyfin"
 keywords = ["jellyfin client", "media player", "video player", "movies", "tv shows", "streaming", "home server", "self-hosted", "mpv", "hdr", "trickplay"]
+good_to_know = ["ready-made-parts", "defender-warning"]
 alternatives_to = [
   { name = "jellyfin-desktop", relation = "partial", notes = "Covers movies, shows, home videos and music videos in original quality, with audio tracks, subtitles, favorites, Quick Connect, skip buttons and seek bar previews. Missing: music, live TV, books, photos, SyncPlay, the TV layout and the server's dashboard. It needs a Jellyfin server and is not made by the Jellyfin project. Keep Jellyfin Desktop if you use any of those.", compared_on = "linux", checked = "2027-01-02" },
 ]
