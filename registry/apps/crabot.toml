@@ -5,4 +5,7 @@ gui = true
 binaries = ["crabot", "crabot-config-check"]
 alternatives_to = [
   { name = "claude-code", relation = "partial", notes = "GUI coding agent that works with several LLM providers and mixes built-in, custom and MCP tools. Missing: Claude Code's terminal CLI workflow, so keep Claude Code for scripts and terminal-only setups; you need your own model API key.", compared_on = "linux", checked = "2027-01-02" },
+  { name = "pi", relation = "partial", notes = "Terminal-first minimal coding harness extended with TypeScript packages. Crabot is a native GUI app with a visible prompt and tool set; keep Pi for terminal, print/JSON/RPC automation and its extension ecosystem.", compared_on = "linux", checked = "2027-01-02" },
+  { name = "oh-my-pi", relation = "partial", notes = "Terminal coding agent with in-process LSP, debugger and subagents. Crabot is a GUI app; keep omp for terminal use, editor ACP integration and its LSP/DAP workflows.", compared_on = "linux", checked = "2027-01-02" },
+  { name = "deepseek-harness", relation = "partial", notes = "Plugin-based agent framework with Web UI, TUI, headless and Python SDK entry points. Crabot is a single native GUI app; keep DeepSeek Harness for plugin and SDK development or headless runs.", compared_on = "linux", checked = "2027-01-02" },
 ]

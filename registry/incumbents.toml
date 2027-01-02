@@ -2720,3 +2720,24 @@ maker = "Microsoft"
 aliases = ["Settings app", "SystemSettings", "PC settings"]
 apps = ["Settings"]
 os = ["windows"]
+
+[[incumbent]]
+id = "pi"
+name = "Pi"
+maker = "Earendil Works"
+aliases = ["pi-coding-agent", "Pi coding agent"]
+commands = ["pi"]
+
+[[incumbent]]
+id = "oh-my-pi"
+name = "Oh My Pi"
+maker = "Stencil Labs"
+aliases = ["omp"]
+commands = ["omp"]
+
+[[incumbent]]
+id = "deepseek-harness"
+name = "DeepSeek Harness"
+maker = "DeepSeek"
+aliases = ["dsh"]
+commands = ["dsh"]
