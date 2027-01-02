@@ -1,0 +1,18 @@
+name = "OutMark"
+repository = "https://github.com/VVF2245/outmark"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/VVF2245/outmark/HEAD/src-tauri/icons/icon.png"
+alternatives_to = [
+  { name = "markitdown", relation = "partial", notes = "Converts PDFs to Markdown in a desktop app, one at a time or in batches, and also turns Markdown into PDF. Missing: Word, PowerPoint, Excel, HTML, EPUB, image and audio input, a command-line converter, a Python API and plugins. It has no OCR, so scanned PDFs give no text. Keep MarkItDown if you convert those inputs or script your conversions. The Windows and macOS builds are not signed with a paid certificate, so the system shows a warning the first time. Compared from both projects' documentation, not by running them side by side.", compared_on = "windows", checked = "2027-01-02" },
+]
+gui = true
+keywords = ["converter", "pdf to md", "md to pdf", "batch", "offline", "context menu", "typst"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "OutMark-*-windows-x64-setup.exe"
+arches = ["x86_64"]
+
+[install.macos]
+type = "zip"
+asset_pattern = "OutMark-*-macos-universal.zip"
