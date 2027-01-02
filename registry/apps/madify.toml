@@ -5,10 +5,16 @@ category = "productivity"
 gui = true
 icon = "https://raw.githubusercontent.com/madriztra/Madify-Source/HEAD/assets/icon.png"
 keywords = ["adblock", "chromium", "privacy"]
+alternatives_to = [
+  { name = "chrome", relation = "partial",
+    notes = "Covers everyday browsing with Chromium-compatible WebView2, Chrome Store extensions and privacy features on Windows. Missing: macOS and Linux support, the broader Chrome browser ecosystem and independent Rust web rendering. Keep Chrome for those ecosystems or if you need its full extension and account integration.",
+    compared_on = "windows",
+    checked = "2026-12-29" },
+]
 
 # The developer publishes installers separately from the source.
 # Update the URL and SHA-256 together for each release.
 [install.windows]
 type = "exe"
-url = "https://github.com/madriztra/Madify/releases/download/v1.1.2/Madify-Setup.exe"
-sha256 = "28a51c4e2df42cc37cd47679887cf0626a10fbac3599949d4aba03fb6db35f49"
+url = "https://github.com/madriztra/Madify/releases/download/v1.2.3/Madify-Setup.exe"
+sha256 = "280b14387c9566b81b6a938b583ca5c6b5afd462b01bb5bece475a720e9e710f"
