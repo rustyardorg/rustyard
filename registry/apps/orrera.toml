@@ -1,0 +1,27 @@
+name = "Orrera"
+repository = "https://github.com/iv0rtexx/Orrera"
+category = "desktop"
+gui = true
+icon = "https://raw.githubusercontent.com/iv0rtexx/Orrera/HEAD/assets/orrera-logo.png"
+binaries = ["Orrera"]
+keywords = ["desktop sanctuary", "liquid glass", "dynamic island", "halo", "desktop widgets", "game dock", "app dock", "mood board", "desktop pet", "direct2d", "arabic", "rtl"]
+good_to_know = ["reads-other-apps"]
+alternatives_to = [
+  { name = "rainmeter", relation = "partial",
+    notes = "Native Rust liquid-glass desktop ecosystem with 12 built-in refractive desktop widgets (Clock & Weather, Music & Synced Lyrics, Today Checklist, System Monitor, Countdown, Quick Note, Hydration, 3D Lunar Moon, 3D Gramophone, Ramadan Countdown, Daily Line, and interactive Mood Board with background removal & 2x upscale), Halo top bar, Atrium observatory hub, Luma pixel-art companion, living themes (Rimefrost & Starry Night with smooth morph transitions), Portable Mode & Move Data, and automatic idle sleep when covered or gaming. Missing: Lua/INI skin scripting and third-party skin marketplaces. Beta and unsigned. Keep Rainmeter if you build or install custom scripted community skins.",
+    compared_on = "windows",
+    checked = "2027-01-02" },
+  { name = "winstep-nexus", relation = "partial",
+    notes = "Native Rust liquid-glass desktop dock (optional and toggleable On/Off from Atrium) for games, apps, folders, and links with HLSL Liquid Glass refraction, Halo top bar (synced lyrics, Discord voice call controls, focus timer, notifications), live DWM hover previews, read-only Nexus import, controller navigation, Portable Mode, and full English/Arabic UI. Missing: taskbar/tray replacement, multiple simultaneous docks, and bitmap .nxtheme skins. Beta and unsigned. Keep Winstep Nexus if you want a taskbar replacement or multiple simultaneous docks.",
+    compared_on = "windows",
+    checked = "2027-01-02" },
+  { name = "playnite", relation = "partial",
+    notes = "Lightweight floating dock and Atrium hub for launching pinned games and apps with multi-store scanning (Steam, Epic, Riot, EA, GOG), read-only Playnite 8-11 import, automatic playtime tracking, automatic idle sleep in games, and opt-in SteamGridDB cover art. Missing: full library database, metadata scraping, emulators, plugins, and fullscreen Big Picture mode. Beta and unsigned. Keep Playnite if you want a full game library manager.",
+    compared_on = "windows",
+    checked = "2027-01-02" },
+]
+
+[install.windows]
+type = "binary"
+asset_pattern = "Orrera.exe"
+arches = ["x86_64"]
