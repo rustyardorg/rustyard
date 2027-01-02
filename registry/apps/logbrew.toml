@@ -1,0 +1,13 @@
+name = "logbrew"
+repository = "https://github.com/LogBrewCo/cli"
+description = "CLI for developers and AI coding agents to install SDKs, query production errors, logs, distributed traces, metrics, and product analytics, or connect via MCP."
+category = "development"
+binaries = ["logbrew"]
+keywords = ["observability", "error-tracking", "apm", "monitoring", "opentelemetry", "crash-reporting", "debugging", "logging"]
+
+[packages]
+cargo = "logbrew-cli"
+
+[install.windows]
+type = "zip"
+asset_pattern = "logbrew-cli-x86_64-pc-windows-msvc.zip"
