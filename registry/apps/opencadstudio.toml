@@ -1,0 +1,25 @@
+name = "Open CAD Studio"
+repository = "https://github.com/HakanSeven12/OpenCADStudio"
+description = "2D drafting and 3D solid modeling that opens and saves DWG and DXF drawings, with layouts, dimensions, plugins and GPU rendering."
+category = "productivity"
+alternatives_to = [
+  { name = "autocad", relation = "partial", notes = "Reads and writes DWG and DXF up to the 2018 format, with layers, blocks, external references, dimensions, paper space, plot styles, PDF plots and 3D solids. Missing: Autodesk's industry toolsets, cloud and mobile apps, and support. It is under active development and its README asks you to keep backups of important drawings. Keep AutoCAD for production work that depends on those. Compared from Open CAD Studio's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-31" },
+]
+icon = "https://raw.githubusercontent.com/HakanSeven12/OpenCADStudio/HEAD/site/icon-512.png"
+gui = true
+keywords = ["drafting", "technical drawing", "blueprint", "architecture", "step", "ifc", "lisp", "engineering"]
+
+[packages]
+winget = "HakanSeven.OpenCADStudio"
+
+[install.windows]
+type = "msi"
+asset_pattern = "OpenCADStudio-*-windows-*-installer.msi"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "OpenCADStudio-*-macos-*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "OpenCADStudio-*-linux-*.AppImage"
