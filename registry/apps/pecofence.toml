@@ -1,0 +1,16 @@
+name = "PecoFence"
+repository = "https://github.com/DayuanJiang/PecoFence"
+description = "Groups desktop icons into glass panels on Windows, with live folders, tabs, sorting rules, smart searches and a shortcut that brings them above your windows."
+category = "productivity"
+alternatives_to = [
+  { name = "fences", relation = "partial", notes = "Covers icon groups, live folders, sorting rules, tabs, roll-up, icon tint, hiding everything with a double-click and Peek. Missing: Fences' business edition, with deployment tools and central activation, and an ARM build. Settings needs the WebView2 runtime. Keep Fences if you manage it across a company. Compared from both projects' own pages, not by running them.", compared_on = "windows", checked = "2026-12-31" },
+]
+gui = true
+keywords = ["desktop organizer", "icon organizer", "tidy desktop", "declutter", "shortcuts", "folder portal"]
+
+[packages]
+winget = "DayuanJiang.PecoFence"
+
+[install.windows]
+type = "exe"
+asset_pattern = "pecofence-*-x64-setup.exe"

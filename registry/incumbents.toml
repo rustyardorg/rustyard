@@ -1438,6 +1438,14 @@ apps = ["Start11"]
 os = ["windows"]
 
 [[incumbent]]
+id = "fences"
+name = "Fences"
+maker = "Stardock"
+aliases = ["Stardock Fences"]
+apps = ["Fences", "Stardock Fences"]
+os = ["windows"]
+
+[[incumbent]]
 id = "fastapi"
 name = "FastAPI"
 commands = ["fastapi"]
