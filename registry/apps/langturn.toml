@@ -1,0 +1,12 @@
+name = "LangTurn"
+repository = "https://github.com/Engmahmoud97/langturn-rust"
+alternatives_to = ["langover"]
+category = "productivity"
+description = "A tiny, fast Windows tray app that converts selected text between your installed keyboard languages with F10."
+keywords = ["keyboard", "language", "layout", "tray", "f10", "text-conversion"]
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "LangTurn-Setup-*.exe"
+arches = ["x86_64"]
