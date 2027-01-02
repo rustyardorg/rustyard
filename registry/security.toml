@@ -127,3 +127,9 @@ sha256 = [
 app = "rustystreams"
 reason = "The app has a security problem that is not fixed yet."
 date = "2026-12-27"
+
+# Fettle moved from its author's organisation, fettle-page, to the author's own
+# account, candygoogy. It is the same repository, id 1413330128.
+[[accept]]
+app = "fettle"
+owner_id = 186837547
