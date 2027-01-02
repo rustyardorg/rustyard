@@ -1,0 +1,8 @@
+name = "Crabot"
+repository = "https://github.com/J-F-Liu/crabot"
+category = "development"
+gui = true
+binaries = ["crabot", "crabot-config-check"]
+alternatives_to = [
+  { name = "claude-code", relation = "partial", notes = "GUI coding agent that works with several LLM providers and mixes built-in, custom and MCP tools. Missing: Claude Code's terminal CLI workflow, so keep Claude Code for scripts and terminal-only setups; you need your own model API key.", compared_on = "linux", checked = "2027-01-02" },
+]
