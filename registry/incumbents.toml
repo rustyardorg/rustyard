@@ -2749,3 +2749,11 @@ aliases = ["网络调试助手"]
 commands = ["netassist"]
 apps = ["NetAssist"]
 os = ["windows"]
+
+
+[[incumbent]]
+id = "langover"
+name = "LangOver"
+commands = ["langover"]
+apps = ["LangOver"]
+os = ["windows"]
