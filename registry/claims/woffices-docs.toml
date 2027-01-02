@@ -1,0 +1,83 @@
+[pdf]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "Local-first PDF library, reader, and editor (WIP) for Windows 10/11 x64."
+
+[works-offline]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "References your PDFs in place — never copies or uploads them, with no account, cloud, required network, or telemetry."
+
+[no-account]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "Zero accounts, zero cloud, zero telemetry, zero network sockets."
+
+[no-telemetry]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "Zero accounts, zero cloud, zero telemetry, zero network sockets."
+
+[themes]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "4 interface themes (*System*, *Obsidian*, *Warm night*, *Warm paper*) with 4 calibrated accent presets"
+
+[command-palette]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "**Command palette (`Ctrl + K`)**, and keyboard shortcuts dialog (`F1`)."
+
+[tabs]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "frameless browser-style window with unified tabs (drag-to-reorder, `Ctrl + Shift + T` to reopen closed tabs, searchable tab list, and pinned **Woffices** quick menu)"
+
+[splits]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "compare two PDFs or two pages of the same document side by side"
+
+[full-text-search]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "**Instant full-text search** powered by **Tantivy** (`texts.redb` compressed with **LZ4**) with highlighted snippets."
+
+[duplicate-detection]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "**BLAKE3 duplicate resolver** (with optional Recycle Bin confirmation)"
+
+[watch-mode]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "live folder watching (`notify`, ignores network paths)."
+
+[backups]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "**Portable JSON backup** of metadata, tags, reading progress, personal bookmarks, and reading lists."
+
+[localization]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "Native desktop UI built with **Rust + egui**, with live **English / Spanish** localization (follows your Windows language by default)."
+
+[sandboxing]
+state = "yes"
+source = "extracted"
+evidence = "https://github.com/WillyMaster2005/Woffices/blob/328b67492e7100fe76d9b7ef56e2a00bf8e8daa7/README.en.md"
+quote = "PDFium runs isolated in a child process so a malformed PDF cannot crash the app."

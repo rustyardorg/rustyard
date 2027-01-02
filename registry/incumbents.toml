@@ -1868,6 +1868,13 @@ apps = ["MacWhisper"]
 os = ["macos"]
 
 [[incumbent]]
+id = "imazing"
+name = "iMazing"
+maker = "DigiDNA"
+apps = ["iMazing"]
+os = ["windows", "macos"]
+
+[[incumbent]]
 id = "quicken"
 name = "Quicken"
 aliases = ["Quicken Classic"]
@@ -2675,4 +2682,41 @@ name = "PC Manager"
 maker = "Microsoft"
 aliases = ["Microsoft PC Manager"]
 apps = ["PC Manager", "Microsoft PC Manager"]
+os = ["windows"]
+
+[[incumbent]]
+id = "plasma-systemmonitor"
+name = "Plasma System Monitor"
+maker = "KDE"
+aliases = ["KDE System Monitor", "KSysGuard", "KDE task manager"]
+commands = ["plasma-systemmonitor", "ksysguard"]
+os = ["linux"]
+
+[[incumbent]]
+id = "gnome-system-monitor"
+name = "GNOME System Monitor"
+maker = "GNOME"
+aliases = ["GNOME task manager"]
+commands = ["gnome-system-monitor"]
+os = ["linux"]
+
+[[incumbent]]
+id = "aws-lambda"
+name = "AWS Lambda"
+maker = "Amazon"
+aliases = ["Lambda", "Amazon Lambda"]
+
+[[incumbent]]
+id = "payload-dumper-go"
+name = "payload-dumper-go"
+maker = "oralit"
+aliases = ["payload_dumper"]
+commands = ["payload-dumper-go"]
+
+[[incumbent]]
+id = "windows-settings"
+name = "Windows Settings"
+maker = "Microsoft"
+aliases = ["Settings app", "SystemSettings", "PC settings"]
+apps = ["Settings"]
 os = ["windows"]

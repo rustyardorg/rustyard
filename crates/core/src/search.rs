@@ -1,3 +1,7 @@
+mod localized;
+
+pub use localized::{feature_aliases, translated_query};
+
 use crate::features::{Feature, Named, State, Vocabulary, state_of};
 use crate::manifest::{Alternative, Kind, Relation};
 use crate::platform::Os;
@@ -116,6 +120,10 @@ fn everything(index: &Index) -> Vec<Hit<'_>> {
 }
 
 fn found<'a>(index: &'a Index, query: &str, q: &str, os: Option<Os>, rank: bool) -> (Vec<Hit<'a>>, Reading<'a>) {
+    let translated = translated_query(index, query);
+    let query = translated.as_deref().unwrap_or(query);
+    let normalized = translated.as_deref().map(normalize);
+    let q = normalized.as_deref().unwrap_or(q);
     let incumbents = Incumbents::new(index);
     let vocabulary = match incumbents.get_normalized(q) {
         Some(_) => Vocabulary::new(&[]),
@@ -856,11 +864,31 @@ pub struct Found<'a> {
     pub unknown_left_out: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Support {
+    #[default]
+    Any,
+    Full,
+}
+
+impl Support {
+    pub(crate) fn accepts(self, state: State) -> bool {
+        match self {
+            Self::Any => state.has(),
+            Self::Full => state == State::Yes,
+        }
+    }
+}
+
 /// Searches like [`search`], then keeps what `q` allows. With features
 /// needed, apps known to have them all fully come first, then those that
 /// have some only in part or with a plugin, then (when asked) those nobody
 /// has checked.
 pub fn find<'a>(index: &'a Index, q: &Query) -> Found<'a> {
+    find_with_support(index, q, Support::Any)
+}
+
+pub fn find_with_support<'a>(index: &'a Index, q: &Query, support: Support) -> Found<'a> {
     let mut unknown_left_out = 0;
     let mut tiers: Vec<(u8, Hit)> = Vec::new();
     let category = q.category.as_deref().map(normalize).filter(|c| !c.is_empty());
@@ -883,11 +911,11 @@ pub fn find<'a>(index: &'a Index, q: &Query) -> Found<'a> {
             continue;
         }
         let states: Vec<Option<State>> = q.need.iter().map(|f| state_of(hit.app, f, q.os)).collect();
-        if states.iter().flatten().any(|s| !s.has()) {
+        if states.iter().flatten().any(|s| !support.accepts(*s)) {
             continue;
         }
         let unknown = states.iter().any(Option::is_none);
-        if unknown && !q.include_unknown {
+        if unknown && (support == Support::Full || !q.include_unknown) {
             unknown_left_out += 1;
             continue;
         }
@@ -920,6 +948,10 @@ pub struct Also<'a> {
 /// after what [`find`] finds. The name of a language finds all its apps.
 /// Nothing when `q` asks for nothing.
 pub fn also<'a>(index: &'a Index, q: &Query) -> Vec<Also<'a>> {
+    also_with_support(index, q, Support::Any)
+}
+
+pub fn also_with_support<'a>(index: &'a Index, q: &Query, support: Support) -> Vec<Also<'a>> {
     let text = normalize(&q.text);
     if text.is_empty() && q.need.is_empty() {
         return Vec::new();
@@ -934,7 +966,7 @@ pub fn also<'a>(index: &'a Index, q: &Query) -> Vec<Also<'a>> {
             };
             let q = if text == section.id() { &everything } else { q };
             let own = index.of_section(section);
-            let apps: Vec<&App> = find(&own, q)
+            let apps: Vec<&App> = find_with_support(&own, q, support)
                 .hits
                 .iter()
                 .filter_map(|hit| section.apps.iter().find(|a| a.id() == hit.app.id()))
@@ -974,7 +1006,10 @@ pub fn feature_ids(index: &Index, names: &[impl AsRef<str>]) -> Result<Vec<Strin
     let vocabulary = Vocabulary::new(&index.features);
     let mut ids: Vec<String> = Vec::new();
     for name in names.iter().map(|n| n.as_ref().trim()).filter(|n| !n.is_empty()) {
-        let Some(feature) = vocabulary.get(name) else {
+        let Some(feature) = vocabulary
+            .get(name)
+            .or_else(|| localized::feature_id(name).and_then(|id| index.feature(id)))
+        else {
             let closest: Vec<&str> = vocabulary.closest(name, 3).iter().map(|f| f.id.as_str()).collect();
             return Err(match closest.as_slice() {
                 [] => format!("unknown feature `{name}`"),
@@ -1808,6 +1843,52 @@ aliases = ["ai"]
     }
 
     #[test]
+    fn full_support_rejects_partial_and_plugin_states_even_when_another_claim_is_unknown() {
+        let mut index = index();
+        index
+            .apps
+            .retain(|a| matches!(a.id(), "alacritty" | "wezterm" | "rio" | "zed" | "helix" | "bat"));
+        for app in &mut index.apps {
+            match app.id() {
+                "zed" => app.meta.features = vec![claim("splits", State::Plugin)],
+                "helix" => app.meta.features = vec![claim("splits", State::Planned)],
+                "bat" => app.meta.features = vec![claim("gpu-rendering", State::Yes)],
+                _ => {}
+            }
+        }
+        let q = Query {
+            need: vec!["gpu-rendering".into(), "splits".into()],
+            include_unknown: true,
+            ..Query::default()
+        };
+        assert_eq!(find_with_support(&index, &q, Support::Any), find(&index, &q));
+        let found = find_with_support(&index, &q, Support::Full);
+        assert_eq!(ids(&found.hits), ["wezterm"]);
+        assert_eq!(found.unknown_left_out, 1, "only bat is missing information alone");
+    }
+
+    #[test]
+    fn full_support_uses_system_claims_and_preserves_feature_exclusions() {
+        let mut index = index();
+        index.apps.retain(|a| matches!(a.id(), "zed" | "helix"));
+        let zed = index.apps.iter_mut().find(|a| a.id() == "zed").unwrap();
+        zed.meta.features[0].os = vec![Os::Linux];
+        zed.meta.features.push(claim("ai-assistant", State::Plugin));
+        let mut q = Query {
+            os: Some(Os::Windows),
+            need: vec!["vim-keybindings".into()],
+            ..Query::default()
+        };
+        let windows = find_with_support(&index, &q, Support::Full);
+        assert!(windows.hits.is_empty());
+        assert_eq!(windows.unknown_left_out, 1);
+        q.os = Some(Os::Linux);
+        assert_eq!(ids(&find_with_support(&index, &q, Support::Full).hits), ["zed"]);
+        q.without.push("ai-assistant".into());
+        assert!(find_with_support(&index, &q, Support::Full).hits.is_empty());
+    }
+
+    #[test]
     fn left_out_features_drop_only_apps_known_to_have_them() {
         let index = index();
         let found = find(
@@ -1989,6 +2070,22 @@ aliases = ["ai"]
         for q in ["terminal with split panes", "gpu", "vi mode", "grep"] {
             assert_eq!(ids(&search(&plain, q, None)), ids(&search(&with, q, None)), "{q}");
         }
+    }
+
+    #[test]
+    fn full_support_applies_to_other_language_sections_too() {
+        let mut index = crate::languages::tests::with_zig_app();
+        let q = Query {
+            text: "Zig".into(),
+            need: vec!["splits".into()],
+            include_unknown: true,
+            ..Query::default()
+        };
+        index.sections[0].apps[0].meta.features = vec![claim("splits", State::Plugin)];
+        assert_eq!(also(&index, &q).len(), 1);
+        assert!(also_with_support(&index, &q, Support::Full).is_empty());
+        index.sections[0].apps[0].meta.features[0].state = State::Yes;
+        assert_eq!(also_with_support(&index, &q, Support::Full).len(), 1);
     }
 
     #[test]

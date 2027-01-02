@@ -1,0 +1,27 @@
+name = "HatchZip"
+repository = "https://github.com/xevrion/hatchzip"
+description = "Extracts ZIP, 7z, RAR and tar archives in place, freeing the archive as the files come out, so a nearly full disk is enough. Desktop app and command line."
+category = "system"
+alternatives_to = [
+  { name = "7zip", relation = "partial", notes = "Extracts ZIP, 7z, RAR, tar and split archives, by default removing the archive as it goes, and packs folders into ZIP or 7z. A 7z made as one solid block still needs room for all its files. Its own benchmarks show it slower than the fastest system tools. Keep 7-Zip for speed, its compression settings and its other formats. Compared from HatchZip's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-31" },
+  { name = "winrar", relation = "partial", notes = "Extracts RAR archives, split volumes included, by default removing the archive as it goes. Missing: creating RAR archives. Keep WinRAR to make them. Compared from HatchZip's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-31" },
+]
+icon = "https://raw.githubusercontent.com/xevrion/hatchzip/HEAD/assets/icon/png/hatchzip-256.png"
+gui = true
+keywords = ["unzip", "decompress", "unpack", "low disk space", "split archive", "steam deck"]
+
+[packages]
+winget = "Xevrion.HatchZip"
+cargo = "hatchzip"
+
+[install.windows]
+type = "exe"
+asset_pattern = "HatchZip-x64-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "HatchZip-*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "HatchZip-x86_64.AppImage"

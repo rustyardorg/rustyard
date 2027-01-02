@@ -70,12 +70,7 @@ fn storage_size(t: I18n, size: Option<&install::storage::Size>) -> String {
     let Some(s) = size.filter(|s| s.known_bytes().is_some()) else {
         return t.library_storage_unknown().into();
     };
-    let value = match s.bytes {
-        n @ 0..1_000 => t.library_storage_bytes(n),
-        n @ 1_000..1_000_000 => t.library_storage_kb(t.decimal(n as f64 / 1e3)),
-        n @ 1_000_000..1_000_000_000 => t.common_mb(t.decimal(n as f64 / 1e6)),
-        n => t.library_storage_gb(t.decimal(n as f64 / 1e9)),
-    };
+    let value = t.file_size(u128::from(s.bytes), false);
     if s.partial {
         t.library_storage_partial(value)
     } else {
@@ -324,6 +319,9 @@ impl Rustyard {
 
     pub(super) fn installed<'a>(&'a self) -> Element<'a, Message> {
         let t = self.t();
+        if let Some(entries) = &self.history {
+            return history::view(t, entries);
+        }
         let sub = match self.receipts.len() {
             0 => t.library_sub_none().to_string(),
             1 => t.library_sub_one().to_string(),
@@ -348,8 +346,17 @@ impl Rustyard {
         } else {
             760.0
         };
-        let compact = self.page_width() < row_width;
-        let title = heading(t, t.sidebar_my_apps(), sub);
+        let compact = self.page_width() < row_width + 100.0;
+        let title = column![
+            row![
+                title(t, t.sidebar_my_apps()),
+                small(t, t.library_history(), style::secondary).on_press(Message::ShowHistory),
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center),
+            muted(t, sub).size(14.5),
+        ]
+        .spacing(6);
         let mut tools = row![check].spacing(10).align_y(Alignment::End);
         let (unmanaged_count, unmanaged) = self.unmanaged_apps();
         let total = self.receipts.len() + unmanaged_count;
@@ -543,6 +550,7 @@ impl Rustyard {
             }
             let checked = match r.verification {
                 Verification::PackageManager => None,
+                Verification::SourceCommit => Some(t.verification(r.verification)),
                 v if v.is_verified() => Some(t.common_verified()),
                 _ => Some(t.common_unverified()),
             };

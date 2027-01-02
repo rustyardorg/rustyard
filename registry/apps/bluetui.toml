@@ -1,0 +1,9 @@
+name = "bluetui"
+repository = "https://github.com/pythops/bluetui"
+description = "Manage Bluetooth on Linux from the terminal: scan, pair, connect, trust and rename devices. Needs BlueZ."
+category = "terminal"
+binaries = ["bluetui"]
+keywords = ["bluez", "bluetoothctl", "headphones", "wireless", "pairing", "adapter"]
+
+[packages]
+pacman = "bluetui"

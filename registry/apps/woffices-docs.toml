@@ -5,23 +5,23 @@ gui = true
 icon = "https://raw.githubusercontent.com/WillyMaster2005/Woffices/HEAD/assets/logo-woffices.png"
 alternatives_to = [
   { name = "acrobat", relation = "partial",
-    notes = "Covers local PDF library management, full-text search, reading, presentation mode (F5), optional offline OCR (Windows.Media.Ocr or external Tesseract + searchable copy), annotations, printing, and WIP page/text editing. Missing: PDF/A export, web-to-PDF, XFA forms, and smart-card/certificate signing. Keep Adobe Acrobat if you need those.",
+    notes = "Covers local PDF library management, full-text search, frameless browser-style tabs (drag-to-reorder, Ctrl+Shift+T), split view comparison, presentation mode (F5), temporary view rotation (Ctrl+Shift+R), optional offline OCR (Windows.Media.Ocr or external Tesseract + searchable copy), annotations, printing, and WIP page/text editing. Missing: PDF/A export, web-to-PDF, XFA forms, and smart-card/certificate signing. Keep Adobe Acrobat if you need those.",
     compared_on = "windows",
-    checked = "2026-12-30" },
+    checked = "2026-12-31" },
   { name = "sumatrapdf", relation = "partial",
-    notes = "Covers local PDF reading, tabs, bookmarks, presentation mode (F5), full-text search, optional offline OCR, and library management. Missing: EPUB, MOBI, CBZ/CBR, DjVu, XPS, CHM, and PostScript support. Keep SumatraPDF if you read those non-PDF formats.",
+    notes = "Covers local PDF reading, browser-style tabs (drag-to-reorder, Ctrl+Shift+T), split view comparison, bookmarks, presentation mode (F5), temporary view rotation, full-text search, optional offline OCR, and library management. Missing: EPUB, MOBI, CBZ/CBR, DjVu, XPS, CHM, and PostScript support. Keep SumatraPDF if you read those non-PDF formats.",
     compared_on = "windows",
-    checked = "2026-12-30" },
+    checked = "2026-12-31" },
   { name = "pdfgear", relation = "partial",
-    notes = "Covers offline PDF viewing, presentation mode (F5), annotations, merging/splitting, redaction, optional local OCR (with searchable PDF copy), and WIP editing with zero telemetry. Missing: PDF-to-Office conversions, digital certificate signing, and macOS/mobile apps. Keep PDFgear if you need those.",
+    notes = "Covers offline PDF viewing, split view comparison, presentation mode (F5), annotations, merging/splitting, redaction, optional local OCR (with searchable PDF copy), and WIP editing with zero telemetry. Missing: PDF-to-Office conversions, digital certificate signing, and macOS/mobile apps. Keep PDFgear if you need those.",
     compared_on = "windows",
-    checked = "2026-12-30" },
+    checked = "2026-12-31" },
   { name = "calibre", relation = "partial",
     notes = "Covers local PDF cataloging, metadata/tags, reading lists, deduplication, optional local OCR, and full-text search. Missing: EPUB/AZW3/MOBI ebook management, format conversion, e-reader device sync, and news fetching. Keep Calibre for non-PDF ebooks.",
     compared_on = "windows",
-    checked = "2026-12-30" },
+    checked = "2026-12-31" },
 ]
-keywords = ["pdf viewer", "annotations", "redaction", "merge pdf", "split pdf", "bookmarks", "sticky notes", "watermark", "document manager", "ocr", "presentation mode", "searchable pdf"]
+keywords = ["pdf viewer", "annotations", "redaction", "merge pdf", "split pdf", "split view", "bookmarks", "sticky notes", "document manager", "ocr", "presentation mode", "searchable pdf"]
 
 [install.windows]
 type = "zip"

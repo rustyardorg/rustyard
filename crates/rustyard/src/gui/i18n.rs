@@ -120,6 +120,7 @@ impl I18n {
         match &plan.action {
             Action::Download { format, .. } => self.format_label(*format).to_string(),
             Action::Package { manager, .. } => manager.label().to_string(),
+            Action::Build(_) => self.verification_source().to_string(),
         }
     }
 
@@ -129,6 +130,7 @@ impl I18n {
             Verification::RegistryPin => self.verification_registry(),
             Verification::GithubDigest => self.verification_github(),
             Verification::PackageManager => self.verification_package_manager(),
+            Verification::SourceCommit => self.verification_source(),
             Verification::Unverified => self.verification_unverified(),
         }
     }
@@ -139,6 +141,7 @@ impl I18n {
             Verification::RegistryPin => self.verification_explain_registry(),
             Verification::GithubDigest => self.verification_explain_github(),
             Verification::PackageManager => self.verification_explain_package_manager(),
+            Verification::SourceCommit => self.verification_explain_source(),
             Verification::Unverified => self.verification_explain_unverified(),
         }
     }
@@ -330,6 +333,23 @@ impl I18n {
         }
     }
 
+    pub(super) fn file_size(self, bytes: u128, lower_bound: bool) -> String {
+        let amount = |unit: u128| {
+            let value = if lower_bound {
+                (bytes / (unit / 10)) as f64 / 10.0
+            } else {
+                bytes as f64 / unit as f64
+            };
+            self.decimal(value)
+        };
+        match bytes {
+            0..1_000 => self.library_storage_bytes(bytes),
+            1_000..1_000_000 => self.library_storage_kb(amount(1_000)),
+            1_000_000..1_000_000_000 => self.common_mb(amount(1_000_000)),
+            _ => self.library_storage_gb(amount(1_000_000_000)),
+        }
+    }
+
     pub(super) fn plan_summary(self, plan: &Plan) -> String {
         match &plan.action {
             Action::Download {
@@ -341,7 +361,7 @@ impl I18n {
             } => {
                 let host = url.split('/').nth(2).unwrap_or(url);
                 let mb = if *size > 0 {
-                    let size = self.common_mb(self.decimal(*size as f64 / 1_048_576.0));
+                    let size = self.file_size(u128::from(*size), false);
                     match self.locale {
                         Locale::En | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi => format!(" ({size})"),
                         Locale::ZhCn | Locale::Ja => format!("（{size}）"),
@@ -360,6 +380,7 @@ impl I18n {
                 PackageJob::Update => self.dialog_plan_pkg_update(manager.label(), package),
                 PackageJob::Adopt => self.dialog_plan_pkg_adopt(manager.label(), package),
             },
+            Action::Build(source) => self.dialog_plan_build(source.repository(), source.short_commit()),
         }
     }
 

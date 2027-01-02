@@ -1,0 +1,6 @@
+name = "Transfuse"
+repository = "https://github.com/s-kris/transfuse"
+language = "Blood"
+category = "development"
+gui = true
+keywords = ["rest", "http", "graphql", "grpc", "websocket", "openapi"]

@@ -1,0 +1,26 @@
+name = "iDescriptor"
+repository = "https://github.com/iDescriptor/iDescriptor"
+description = "Manage an iPhone or iPad from your computer: browse files and photos, install App Store apps, mirror the screen and read battery and cable details, over USB or Wi-Fi."
+category = "system"
+alternatives_to = [
+  { name = "imazing", relation = "partial", notes = "Covers the file explorer, photo gallery and import, App Store downloads and installs, battery details and, as an experimental feature, backups. Missing: exporting messages, WhatsApp chats, contacts and call history, music transfer, scheduled backups and Android devices. Keep iMazing for those, or if you depend on your backups. Compared from both projects' own pages, not by running them.", compared_on = "windows", checked = "2026-12-31" },
+]
+icon = "https://raw.githubusercontent.com/iDescriptor/iDescriptor/HEAD/packaging/shared/resources/app-icon/icon-256.png"
+gui = true
+keywords = ["ios", "itunes", "airplay", "idevice", "libimobiledevice", "phone manager", "screen mirroring", "virtual location"]
+
+[packages]
+winget = "iDescriptor.iDescriptor"
+flatpak = "io.github.idescriptor.iDescriptor"
+
+[install.windows]
+type = "msi"
+asset_pattern = "iDescriptor-*-Windows_x86_64.msi"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "iDescriptor-*-Apple_*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "iDescriptor-*-Linux_*.AppImage"

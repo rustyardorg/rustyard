@@ -135,7 +135,17 @@ impl Run {
         if selection.len() != 21 {
             return Err("need 21 applications for the batch fixture".into());
         }
-        let plans = selection.iter().map(|id| Ok(plan(id, Format::Msi))).collect();
+        let plans = selection
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut p = plan(id, Format::Msi);
+                if let Action::Download { size, .. } = &mut p.action {
+                    *size = i as u64 * 1_000_000;
+                }
+                Ok(p)
+            })
+            .collect();
         self.send(app, Message::PlansReady(vec![], plans, Intent::Copy, None))?;
         let Some(Dialog::Install { plans, .. }) = &app.dialog else {
             return Err("confirmation missing".into());

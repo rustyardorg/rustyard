@@ -17,7 +17,13 @@ Comes with Rustyard. Add it to Claude Code:
 claude mcp add rustyard -- rustyard mcp
 ```
 
-For Codex, add this to `~/.codex/config.toml`:
+For Codex, run this once. If Codex cannot find `rustyard` on PATH, use the full path to the executable after `--`.
+
+```bash
+codex mcp add rustyard -- rustyard mcp
+```
+
+You can also configure it in `~/.codex/config.toml` by hand.
 
 ```toml
 [mcp_servers.rustyard]
@@ -36,11 +42,20 @@ Any other client: run `rustyard mcp` as a stdio MCP server.
 | `compare_apps` | 2 to 8 apps, by id, name or program, side by side on features. | No |
 | `list_installed` | Apps Rustyard manages, with available updates. | No |
 | `oxidize` | Programs on this computer that have a Rust alternative. | No |
+| `plan_install` | Preview a fresh install and check whether this agent can carry it out. | No |
 | `install` | Install an app the user asked for. | Yes |
 | `update` | Update an app Rustyard installed. | Yes |
 | `uninstall` | Remove an app Rustyard installed. Leaves apps a package manager had before Rustyard managed them. | Yes |
 
 Each change needs your approval. The server refuses downloads without a checksum, system installers, anything that needs administrator rights and package managers other than Homebrew, and returns the command for you to run yourself instead. The full rules are in [How Rustyard works](HOW-IT-WORKS.md#for-ai-agents).
+
+### Preview an installation
+
+Ask the local server to call `plan_install` with `{"app":"rg"}`. It resolves the ID, name or command using the catalog already on this computer. It can query a local package manager, but it does not refresh the catalog, download a package or request approval.
+
+- `plan` gives the method, version, verification and administrator requirements. `download_bytes` is the direct download size or `null` when unknown.
+- `can_install` applies the same agent restrictions as `install`. When false, read `reason`. If the app is already managed, `installed_version` shows its version and there is no fresh install plan.
+- Show the user any `warnings` and plan notes. A preview grants no permission. When the user requests installation, call `install` with the app ID. Rustyard checks for a newer catalog, builds a new plan and follows the normal approval rules.
 
 ## Remote MCP server
 

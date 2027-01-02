@@ -1,0 +1,8 @@
+[
+  { "app": "uv", "files": ["uv.lock", "uv.toml"] },
+  { "app": "ruff", "files": ["ruff.toml", ".ruff.toml"] },
+  { "app": "just", "files": ["justfile", "Justfile", ".justfile"] },
+  { "app": "deno", "files": ["deno.json", "deno.jsonc", "deno.lock"] },
+  { "app": "git-cliff", "files": ["cliff.toml"] },
+  { "app": "pyrefly", "files": ["pyrefly.toml"] }
+]

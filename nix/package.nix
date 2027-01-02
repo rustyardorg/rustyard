@@ -41,6 +41,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../crates
       # Built into the program (include_str!).
       ../registry/index.json
+      ../registry/languages.toml
       # Built into the rustyard-site tool, which `cargo test` compiles.
       ../site
       ../packaging/linux
@@ -57,6 +58,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
   cargoTestFlags = [
     "--package"
     "rustyard"
+  ];
+  # Nix builds without system fonts, and this test measures Chinese text.
+  checkFlags = [
+    "--skip=gui::flow_tests::sidebar_links_fit_on_one_line_in_every_language"
   ];
 
   nativeBuildInputs = [ pkg-config ];

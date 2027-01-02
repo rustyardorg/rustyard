@@ -58,20 +58,25 @@ impl Rustyard {
         }
     }
 
-    fn offered(&self, text: &str, category: Option<&str>) -> Vec<(String, usize)> {
+    fn offered(&self, text: &str, category: Option<&str>, support: search::Support) -> Vec<(String, usize)> {
         let text = text.trim();
+        let os = self.host.platform.os;
         let mut offered = self.offered.borrow_mut();
         let fresh = offered.as_ref().is_some_and(|o| {
             o.text == text
                 && o.category.as_deref() == category
+                && o.support == support
+                && o.os == os
                 && std::ptr::eq(o.index.as_ptr(), Arc::as_ptr(&self.index))
         });
         if !fresh {
             *offered = Some(Offered {
                 text: text.to_string(),
                 category: category.map(str::to_string),
+                support,
+                os,
                 index: Arc::downgrade(&self.index),
-                features: api::offered_for_search(&self.index, text, category, Some(self.host.platform.os))
+                features: api::offered_for_search_with_support(&self.index, text, category, Some(os), support)
                     .into_iter()
                     .map(|f| (f.id, f.apps))
                     .collect(),
@@ -81,7 +86,7 @@ impl Rustyard {
     }
 
     pub(super) fn menu_features(&self) -> Vec<(&Feature, Option<usize>)> {
-        let offered = self.offered(&self.query, self.list_category());
+        let offered = self.offered(&self.query, self.list_category(), self.support);
         let picked = self
             .need
             .iter()
@@ -105,25 +110,28 @@ impl Rustyard {
             None if self.can_press(&id) => self.need.push(id),
             None => {}
         }
+        self.reset_if_no_features();
+        self.shown = PAGE;
+    }
+
+    fn reset_if_no_features(&mut self) {
         if self.need.is_empty() {
             self.include_unknown = false;
+            self.support = search::Support::Any;
         }
-        self.shown = PAGE;
     }
 
     pub(super) fn clear_needs(&mut self) {
         self.need.clear();
-        self.include_unknown = false;
+        self.reset_if_no_features();
         self.features_open = false;
         self.feature_find.clear();
     }
 
     pub(super) fn keep_needs_for(&mut self, category: Option<&str>) {
-        let offered = self.offered("", category);
+        let offered = self.offered("", category, search::Support::Any);
         self.need.retain(|id| offered.iter().any(|(o, _)| o == id));
-        if self.need.is_empty() {
-            self.include_unknown = false;
-        }
+        self.reset_if_no_features();
     }
 
     pub(super) fn list_query(&self, text: &str, category: Option<&str>, desktop_only: bool) -> search::Query {
@@ -202,6 +210,9 @@ impl Rustyard {
 
     pub(super) fn unknown_note(&self, known: usize, unknown: Unknown) -> Option<Element<'_, Message>> {
         let t = self.t();
+        if self.support == search::Support::Full {
+            return (unknown.left_out > 0).then(|| muted(t, t.needs_unconfirmed(unknown.left_out)).size(13.5).into());
+        }
         let line = self.unknown_line(known, unknown)?;
         let (label, show) = unknown_button_in(t, unknown);
         Some(
@@ -220,16 +231,20 @@ impl Rustyard {
 
     pub(super) fn nothing_listed(&self) -> String {
         let t = self.t();
+        let empty = |narrowed| match self.support {
+            search::Support::Full => t.needs_no_full_support().to_string(),
+            search::Support::Any => t.nothing_known(&self.index, &self.need, narrowed),
+        };
         if !self.query.trim().is_empty() {
             return match self.words_find() {
-                true => t.nothing_known(&self.index, &self.need, true),
+                true => empty(true),
                 false => apps::nothing_found_in(t, &self.query),
             };
         }
         let narrowed = self.category.is_some() || self.desktop_only;
-        let none = t.nothing_known(&self.index, &self.need, narrowed);
+        let none = empty(narrowed);
         let q = self.list_query("", self.category.as_deref(), false);
-        match self.desktop_only && !search::find(&self.index, &q).hits.is_empty() {
+        match self.desktop_only && !search::find_with_support(&self.index, &q, self.support).hits.is_empty() {
             true => format!("{none} {}", t.needs_turn_off_desktop()),
             false => none,
         }
@@ -275,6 +290,15 @@ impl Rustyard {
                 .on_press(Message::Need(f.id.clone())),
             );
         }
+        if !self.need.is_empty() {
+            let full = self.support == search::Support::Full;
+            bar = bar.push(apps::filter_button(
+                t,
+                t.needs_full_support(),
+                full,
+                Message::FullSupport(!full),
+            ));
+        }
         if self.need.len() > 1 {
             bar = bar.push(
                 button(
@@ -294,6 +318,29 @@ impl Rustyard {
             menu = menu.push(self.feature_menu(&features));
         }
         Some(menu.into())
+    }
+
+    pub(super) fn search_interpretation(&self) -> Option<Element<'_, Message>> {
+        let searched = self.searched.borrow();
+        let (query, features) = searched.as_ref()?.interpretation.as_ref()?;
+        let t = self.t();
+        let mut line = row![
+            muted(t, t.search_as(query))
+                .size(13.5)
+                .wrapping(text::Wrapping::WordOrGlyph)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if !features.is_empty() {
+            for (f, count) in self.menu_features() {
+                if count.is_some() && features.contains(&f.id) && !self.need.contains(&f.id) && self.can_press(&f.id) {
+                    line = line.push(
+                        small(t, t.search_require(&f.name), style::secondary).on_press(Message::Need(f.id.clone())),
+                    );
+                }
+            }
+        }
+        Some(line.wrap().vertical_spacing(6).into())
     }
 
     fn feature_menu<'a>(&'a self, features: &[(&'a Feature, Option<usize>)]) -> Element<'a, Message> {
@@ -368,6 +415,7 @@ fn finds(f: &Feature, typed: &str) -> bool {
     typed.is_empty()
         || std::iter::once(&f.name)
             .chain(&f.aliases)
+            .chain(search::feature_aliases(&f.id))
             .any(|w| w.to_lowercase().contains(typed))
 }
 
@@ -400,6 +448,25 @@ mod tests {
             true => app.browsed().1,
             false => app.found(usize::MAX).3,
         }
+    }
+
+    #[test]
+    fn translated_search_offers_the_recognized_feature_without_requiring_it() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("терминал с аппаратным ускорением".into()));
+        let before = listed(&app);
+        assert!(!before.is_empty());
+        assert!(app.need.is_empty());
+        assert!(app.search_interpretation().is_some());
+        let recognized = app.searched.borrow().as_ref().unwrap().interpretation.clone().unwrap();
+        assert_eq!(recognized.0, "terminal with gpu rendering");
+        assert_eq!(recognized.1, ["gpu-rendering"]);
+        assert!(finds(app.index.feature("gpu-rendering").unwrap(), "аппаратное"));
+        let _ = app.update(Message::Need("gpu-rendering".into()));
+        assert!(listed(&app).len() < before.len());
+        let _ = app.update(Message::ClearNeeds);
+        assert_eq!(listed(&app), before);
+        assert_eq!(app.query, "терминал с аппаратным ускорением");
     }
 
     #[test]
@@ -681,6 +748,93 @@ mod tests {
         let _ = app.update(Message::Need("splits".into()));
         assert_eq!(listed(&app), ["wezterm", "rio"]);
         let _ = app.view();
+    }
+
+    #[test]
+    fn full_support_switches_cached_results_counts_and_unknown_controls_together() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("editor".into()));
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        let vim_count = |app: &Rustyard| {
+            app.menu_features()
+                .into_iter()
+                .find(|(f, _)| f.id == "vim-keybindings")
+                .unwrap()
+                .1
+        };
+        assert_eq!(listed(&app), ["zed", "helix"]);
+        assert_eq!(vim_count(&app), Some(2));
+        let hidden = unknown(&app).left_out;
+        assert!(hidden > 0);
+        let _ = app.update(Message::IncludeUnknown(true));
+        assert_eq!(listed(&app).len(), 2 + hidden);
+        app.shown += PAGE;
+        let _ = app.update(Message::FullSupport(true));
+        assert!(!app.include_unknown);
+        assert_eq!(app.shown, PAGE);
+        assert_eq!(listed(&app), ["zed"]);
+        assert_eq!(vim_count(&app), Some(1));
+        assert_eq!(
+            unknown(&app),
+            Unknown {
+                left_out: hidden,
+                listed: 0
+            }
+        );
+        let _ = app.update(Message::IncludeUnknown(true));
+        assert!(!app.include_unknown);
+        assert_eq!(listed(&app), ["zed"]);
+        let _ = app.update(Message::FullSupport(false));
+        assert_eq!(listed(&app), ["zed", "helix"]);
+        assert_eq!(vim_count(&app), Some(2));
+        let _ = app.update(Message::FullSupport(true));
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        assert_eq!(app.support, search::Support::Any);
+    }
+
+    #[test]
+    fn full_support_tracks_categories_and_resets_with_the_last_feature() {
+        let mut app = opened();
+        let _ = app.update(Message::Category(Some("terminal".into())));
+        let _ = app.update(Message::Need("splits".into()));
+        assert_eq!(listed(&app), ["wezterm", "rio"]);
+        let _ = app.update(Message::FullSupport(true));
+        assert_eq!(listed(&app), ["wezterm"]);
+        let _ = app.update(Message::Category(None));
+        assert_eq!(listed(&app), ["wezterm"]);
+        let _ = app.update(Message::Category(Some("editor".into())));
+        assert!(app.need.is_empty());
+        assert_eq!(app.support, search::Support::Any);
+        let _ = app.update(Message::Need("vim-keybindings".into()));
+        let _ = app.update(Message::FullSupport(true));
+        let _ = app.update(Message::ClearNeeds);
+        assert_eq!(app.support, search::Support::Any);
+        let _ = app.update(Message::FullSupport(true));
+        assert_eq!(app.support, search::Support::Any);
+    }
+
+    #[test]
+    fn full_support_rechecks_the_current_os_and_explains_empty_results() {
+        let mut app = opened();
+        let _ = app.update(Message::Query("terminal".into()));
+        let _ = app.update(Message::Need("terminal-images".into()));
+        let _ = app.update(Message::FullSupport(true));
+        assert_eq!(listed(&app), ["wezterm"]);
+        assert!(
+            app.menu_features()
+                .iter()
+                .any(|(f, n)| f.id == "terminal-images" && *n == Some(1))
+        );
+        app.host.platform.os = Os::Windows;
+        assert!(listed(&app).is_empty());
+        assert!(
+            app.menu_features()
+                .iter()
+                .any(|(f, n)| f.id == "terminal-images" && n.is_none())
+        );
+        assert_eq!(app.nothing_listed(), app.t().needs_no_full_support());
+        let _ = app.update(Message::Query(String::new()));
+        assert_eq!(app.support, search::Support::Any);
     }
 
     #[test]

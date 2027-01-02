@@ -1,0 +1,12 @@
+name = "fire"
+repository = "https://github.com/svviitzerland/fire"
+icon = "https://raw.githubusercontent.com/svviitzerland/fire/dev/assets/icon.png"
+category = "server"
+alternatives_to = [
+  { name = "aws-lambda", relation = "partial",
+    notes = "Puts a function, a project or a Docker image online on a Linux server of your own. Each request gets a Firecracker microVM, and none runs while nobody visits. It is new and made for your own code, not for code of strangers. Missing: triggers other than HTTP, more than one server, and the other AWS services. Keep AWS Lambda if you need those. Compared with the AWS documentation, not by running both.",
+    compared_on = "linux",
+    checked = "2027-01-01" },
+]
+binaries = ["fire"]
+keywords = ["serverless", "functions", "faas", "microvm", "vm", "sandbox", "self-hosted", "scale to zero", "mcp"]

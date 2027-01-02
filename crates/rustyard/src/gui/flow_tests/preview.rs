@@ -1,5 +1,6 @@
 mod diff;
 mod driver;
+mod manifest;
 mod matrix;
 
 mod capture;
@@ -45,6 +46,14 @@ struct Options {
     screen: Option<Screen>,
     #[arg(long, requires = "screen", help = "Bundled app ID for card (default ripgrep)")]
     app: Option<String>,
+    #[arg(
+        long,
+        requires = "screen",
+        conflicts_with = "app",
+        value_name = "FILE.toml",
+        help = "Preview a local app manifest on the card screen without release data"
+    )]
+    manifest: Option<PathBuf>,
     #[arg(long, requires = "screen", help = "Search text (default grep)")]
     query: Option<String>,
     #[arg(
@@ -151,6 +160,7 @@ struct Run {
     out: PathBuf,
     opts: Options,
     doctor: doctor::Report,
+    manifest: Option<Value>,
     index: Arc<Index>,
     renderer: iced::Renderer,
     tree: Tree,
@@ -158,6 +168,7 @@ struct Run {
     geometry: Geometry,
     events: fs::File,
     frames: Vec<String>,
+    history_cleared: bool,
 }
 
 fn write_json(path: PathBuf, value: &Value) -> Result<(), String> {
@@ -211,7 +222,7 @@ fn run() -> Result<(), String> {
     });
     if let Err(reason) = result {
         let last = runner.frames.last().map(|n| runner.out.join(format!("{n}.png")));
-        runner.log(json!({"error":reason,"last":runner.frames.last()}))?;
+        runner.log(runner.report(json!({"error":reason,"last":runner.frames.last()})))?;
         return Err(format!(
             "{reason}. Last frame: {}",
             last.as_deref()
@@ -220,24 +231,31 @@ fn run() -> Result<(), String> {
     }
     let ms = started.elapsed().as_millis();
     println!("{} frames in {ms} ms", runner.frames.len());
-    write_json(
-        runner.out.join("success.json"),
-        &json!({"frames":runner.frames,"elapsed_ms":ms}),
-    )
+    let report = runner.report(json!({"frames":runner.frames,"elapsed_ms":ms}));
+    write_json(runner.out.join("success.json"), &report)
 }
 
 impl Run {
+    fn report(&self, mut report: Value) -> Value {
+        if let Some(manifest) = &self.manifest {
+            report["manifest"] = manifest.clone();
+        }
+        report
+    }
+
     fn new(index: Arc<Index>, opts: Options, out: PathBuf) -> Result<Self, String> {
         Ok(Self {
             size: opts.size,
             geometry: Geometry::default(),
             opts,
             doctor: doctor::Report::default(),
+            manifest: None,
             index,
             renderer: visual::software_renderer(),
             tree: Tree::empty(),
             events: fs::File::create_new(out.join("events.jsonl")).map_err(|e| e.to_string())?,
             frames: Vec::new(),
+            history_cleared: false,
             out,
         })
     }

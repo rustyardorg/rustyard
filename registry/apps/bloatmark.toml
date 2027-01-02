@@ -1,0 +1,5 @@
+name = "Bloatmark"
+repository = "https://github.com/Kelll31/Bloatmark"
+category = "development"
+gui = true
+keywords = ["benchmark", "memory", "startup", "uninstall", "installer", "regression"]

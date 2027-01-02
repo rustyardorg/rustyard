@@ -8,7 +8,7 @@ rust-version = "1.94.1"
 publish = false
 
 [dependencies]
-anthropic = { version = "0.3.0", features = ["schemars"] }
+anthropic = { version = "0.5.0", features = ["schemars"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 regex = { version = "1", default-features = false, features = ["std", "perf"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }

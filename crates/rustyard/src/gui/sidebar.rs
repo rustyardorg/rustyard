@@ -1,6 +1,16 @@
 use super::*;
 use iced::widget::{center, column};
 
+pub(super) const FOOTER_LINK_SIZE: f32 = 13.0;
+
+fn footer_link_padding(locale: Locale) -> u16 {
+    match locale {
+        Locale::En | Locale::ZhCn | Locale::Ja => 9,
+        Locale::Ru | Locale::Tr | Locale::Uk => 6,
+        Locale::Vi => 4,
+    }
+}
+
 fn switch_to(dark: bool, system_dark: Option<bool>) -> ThemeChoice {
     match system_dark {
         Some(system) if system != dark => ThemeChoice::System,
@@ -11,6 +21,41 @@ fn switch_to(dark: bool, system_dark: Option<bool>) -> ThemeChoice {
 
 fn chevron(open: bool) -> &'static [&'static str] {
     if open { pixels::CHEVRON_DOWN } else { pixels::CHEVRON }
+}
+
+pub(super) fn chevron_mark<'a>(open: bool) -> Element<'a, Message> {
+    container(pixels::glyph(chevron(open), 1.5)).center_x(13.5).into()
+}
+
+pub(super) fn sub_link<'a>(
+    t: I18n,
+    label: impl text::IntoFragment<'a>,
+    count: usize,
+    active: bool,
+    press: Message,
+) -> Element<'a, Message> {
+    button(
+        row![
+            text(label)
+                .size(13.5)
+                .font(if active { t.medium_font() } else { t.ui_font() })
+                .width(FILL),
+            faint(t, count.to_string()).size(12),
+        ]
+        .height(FILL)
+        .align_y(Alignment::Center),
+    )
+    .width(FILL)
+    .height(30)
+    .padding(iced::Padding {
+        top: 0.0,
+        right: 10.0,
+        bottom: 0.0,
+        left: 39.0,
+    })
+    .style(style::side_link(active))
+    .on_press(press)
+    .into()
 }
 
 impl Rustyard {
@@ -115,7 +160,6 @@ impl Rustyard {
 
         let browsing = on_page(Page::Browse);
         let open = self.categories_open || browsing;
-        let chevron = container(pixels::glyph(chevron(open), 1.5)).center_x(13.5);
         let mut pages = column![
             link(
                 pixels::DISCOVER,
@@ -129,7 +173,7 @@ impl Rustyard {
                 t.sidebar_categories(),
                 browsing && self.category.is_none(),
                 Message::ToggleCategories,
-                Some(chevron.into())
+                Some(chevron_mark(open))
             ),
         ]
         .spacing(2);
@@ -137,29 +181,7 @@ impl Rustyard {
             let mut sub = column![].spacing(1);
             for (c, n) in self.category_counts() {
                 let active = browsing && self.category.as_deref() == Some(c.as_str());
-                sub = sub.push(
-                    button(
-                        row![
-                            text(t.category(&c))
-                                .size(13.5)
-                                .font(if active { t.medium_font() } else { t.ui_font() })
-                                .width(FILL),
-                            faint(t, n.to_string()).size(12),
-                        ]
-                        .height(FILL)
-                        .align_y(Alignment::Center),
-                    )
-                    .width(FILL)
-                    .height(30)
-                    .padding(iced::Padding {
-                        top: 0.0,
-                        right: 10.0,
-                        bottom: 0.0,
-                        left: 39.0,
-                    })
-                    .style(style::side_link(active))
-                    .on_press(Message::Category(Some(c))),
-                );
+                sub = sub.push(sub_link(t, t.category(&c), n, active, Message::Category(Some(c))));
             }
             pages = pages.push(sub);
         }
@@ -205,19 +227,18 @@ impl Rustyard {
             tooltip::Position::Top,
         )
         .gap(6);
-        let padding = if matches!(t.locale(), Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi) {
-            6
-        } else {
-            9
-        };
-        let star = button(starred(t.common_star(), 13.0, t.ui_font()).height(FILL))
+        let padding = footer_link_padding(t.locale());
+        let star = button(starred(t.common_star(), FOOTER_LINK_SIZE, t.ui_font()).height(FILL))
             .height(32)
             .padding([0, padding])
             .style(style::secondary)
             .on_press(Message::Url(REPO.to_string()));
-        let discord_label = row![pixels::glyph(pixels::DISCORD, 1.0), t.text(t.common_discord()).size(13)]
-            .spacing(5)
-            .align_y(Alignment::Center);
+        let discord_label = row![
+            pixels::glyph(pixels::DISCORD, 1.0),
+            t.text(t.common_discord()).size(FOOTER_LINK_SIZE)
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center);
         let discord = button(discord_label.height(FILL))
             .height(32)
             .padding([0, padding])
@@ -238,6 +259,13 @@ impl Rustyard {
                 left: 0.0,
             }),
             scrolled(pages).height(FILL),
+            (!self.basket.is_empty() || self.page == Page::Basket).then(|| link(
+                pixels::BASKET,
+                t.basket_title(),
+                on_page(Page::Basket),
+                Message::Nav(Page::Basket),
+                count(self.basket.len()),
+            )),
             link(
                 pixels::COG,
                 t.sidebar_settings(),

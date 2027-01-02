@@ -1,0 +1,9 @@
+name = "impala"
+repository = "https://github.com/pythops/impala"
+description = "Manage Wi-Fi on Linux from the terminal: scan, connect to normal and hidden networks, share them as a QR code or start an access point. Needs iwd, with NetworkManager and wpa_supplicant turned off."
+category = "terminal"
+binaries = ["impala"]
+keywords = ["wifi", "wireless", "iwctl", "nmtui", "hotspot", "wpa enterprise"]
+
+[packages]
+pacman = "impala"

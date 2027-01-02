@@ -277,6 +277,18 @@ fn for_rows_in<'a>(t: I18n, old: &str, rel: Relation, line: f32) -> Element<'a, 
     .into()
 }
 
+fn stars_over<'a>(t: I18n, app: &App, under: Option<String>) -> Element<'a, Message> {
+    let stars = rich_text![
+        span::<(), _>("★ ").color(style::ORANGE),
+        span(short_number(app.meta.stars))
+    ]
+    .size(13)
+    .line_height(1.15)
+    .font(t.medium_font());
+    let under = under.map(|u| faint(t, u).size(11.5).line_height(1.15).wrapping(text::Wrapping::None));
+    column![stars, under].spacing(1).width(FILL).into()
+}
+
 fn card_body<'a>(
     t: I18n,
     app: &'a App,
@@ -427,19 +439,19 @@ fn empty_search<'a>(t: I18n, query: &str) -> Element<'a, Message> {
 }
 
 impl Rustyard {
+    pub(super) fn action_width(&self) -> f32 {
+        match self.t().locale() {
+            Locale::Ja | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi => 104.0,
+            Locale::En | Locale::ZhCn => 84.0,
+        }
+    }
+
     pub(super) fn action<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
         let t = self.t();
-        let width = if matches!(
-            t.locale(),
-            Locale::Ja | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi
-        ) {
-            104
-        } else {
-            84
-        };
+        let width = self.action_width();
         let id = app.id().to_string();
         if self.busy.contains_key(app.id()) {
-            return self.busy_button(app.id(), width as f32, 30.0);
+            return self.busy_button(app.id(), width, 30.0);
         }
         if app.manifest.kind != Kind::Application {
             return badge(t, t.kind(app.manifest.kind), Tone::Neutral);
@@ -491,26 +503,9 @@ impl Rustyard {
             let names: Vec<&str> = alts.iter().map(|a| self.index.incumbent_name(a.name())).collect();
             (names.join(", "), app.manifest.overall_relation())
         });
-        let theme = self.theme();
         let t = self.t();
-        let mut meta = row![
-            rich_text![
-                span::<(), _>("★ ").color(style::ORANGE),
-                span(short_number(app.meta.stars)).color(style::muted(&theme))
-            ]
-            .size(13.5)
-            .font(t.ui_font())
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        if app.meta.rust_percent > 0 {
-            meta = meta.push(
-                muted(t, t.apps_rust_pct(app.meta.rust_percent, app.language()))
-                    .size(13.5)
-                    .line_height(1.1),
-            );
-        }
-        let meta = row![meta.width(FILL), self.action(app)]
+        let share = (app.meta.rust_percent > 0).then(|| t.apps_rust_pct(app.meta.rust_percent, app.language()));
+        let meta = row![stars_over(t, app, share), self.install_or_collect(app)]
             .spacing(8)
             .align_y(Alignment::Center);
         let logo = self.framed(app.id(), &app.manifest.name, 46.0);
@@ -658,32 +653,19 @@ impl Rustyard {
         if app.partial_rust() {
             name = name.push(partly_rust(t, app));
         }
-        let mut about = column![name].spacing(3);
+        let mut about = column![name.wrap().vertical_spacing(3)].spacing(3);
         if let Some(note) = self.coverage_note(app) {
             about = about.push(muted(t, note).size(13));
         }
         let line = row![
             self.framed(app.id(), &app.manifest.name, 36.0),
             about
-                .push(
-                    muted(t, clip(app.description(), ((self.page_width() - 300.0) / 7.2) as usize))
-                        .size(13.5)
-                        .wrapping(text::Wrapping::None)
-                )
+                .push(container(description_in(t, app.description(), 13.5, text::LineHeight::default())).height(18))
                 .width(FILL)
                 .clip(true),
             container(self.stars(app.meta.stars)).width(64).align_x(Alignment::End),
-            container(self.action(app))
-                .width(
-                    if matches!(
-                        t.locale(),
-                        Locale::Ja | Locale::Ru | Locale::Tr | Locale::Uk | Locale::Vi
-                    ) {
-                        104
-                    } else {
-                        96
-                    }
-                )
+            container(self.install_or_collect(app))
+                .width(self.install_or_collect_width())
                 .align_x(Alignment::End),
         ]
         .spacing(14)
@@ -967,19 +949,7 @@ impl Rustyard {
 
     fn shop_card<'a>(&'a self, app: &'a App) -> Element<'a, Message> {
         let t = self.t();
-        let theme = self.theme();
-        let meta = rich_text![
-            span::<(), _>("★ ").color(style::ORANGE),
-            span(short_number(app.meta.stars)).color(style::muted(&theme)),
-            span(match &app.manifest.category {
-                Some(c) => format!("  ·  {}", t.category(c)),
-                None => String::new(),
-            })
-            .color(style::faint(&theme)),
-        ]
-        .size(12.5)
-        .font(t.ui_font())
-        .wrapping(text::Wrapping::None);
+        let category = app.manifest.category.as_deref().map(|c| t.category(c).to_string());
         let info = column![shop_name_in(t, &app.manifest.name), shop_about(t, app)]
             .spacing(4)
             .width(FILL);
@@ -988,7 +958,7 @@ impl Rustyard {
                 row![self.framed(app.id(), &app.manifest.name, 56.0), info]
                     .spacing(14)
                     .align_y(Alignment::Start),
-                row![container(meta).width(FILL).clip(true), self.action(app)]
+                row![stars_over(t, app, category), self.install_or_collect(app)]
                     .spacing(8)
                     .align_y(Alignment::Center),
             ]
@@ -1222,8 +1192,9 @@ impl Rustyard {
         let filters = self.search_filters;
         let active = filters.desktop || filters.current_os;
         let (total, count, hits, unknown) = self.found(self.shown);
+        let interpretation = self.search_interpretation();
         if total == 0 && !active && self.need.is_empty() {
-            return empty_search(t, &self.query);
+            return column![interpretation, empty_search(t, &self.query)].spacing(12).into();
         }
         let mut controls = row![
             filter_button(
@@ -1262,7 +1233,7 @@ impl Rustyard {
             } else {
                 filtered_out()
             };
-            return column![controls, hint].spacing(16).into();
+            return column![interpretation, controls, hint].spacing(16).into();
         }
         let rows: Vec<Element<'_, Message>> = hits
             .into_iter()
@@ -1282,6 +1253,7 @@ impl Rustyard {
                     n => t.apps_results_many(n, self.query.trim()),
                 },
             ),
+            interpretation,
             self.feature_filters(),
             controls,
             body,
@@ -1298,11 +1270,14 @@ impl Rustyard {
             s.query == self.query
                 && s.need == self.need
                 && s.include_unknown == self.include_unknown
+                && s.support == self.support
+                && s.os == self.host.platform.os
                 && std::ptr::eq(s.index.as_ptr(), Arc::as_ptr(&self.index))
         });
         if !fresh {
-            let found = search::find(&self.index, &self.list_query(&self.query, None, false));
-            let also = search::also(&self.index, &self.list_query(&self.query, None, false))
+            let query = self.list_query(&self.query, None, false);
+            let found = search::find_with_support(&self.index, &query, self.support);
+            let also = search::also_with_support(&self.index, &query, self.support)
                 .into_iter()
                 .filter_map(|found| {
                     let at = self
@@ -1314,6 +1289,10 @@ impl Rustyard {
                     Some((at, found.apps.iter().filter_map(place).collect()))
                 })
                 .collect();
+            let interpretation = search::translated_query(&self.index, &self.query).map(|query| {
+                let features = found.read.iter().map(|f| f.id.clone()).collect();
+                (query, features)
+            });
             let unknown = self.unknowns(&found);
             let words_find = !found.hits.is_empty() || unknown.left_out > 0 || self.words_alone_find();
             let hits = found
@@ -1326,8 +1305,11 @@ impl Rustyard {
                 .collect();
             *searched = Some(Searched {
                 query: self.query.clone(),
+                interpretation,
                 need: self.need.clone(),
                 include_unknown: self.include_unknown,
+                support: self.support,
+                os: self.host.platform.os,
                 index: Arc::downgrade(&self.index),
                 hits,
                 also,
@@ -1373,6 +1355,8 @@ impl Rustyard {
                 && b.sort == self.sort
                 && b.need == self.need
                 && b.include_unknown == self.include_unknown
+                && b.support == self.support
+                && b.os == self.host.platform.os
                 && std::ptr::eq(b.index.as_ptr(), Arc::as_ptr(&self.index))
         });
         if !fresh {
@@ -1384,6 +1368,8 @@ impl Rustyard {
                 sort: self.sort,
                 need: self.need.clone(),
                 include_unknown: self.include_unknown,
+                support: self.support,
+                os: self.host.platform.os,
                 apps,
                 unknown,
             });
@@ -1397,7 +1383,7 @@ impl Rustyard {
         let all = &self.index.apps;
         if !self.need.is_empty() {
             let q = self.list_query("", self.category.as_deref(), self.desktop_only);
-            let found = search::find(&self.index, &q);
+            let found = search::find_with_support(&self.index, &q, self.support);
             let unknown = self.unknowns(&found);
             let position = |hit: &search::Hit| all.iter().position(|a| std::ptr::eq(a, hit.app));
             return (found.hits.iter().filter_map(position).collect(), unknown);
@@ -1505,6 +1491,7 @@ impl Rustyard {
                 .section(&self.section)
                 .map_or_else(|| t.beyond_title().to_string(), |s| s.language.clone()),
             Page::Apps => t.sidebar_my_apps().to_string(),
+            Page::Basket => t.basket_title().to_string(),
             Page::Oxidize => self.oxidize_label().to_string(),
             Page::Settings => t.sidebar_settings().to_string(),
             Page::Port => t.port_title().to_string(),
@@ -1529,7 +1516,7 @@ impl Rustyard {
         )
         .gap(6);
         let mut trail = row![back].spacing(12).align_y(Alignment::Center);
-        if let Some(app) = self.index.app(id) {
+        if let Some(app) = self.detail_entry(id) {
             let mut path = row![].spacing(8).align_y(Alignment::Center);
             if let Some(section) = self.index.section(&section_id(app.language())) {
                 path = path
@@ -1550,7 +1537,13 @@ impl Rustyard {
                     )
                     .push(faint(t, "/").size(14));
             }
-            trail = trail.push(path.push(muted(t, app.manifest.name.clone()).size(14)));
+            trail = trail.push(
+                path.push(
+                    muted(t, app.manifest.name.clone())
+                        .size(14)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                ),
+            );
         }
         Some(
             container(container(trail).width(FILL).max_width(PAGE_WIDTH))
@@ -1654,6 +1647,9 @@ impl Rustyard {
                 );
             }
         }
+        if let Some((label, action)) = self.basket_action(app) {
+            out.push(wide(t, label, style::secondary).on_press(action).into());
+        }
         if let Some(h) = &app.meta.homepage {
             out.push(
                 wide(t, t.apps_go_to_website(), style::secondary)
@@ -1664,12 +1660,22 @@ impl Rustyard {
         out
     }
 
+    fn detail_entry(&self, id: &str) -> Option<&App> {
+        #[cfg(test)]
+        if let Some(draft) = self.local_manifest.as_deref().filter(|app| app.id() == id) {
+            return Some(draft);
+        }
+        self.index.app(id)
+    }
+
     pub(super) fn detail_view(&self, id: &str) -> Element<'_, Message> {
         let t = self.t();
         let locale = self.locale();
-        let Some(app) = self.index.app(id) else {
+        let Some(app) = self.detail_entry(id) else {
             return muted(t, t.apps_no_longer_in_registry()).into();
         };
+        #[cfg(test)]
+        let draft = self.local_manifest.as_deref().is_some_and(|entry| entry.id() == id);
         let receipt = self.receipt(id);
 
         let mut chips = row![].spacing(6).align_y(Alignment::Center);
@@ -1708,11 +1714,14 @@ impl Rustyard {
             text(app.manifest.name.clone())
                 .size(40)
                 .font(t.semibold_font())
+                .wrapping(text::Wrapping::WordOrGlyph)
                 .line_height(1.1)
                 .style(|t: &Theme| text::Style {
                     color: Some(style::heading(t)),
                 }),
-            muted(t, app.description()).size(16),
+            muted(t, app.description())
+                .size(16)
+                .wrapping(text::Wrapping::WordOrGlyph),
             chips.wrap().vertical_spacing(6),
         ]
         .spacing(8)
@@ -1745,7 +1754,10 @@ impl Rustyard {
             for p in &g.points {
                 known = known.push(notice_text(t, format!("\u{2022} {}", p.sentence())));
             }
-            notices.push(notice(known.push(muted(t, g.from()).size(13)), Tone::Neutral));
+            let origin = Some(muted(t, g.from()).size(13));
+            #[cfg(test)]
+            let origin = origin.filter(|_| !draft);
+            notices.push(notice(known.push(origin), Tone::Neutral));
         }
         for fix in app.fixes() {
             notices.push(notice(
@@ -1863,6 +1875,19 @@ impl Rustyard {
         } else {
             (self.callout(app), Some(replaces))
         };
+        let notices = (!notices.is_empty()).then(|| Column::with_children(notices).spacing(10));
+        #[cfg(test)]
+        if draft {
+            return column![
+                header,
+                self.action_card(app, self.manifest_summary(app)),
+                notices,
+                answer,
+                replaces,
+            ]
+            .spacing(24)
+            .into();
+        }
         let main = column![replaces, features(t, &self.index, app), installs]
             .spacing(28)
             .width(FILL);
@@ -1882,7 +1907,7 @@ impl Rustyard {
         column![
             header,
             actions,
-            (!notices.is_empty()).then(|| Column::with_children(notices).spacing(10)),
+            notices,
             answer,
             self.stats(app, stack_columns),
             body,
@@ -2209,7 +2234,7 @@ impl Rustyard {
                         ));
                         c = c.push(line(t.apps_tech_source(), url));
                     }
-                    Action::Package { .. } => {
+                    Action::Package { .. } | Action::Build(_) => {
                         c = c.push(line(t.apps_tech_command(), &p.command().unwrap_or_default()));
                     }
                 }
@@ -2356,8 +2381,11 @@ mod tests {
         app.query = "editor".into();
         *app.searched.borrow_mut() = Some(Searched {
             query: app.query.clone(),
+            interpretation: None,
             need: Vec::new(),
             include_unknown: false,
+            support: search::Support::Any,
+            os: app.host.platform.os,
             index: Arc::downgrade(&app.index),
             hits: vec![(cli, None), (desktop, None)],
             also: Vec::new(),
@@ -2458,6 +2486,52 @@ mod tests {
 
     fn default_line() -> f32 {
         columns(page_width(chrome::settings(None).size.width)).1 - 44.0
+    }
+
+    #[test]
+    fn what_stands_beside_the_install_button_fits_in_every_language() {
+        let dir = std::env::temp_dir().join(format!("rustyard-card-foot-{}", std::process::id()));
+        let mut app = Rustyard::boot_in(Paths::under(dir)).0;
+        let renderer = software_renderer();
+        let width = columns(page_width(1180.0)).1;
+        for language in LanguageChoice::ALL {
+            app.config.language = language;
+            let t = app.t();
+            for item in app.popular() {
+                let drawn = |room: f32| {
+                    let size = Size::new(room, 400.0);
+                    let (_, shop) = lay_out(app.shop_card(item), size, &renderer);
+                    let (_, card) = lay_out(app.card(item, None, room), size, &renderer);
+                    let of = |labels: &[(String, Rectangle)], text: &str| {
+                        labels.iter().find(|(label, _)| label == text).unwrap().1.width
+                    };
+                    let category = item.manifest.category.as_deref().map(|c| of(&shop, &t.category(c)));
+                    (
+                        category,
+                        of(&card, &t.apps_rust_pct(item.meta.rust_percent, item.language())),
+                    )
+                };
+                assert_eq!(drawn(width), drawn(900.0), "{} in {language:?}", item.id());
+            }
+        }
+    }
+
+    #[test]
+    fn search_descriptions_fit_beside_the_basket_button() {
+        let dir = std::env::temp_dir().join(format!("rustyard-basket-width-{}", std::process::id()));
+        let app = Rustyard::boot_in(Paths::under(dir)).0;
+        let renderer = software_renderer();
+        let mut item = app.index.app("ripgrep").unwrap().clone();
+        item.manifest.description = Some("Wide words WWW WWW ".repeat(9));
+        assert!(app.basket_action(&item).is_some());
+        for width in [530.0, 560.0, 780.0] {
+            let (_, labels) = lay_out(app.result_row(&item, None), Size::new(width, 400.0), &renderer);
+            let (shown, bounds) = labels.iter().find(|(t, _)| t.starts_with("Wide")).unwrap();
+            let (count, drawn) = lines(shown, 13.5, text::LineHeight::default(), f32::INFINITY);
+            assert!(shown.ends_with('…'));
+            assert_eq!(count, 1.0);
+            assert!(drawn <= bounds.width + 0.5, "{shown} needs {drawn} in {bounds:?}");
+        }
     }
 
     #[test]

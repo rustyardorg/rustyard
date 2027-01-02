@@ -10,8 +10,11 @@ pub fn bin_on_path(paths: &Paths) -> bool {
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().trim_end_matches(['/', '\\']).to_lowercase();
-    if cfg!(windows) { norm(a) == norm(b) } else { a == b }
+    if cfg!(windows) {
+        same_entry(&a.to_string_lossy(), &b.to_string_lossy())
+    } else {
+        a == b
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -287,7 +290,7 @@ fn escaped_in_double_quotes(s: &str) -> String {
 
 // EXTERNAL: Windows ignores case and a trailing `\` in PATH entries.
 fn same_entry(entry: &str, dir: &str) -> bool {
-    let norm = |s: &str| s.trim_end_matches(['\\', '/']).to_lowercase();
+    let norm = |s: &str| s.trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
     !entry.is_empty() && norm(entry) == norm(dir)
 }
 
@@ -509,6 +512,26 @@ mod tests {
     #[test]
     fn adds_nothing_when_already_there_in_any_case() {
         assert_eq!(with_dir("C:\\a;c:\\BIN", "C:\\bin").unwrap(), None);
+    }
+
+    #[test]
+    fn matches_mixed_windows_separators_without_changing_other_entries() {
+        let path = r"C:/tools;c:/My Apps\bin/;D:\keep";
+        let dir = r"C:\My Apps\bin";
+        assert_eq!(with_dir(path, dir).unwrap(), None);
+        assert_eq!(super::without_dir(path, dir).as_deref(), Some(r"C:/tools;D:\keep"));
+        assert_eq!(super::without_dir(path, r"C:\My Apps\bin2"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn mixed_separators_identify_the_same_bin_directory() {
+        use std::path::Path;
+
+        assert!(super::same_dir(
+            Path::new(r"C:/My Apps/bin"),
+            Path::new(r"C:\My Apps\bin")
+        ));
     }
 
     #[test]

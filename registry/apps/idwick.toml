@@ -1,0 +1,4 @@
+name = "idwick"
+repository = "https://github.com/NvcLab/idwick"
+category = "server"
+keywords = ["sso", "authentication", "login", "openid", "2fa", "forward-auth"]

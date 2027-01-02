@@ -1,4 +1,6 @@
+pub mod activity;
 mod ahead;
+mod build;
 #[cfg(test)]
 mod finish_tests;
 mod keep;
@@ -19,6 +21,7 @@ mod tests;
 mod unattended_tests;
 
 pub use ahead::fetch_ahead;
+pub use build::SourceCode;
 use keep::{keep_added_files, list_installed};
 pub use launch::launch;
 use launch::open_installer;
@@ -45,7 +48,7 @@ use crate::pkgmgr::{CommandLine, CopyError, Manager, Task, TimedOut, which};
 use crate::platform::{Os, Platform};
 use crate::policy::Block;
 use crate::receipts::{self, InstalledBy, Method, Receipt, Verification};
-use crate::registry::{App, Index};
+use crate::registry::{App, Index, SourceBuild};
 use crate::{Error, Result, bail, io_at, net, start_menu, version};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -328,8 +331,10 @@ pub fn execute(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed> {
     tidy(paths);
-    let download = fetch(plan, paths, progress)?;
-    complete(plan, app, host, paths, download, console, progress)
+    let download = fetch(plan, paths, progress);
+    activity::after_fetch(paths, plan, false, download, |d| {
+        complete(plan, app, host, paths, d, console, progress)
+    })
 }
 
 /// Verify what [`fetch`] downloaded for `plan` and put it in place, or let the
@@ -508,6 +513,26 @@ pub fn complete(
                 _ => bail!("unsupported format"),
             }
         }
+        Action::Build(source) => {
+            let stage = stage(paths, &plan.id)?;
+            let (content, files) = source.build(app, host.platform.os, &stage.0, |cmd| {
+                progress(Progress::Run(source.command_text()));
+                run_manager(cmd, console, paths, progress)
+            })?;
+            progress(Progress::Install);
+            _turn = take_turn(paths);
+            place(
+                app,
+                host,
+                paths,
+                &content,
+                &files,
+                Receipt {
+                    source: source.origin(),
+                    ..base
+                },
+            )?
+        }
     };
     let mut done = finish(paths, receipt, app)?;
     done.still_running = running.and_then(|r| r.still(&done.receipt));
@@ -572,6 +597,12 @@ pub fn uninstall(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Remova
 
 /// [`uninstall`] without [`give_back_names`].
 pub fn remove(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Removal> {
+    let result = remove_files(r, paths, interactive);
+    activity::removed(paths, r, &result);
+    result
+}
+
+fn remove_files(r: &Receipt, paths: &Paths, interactive: bool) -> Result<Removal> {
     let mut out = Removal::default();
     match &r.method {
         Method::Package { manager, package, .. } => {

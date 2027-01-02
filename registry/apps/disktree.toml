@@ -1,0 +1,18 @@
+name = "disktree"
+repository = "https://github.com/tobi/disktree"
+description = "A treemap of what fills a disk: walk into folders with the keyboard or mouse, mark what should go, review the list and remove it."
+category = "system"
+gui = true
+keywords = ["disk usage", "disk space", "free space", "storage", "cleanup", "large files", "omarchy"]
+
+[install.windows]
+type = "exe"
+asset_pattern = "disktree-*-windows-setup.exe"
+
+[install.macos]
+type = "zip"
+asset_pattern = "disktree-*-macos.zip"
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "disktree-*-linux.tar.gz"

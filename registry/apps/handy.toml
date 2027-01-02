@@ -1,0 +1,26 @@
+name = "Handy"
+repository = "https://github.com/cjpais/Handy"
+description = "Press a shortcut, speak, and your words are typed into any text field. Speech is transcribed offline on your computer with Whisper or Parakeet models."
+category = "productivity"
+alternatives_to = [
+  { name = "wispr-flow", relation = "partial", notes = "Push-to-talk dictation into any text field, transcribed on your computer with Whisper or Parakeet models, with a dictionary and a transcript history. Missing: Wispr Flow's sync between devices and its mobile apps. On Linux with Wayland it needs a helper such as wtype, and the shortcut is set in the desktop's own settings. Keep Wispr Flow if you dictate on your phone. Compared from Handy's own documentation, not by running both.", compared_on = "windows", checked = "2026-12-31" },
+]
+icon = "https://raw.githubusercontent.com/cjpais/Handy/HEAD/src-tauri/icons/128x128@2x.png"
+gui = true
+keywords = ["dictation", "voice typing", "speech to text", "stt", "transcription", "accessibility", "push to talk"]
+
+[packages]
+winget = "cjpais.Handy"
+homebrew-cask = "handy"
+
+[install.windows]
+type = "exe"
+asset_pattern = "Handy_*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Handy_*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Handy_*.AppImage"
