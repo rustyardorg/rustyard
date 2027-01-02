@@ -1,4 +1,6 @@
-use rustyard_core::assets::{self, Filter, Resolution};
+use super::report::{Reason, asset_name};
+use super::resolve::Failure;
+use rustyard_core::assets::{self, Ambiguity, Filter, Resolution};
 use rustyard_core::github;
 use rustyard_core::manifest::{Manifest, Source};
 use rustyard_core::pkgmgr::Manager;
@@ -36,7 +38,7 @@ fn distro_package(assets: &[assets::Asset], target: Platform, filter: Filter) ->
         .reduce(|a, b| format!("{a}, {b}"))
 }
 
-pub(super) fn files(m: &Manifest, release: Option<&github::Release>) -> Result<Files, String> {
+pub(super) fn files(m: &Manifest, release: Option<&github::Release>) -> Result<Files, Failure> {
     let mut lines = Vec::new();
     let all_assets = release.map(|r| r.assets()).unwrap_or_default();
 
@@ -97,18 +99,32 @@ pub(super) fn files(m: &Manifest, release: Option<&github::Release>) -> Result<F
                         },
                         _ => Filter::default(),
                     };
-                    match assets::resolve(&assets_kept, *target, filter) {
+                    let (result, ambiguity) = assets::resolve_with_ambiguity(&assets_kept, *target, filter);
+                    match result {
                         Resolution::Selected { asset, emulated, .. } => {
                             ok = true;
                             format!("{target}: {}{}", asset.name, if emulated { " (emulated)" } else { "" })
                         }
                         Resolution::Ambiguous(c) => {
-                            return Err(format!(
+                            let message = format!(
                                 "{}: ambiguous on {target}: {} — add an asset_pattern under [install.{}]",
                                 m.id,
                                 c.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "),
                                 os.key()
-                            ));
+                            );
+                            let mut assets: Vec<_> = c.iter().map(|a| asset_name(&a.name)).collect();
+                            assets.sort();
+                            let target = target.key();
+                            let reason = match ambiguity {
+                                Some(Ambiguity::ArchitectureUnknown) => Reason::ArchitectureUnknown { target, assets },
+                                Some(Ambiguity::EqualCandidates) => Reason::EqualCandidates { target, assets },
+                                None => Reason::ResolutionFailed,
+                            };
+                            return Err(Failure {
+                                message,
+                                reason,
+                                version: release.map(|r| r.tag_name.clone()),
+                            });
                         }
                         Resolution::NoMatch(_) => match distro_package(&assets_kept, *target, filter) {
                             Some(line) => {
@@ -242,6 +258,36 @@ mod tests {
 
         let sums = app("v1", None, None, &[(TAR, ""), ("SHA256SUMS", "")]);
         assert!(checksum_gaps(&sums).is_empty());
+    }
+
+    #[test]
+    fn two_matching_files_are_distinct_from_two_unknown_architectures() {
+        let m = new_project(&[]).manifest;
+        let reason = |names: [&str; 2]| {
+            let mut r = crate::test_support::release("v1", OLD);
+            let file = r.assets.pop().unwrap();
+            r.assets = names
+                .map(|name| github::ReleaseAsset {
+                    name: name.into(),
+                    ..file.clone()
+                })
+                .into();
+            files(&m, Some(&r)).err().unwrap().reason
+        };
+        assert_eq!(
+            reason(["B.dmg", "A.dmg"]),
+            Reason::ArchitectureUnknown {
+                target: "macos-x86_64".into(),
+                assets: vec!["A.dmg".into(), "B.dmg".into()]
+            }
+        );
+        assert_eq!(
+            reason(["B-x64.dmg", "A-x64.dmg"]),
+            Reason::EqualCandidates {
+                target: "macos-x86_64".into(),
+                assets: vec!["A-x64.dmg".into(), "B-x64.dmg".into()]
+            }
+        );
     }
 
     #[test]

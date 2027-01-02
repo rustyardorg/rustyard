@@ -1,4 +1,5 @@
-use super::resolve::Resolved;
+use super::report::{Reason, asset_name, digest};
+use super::resolve::{Failure, Resolved};
 use rustyard_core::assets;
 use rustyard_core::policy::Policy;
 use rustyard_core::registry::App;
@@ -7,7 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Verdict {
-    pub(super) hold: Vec<String>,
+    pub(super) hold: Vec<(Reason, String)>,
     pub(super) warn: Vec<String>,
 }
 
@@ -19,19 +20,31 @@ pub(super) fn compare(prev: &App, fresh: &App, policy: &Policy) -> Verdict {
         && a != b
         && !policy.accepts_repo(id, b)
     {
-        v.hold.push(format!(
-            "the repository's GitHub id changed from {a} to {b}: it was deleted and re-created, \
+        v.hold.push((
+            Reason::RepositoryChanged {
+                previous: a,
+                candidate: b,
+            },
+            format!(
+                "the repository's GitHub id changed from {a} to {b}: it was deleted and re-created, \
              or the manifest now points to another repository. If that is expected, add \
              `[[accept]] app = \"{id}\" repo_id = {b}` to security.toml"
+            ),
         ));
     }
     if let (Some(a), Some(b)) = (p.owner_id, f.owner_id)
         && a != b
         && !policy.accepts_owner(id, b)
     {
-        v.hold.push(format!(
-            "the repository moved to another owner (GitHub owner id {a} to {b}). If that is expected, \
+        v.hold.push((
+            Reason::OwnerChanged {
+                previous: a,
+                candidate: b,
+            },
+            format!(
+                "the repository moved to another owner (GitHub owner id {a} to {b}). If that is expected, \
              add `[[accept]] app = \"{id}\" owner_id = {b}` to security.toml"
+            ),
         ));
     }
     let version = f.latest_version.as_deref().unwrap_or("the release");
@@ -49,11 +62,18 @@ pub(super) fn compare(prev: &App, fresh: &App, policy: &Policy) -> Verdict {
                 if policy.accepts_sha256(id, hex) {
                     continue;
                 }
-                v.hold.push(format!(
-                    "{version}: the file {} was replaced after it was released ({x} became {y}). \
+                v.hold.push((
+                    Reason::FileReplaced {
+                        asset: asset_name(&fa.name),
+                        previous_digest: pa.digest.as_deref().and_then(digest),
+                        candidate_digest: digest(y),
+                    },
+                    format!(
+                        "{version}: the file {} was replaced after it was released ({x} became {y}). \
                      If the new file is the publisher's own, add \
                      `[[accept]] app = \"{id}\" sha256 = [\"{hex}\"]` to security.toml",
-                    fa.name
+                        fa.name
+                    ),
                 ));
             }
         }
@@ -107,19 +127,34 @@ pub(super) fn release_blocked(app: &App, policy: &Policy) -> bool {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Alerts(pub(super) BTreeMap<String, Vec<String>>);
+pub(super) struct Alerts(pub(super) BTreeMap<String, Entry>);
+
+#[derive(Debug, Default)]
+pub(super) struct Entry {
+    pub(super) lines: Vec<String>,
+    pub(super) candidate_version: Option<String>,
+    pub(super) reasons: Vec<Reason>,
+}
 
 impl Alerts {
-    pub(super) fn add(&mut self, id: &str, line: String) {
+    pub(super) fn record(&mut self, id: &str, version: Option<&str>, reason: Reason, line: String) {
+        let entry = self.add(id, line);
+        entry.candidate_version = version.map(str::to_string);
+        entry.reasons.push(reason);
+    }
+
+    pub(super) fn add(&mut self, id: &str, line: String) -> &mut Entry {
         println!("{id}: {line}");
-        self.0.entry(id.to_string()).or_default().push(line);
+        let entry = self.0.entry(id.to_string()).or_default();
+        entry.lines.push(line);
+        entry
     }
 
     pub(super) fn markdown(&self) -> String {
         self.0
             .iter()
-            .map(|(id, lines)| {
-                let items: String = lines.iter().map(|l| format!("- {l}\n")).collect();
+            .map(|(id, entry)| {
+                let items: String = entry.lines.iter().map(|l| format!("- {l}\n")).collect();
                 format!("### {id}\n\n{items}\n")
             })
             .collect()
@@ -154,8 +189,8 @@ pub(super) fn reconcile(
         }
         let prev_version = prev.meta.latest_version.as_deref().unwrap_or("its previous entry");
         if !verdict.hold.is_empty() {
-            for h in verdict.hold {
-                alerts.add(&id, format!("Held: {h}"));
+            for (reason, h) in verdict.hold {
+                alerts.record(&id, r.app.meta.latest_version.as_deref(), reason, format!("Held: {h}"));
             }
             if prev_ok {
                 alerts.add(
@@ -164,10 +199,11 @@ pub(super) fn reconcile(
                 );
                 apps.push(with_repo_facts(prev, &r.app));
             } else {
-                alerts.add(
+                let entry = alerts.add(
                     &id,
                     format!("Left out: {prev_version} is blocked, so there is nothing safe to offer."),
                 );
+                entry.reasons.push(Reason::PreviousBlocked);
             }
             continue;
         }
@@ -203,17 +239,22 @@ pub(super) fn reconcile(
 const MAX_FAILED: usize = 10;
 
 pub(super) fn keep_failed(
-    failed: Vec<(String, String)>,
+    failed: Vec<(String, Failure)>,
     before: &BTreeMap<String, App>,
     policy: &Policy,
     alerts: &mut Alerts,
 ) -> Result<Vec<App>, Vec<String>> {
     if failed.len() > MAX_FAILED {
-        return Err(failed.into_iter().map(|(_, why)| why).collect());
+        return Err(failed.into_iter().map(|(_, why)| why.message).collect());
     }
     let mut kept = Vec::new();
     for (id, why) in failed {
-        alerts.add(&id, format!("Not looked up: {why}"));
+        alerts.record(
+            &id,
+            why.version.as_deref(),
+            why.reason,
+            format!("Not looked up: {}", why.message),
+        );
         match before.get(&id).filter(|prev| !release_blocked(prev, policy)) {
             Some(prev) => {
                 let version = prev.meta.latest_version.as_deref().unwrap_or("its previous entry");
@@ -223,7 +264,12 @@ pub(super) fn keep_failed(
                 );
                 kept.push(prev.clone());
             }
-            None => alerts.add(&id, "Left out: there is no previous entry to keep.".into()),
+            None => {
+                let entry = alerts.add(&id, "Left out: there is no previous entry to keep.".into());
+                if before.contains_key(&id) {
+                    entry.reasons.push(Reason::PreviousBlocked);
+                }
+            }
         }
     }
     Ok(kept)
@@ -242,7 +288,7 @@ mod tests {
         let fresh = app("v2", Some(2), Some(9), &[]);
         let v = compare(&prev, &fresh, &Policy::default());
         assert_eq!(v.hold.len(), 1, "{v:?}");
-        assert!(v.hold[0].contains("repo_id = 2"), "{v:?}");
+        assert!(v.hold[0].1.contains("repo_id = 2"), "{v:?}");
         let accepted = Policy::parse("[[accept]]\napp = \"tool\"\nrepo_id = 2\n").unwrap();
         assert_eq!(compare(&prev, &fresh, &accepted), Verdict::default());
     }
@@ -266,7 +312,7 @@ mod tests {
         assert_eq!(compare(&prev, &same, &Policy::default()), Verdict::default());
         let held = compare(&prev, &swapped, &Policy::default()).hold;
         assert_eq!(held.len(), 1);
-        assert!(held[0].contains(&format!("sha256 = [\"{new}\"]")), "{held:?}");
+        assert!(held[0].1.contains(&format!("sha256 = [\"{new}\"]")), "{held:?}");
         assert_eq!(compare(&prev, &next, &Policy::default()), Verdict::default());
         let accepted = Policy::parse(&format!("[[accept]]\napp = \"tool\"\nsha256 = [\"{new}\"]\n")).unwrap();
         assert_eq!(compare(&prev, &swapped, &accepted), Verdict::default());
@@ -379,6 +425,33 @@ mod tests {
     }
 
     #[test]
+    fn a_hold_records_all_changes_in_the_existing_issue_format() {
+        let prev = app("v1", Some(1), Some(9), &[(TAR, "sha256:aa")]);
+        let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
+        let mut alerts = Alerts::default();
+        let apps = reconcile(
+            vec![resolved(app("v1", Some(1), Some(10), &[(TAR, "sha256:bb")]))],
+            &before,
+            &Policy::default(),
+            &mut alerts,
+        );
+        assert_eq!(apps, [prev]);
+        assert_eq!(alerts.0["tool"].reasons.len(), 2);
+        assert_eq!(
+            alerts.markdown(),
+            format!(
+                "### tool\n\n\
+                 - Held: the repository moved to another owner (GitHub owner id 9 to 10). If that is expected, \
+                 add `[[accept]] app = \"tool\" owner_id = 10` to security.toml\n\
+                 - Held: v1: the file {TAR} was replaced after it was released (sha256:aa became sha256:bb). \
+                 If the new file is the publisher's own, add \
+                 `[[accept]] app = \"tool\" sha256 = [\"bb\"]` to security.toml\n\
+                 - Rustyard keeps offering v1 until this is resolved.\n\n"
+            )
+        );
+    }
+
+    #[test]
     fn a_hold_keeps_the_previous_entry_and_raises_an_alert() {
         let prev = app("v1", Some(1), Some(9), &[]);
         let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
@@ -403,8 +476,8 @@ mod tests {
         let before = BTreeMap::from([("tool".to_string(), prev.clone())]);
         let mut alerts = Alerts::default();
         let failed = vec![
-            ("tool".to_string(), "tool: not mainly Rust".to_string()),
-            ("fresh".to_string(), "fresh: repository not found".to_string()),
+            ("tool".to_string(), "tool: not mainly Rust".to_string().into()),
+            ("fresh".to_string(), "fresh: repository not found".to_string().into()),
         ];
         let kept = keep_failed(failed, &before, &Policy::default(), &mut alerts).unwrap();
         assert_eq!(kept, [prev]);
@@ -419,7 +492,7 @@ mod tests {
         );
 
         let many: Vec<_> = (0..=MAX_FAILED)
-            .map(|i| (format!("a{i}"), "rate limited".to_string()))
+            .map(|i| (format!("a{i}"), "rate limited".to_string().into()))
             .collect();
         assert!(keep_failed(many, &before, &Policy::default(), &mut Alerts::default()).is_err());
     }
@@ -439,6 +512,7 @@ mod tests {
         );
         assert!(apps.is_empty());
         assert!(alerts.markdown().contains("Left out"));
+        assert!(alerts.0["tool"].reasons.contains(&Reason::PreviousBlocked));
     }
 
     #[test]

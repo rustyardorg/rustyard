@@ -58,6 +58,14 @@ pub enum Share {
     Partial,
 }
 
+#[derive(Debug)]
+pub struct ShareFailure {
+    pub message: String,
+    pub percent: u8,
+    pub minimum: Option<u8>,
+    pub larger_languages: usize,
+}
+
 impl Languages {
     pub fn read(registry: &Path) -> Result<Languages> {
         match std::fs::read_to_string(registry.join(FILE)) {
@@ -181,6 +189,10 @@ impl Language {
     /// second largest language, unless a maintainer confirms its apps.
     /// Otherwise the reason it does not.
     pub fn share(&self, tally: &BTreeMap<String, u64>) -> std::result::Result<(u8, Share), String> {
+        self.measure_share(tally).map_err(|why| why.message)
+    }
+
+    pub fn measure_share(&self, tally: &BTreeMap<String, u64>) -> std::result::Result<(u8, Share), ShareFailure> {
         let name = &self.name;
         let total: u64 = tally.values().sum();
         let own = tally.get(name).copied().unwrap_or(0);
@@ -200,16 +212,21 @@ impl Language {
         };
         match share {
             Some(s) if confirmed || percent >= MIN_PERCENT => Ok((percent, s)),
-            _ => Err(format!(
-                "not mainly {name} ({name} is {percent}% of the code; it must be at least {MIN_PERCENT}% and the largest or second largest language{})",
-                match larger.as_slice() {
-                    [] => String::new(),
-                    l => format!(
-                        "; larger: {}",
-                        l.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
-                    ),
-                }
-            )),
+            _ => Err(ShareFailure {
+                percent,
+                minimum: (!confirmed).then_some(MIN_PERCENT),
+                larger_languages: larger.len(),
+                message: format!(
+                    "not mainly {name} ({name} is {percent}% of the code; it must be at least {MIN_PERCENT}% and the largest or second largest language{})",
+                    match larger.as_slice() {
+                        [] => String::new(),
+                        l => format!(
+                            "; larger: {}",
+                            l.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                        ),
+                    }
+                ),
+            }),
         }
     }
 }

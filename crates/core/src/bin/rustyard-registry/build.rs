@@ -3,7 +3,8 @@ use super::json::write_json;
 use super::new_projects::{SCAN_BUDGET, check_attestations, hold_weaker_releases, leave_out_unscanned_listings};
 use super::new_releases::with_new_releases;
 use super::reconcile::{Alerts, keep_failed, reconcile, release_blocked};
-use super::resolve::resolve_each;
+use super::report::{Reason, Report};
+use super::resolve::{Failure, resolve_each};
 use super::validate::{features, read_languages, validate, without_blocked};
 use super::{advisories, known_points, review, rolling, verified};
 use rustyard_core::good_to_know::Point;
@@ -99,6 +100,7 @@ pub(super) fn attach(dir: &Path, index: &Path, out: &Path) -> Result<(), Vec<Str
 }
 
 pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<(), Vec<String>> {
+    Report::prepare(out, options)?;
     let BuildOptions {
         previous,
         full,
@@ -162,7 +164,14 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
                 true
             }
             Err(e) => {
-                failed.push((id.to_string(), e));
+                failed.push((
+                    id.to_string(),
+                    Failure {
+                        message: e,
+                        reason: Reason::LookupFailed,
+                        version: r.app.meta.latest_version.clone(),
+                    },
+                ));
                 false
             }
         }
@@ -234,7 +243,17 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
         features,
     };
     index.validate().map_err(|e| vec![e.to_string()])?;
-    let json = serde_json::to_string(&index).map_err(|e| vec![e.to_string()])?;
+    write_build(out, &index, &before, alerts, settled)
+}
+
+fn write_build(
+    out: &Path,
+    index: &Index,
+    before: &BTreeMap<String, App>,
+    alerts: Alerts,
+    settled: Option<String>,
+) -> Result<(), Vec<String>> {
+    let json = serde_json::to_string(index).map_err(|e| vec![e.to_string()])?;
     std::fs::write(out, json + "\n").map_err(|e| vec![format!("{}: {e}", out.display())])?;
     println!("wrote {} applications to {}", index.every_app().count(), out.display());
     let alerts_file = out.with_file_name("alerts.md");
@@ -257,7 +276,7 @@ pub(super) fn build(dir: &Path, out: &Path, options: &BuildOptions) -> Result<()
             let _ = std::fs::remove_file(&settled_file);
         }
     }
-    Ok(())
+    Report::from_build(index, before, alerts).write(out)
 }
 
 fn settled(apps: &[App], found: &BTreeMap<String, App>, alerts: &Alerts) -> String {
@@ -293,9 +312,99 @@ fn tests_of(app: &App, compat: Option<&compat::Results>) -> Vec<compat::Report> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{SHA, TAR, app, new_project};
+    use crate::explain::explain;
+    use crate::release_files::files;
+    use crate::report::Outcome;
+    use crate::test_support::{NEW, SHA, TAR, app, new_project, registry, release, snapshot};
     use rustyard_core::platform::{Os, Platform};
     use rustyard_core::registry::{SourceBuild, bundled};
+    use std::fs;
+
+    #[test]
+    fn explain_reads_the_build_decision_and_a_clean_rerun_clears_it() {
+        let dir = registry("explain", &[]);
+        let out = dir.join("index.json");
+        let path = dir.join("alerts.json");
+        let md = dir.join("alerts.md");
+        let settled_file = dir.join("settled.txt");
+        let old = app("v1", None, None, &[]);
+        let before = BTreeMap::from([("tool".into(), old.clone())]);
+        let mut candidate = release("v2", NEW);
+        candidate.assets[0].name = "Sample.dmg".into();
+        candidate.assets[0].browser_download_url = "https://example.com/file?token=private".into();
+        let failure = files(&old.manifest, Some(&candidate)).err().unwrap();
+        let mut alerts = Alerts::default();
+        let apps = keep_failed(vec![("tool".into(), failure)], &before, &Policy::default(), &mut alerts).unwrap();
+        assert_eq!(apps, [old]);
+        let index = snapshot(apps);
+        let list = settled(&index.apps, &before, &alerts);
+        let markdown = alerts.markdown();
+        write_build(&out, &index, &before, alerts, Some(list)).unwrap();
+        assert_eq!(Index::parse(&fs::read(&out).unwrap()).unwrap(), index);
+        assert_eq!(fs::read_to_string(&md).unwrap(), markdown);
+        assert_eq!(fs::read_to_string(&settled_file).unwrap(), "");
+        assert!(!fs::read_to_string(&path).unwrap().contains("private"));
+        let report = path.to_str().unwrap();
+        let text = explain(&["tool", "--report", report]).unwrap();
+        assert!(text.contains("Previous: v1\nCandidate: v2\nOffered: v1 (kept previous)"));
+        assert!(text.contains("No architecture stated for macos-x86_64: Sample.dmg"));
+        let json = explain(&["tool", "--json", "--report", report]).unwrap();
+        let result: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(result["generated_at"], index.generated_at);
+        assert_eq!(result["alert"]["reasons"][0]["kind"], "architecture_unknown");
+
+        write_build(&out, &index, &before, Alerts::default(), None).unwrap();
+        assert!(!md.exists() && !settled_file.exists());
+        let empty: Report = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(empty.alerts.is_empty());
+        let options = crate::build_options(&[]).unwrap();
+        assert!(build(&dir.join("missing"), &out, &options).is_err());
+        assert!(!path.exists());
+        fs::create_dir(&path).unwrap();
+        assert!(write_build(&out, &index, &before, Alerts::default(), None).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_report_follows_the_final_index_and_includes_only_recorded_alerts() {
+        let a = app("v1", None, None, &[]);
+        let mut other = a.clone();
+        other.manifest.id = "other".into();
+        let before = BTreeMap::from([("tool".into(), a), ("other".into(), other.clone())]);
+        let blocked =
+            Policy::parse("[[block]]\napp = \"tool\"\nversions = [\"v1\"]\nreason = \"x\"\ndate = \"2026-12-17\"\n")
+                .unwrap();
+        let run = |order: [&str; 3]| {
+            let failed = order.map(|id| {
+                (
+                    id.to_string(),
+                    Failure {
+                        message: "private response and local path".into(),
+                        reason: Reason::LookupFailed,
+                        version: None,
+                    },
+                )
+            });
+            let mut alerts = Alerts::default();
+            let apps = keep_failed(failed.into(), &before, &blocked, &mut alerts).unwrap();
+            assert_eq!(apps, [other.clone()]);
+            let ids: Vec<_> = alerts.0.keys().cloned().collect();
+            let report = Report::from_build(&snapshot(apps), &before, alerts);
+            assert_eq!(ids, report.alerts.iter().map(|a| a.id.clone()).collect::<Vec<_>>());
+            assert_eq!(report.alerts[0].previous_version, None);
+            assert_eq!(report.alerts[0].reasons, [Reason::LookupFailed]);
+            assert_eq!(report.alerts[0].outcome, Outcome::LeftOut);
+            assert_eq!(report.alerts[1].outcome, Outcome::KeptPrevious);
+            assert_eq!(report.alerts[2].previous_version.as_deref(), Some("v1"));
+            assert_eq!(report.alerts[2].outcome, Outcome::LeftOut);
+            assert!(report.alerts[2].offered_version.is_none());
+            assert!(report.alerts[2].reasons.contains(&Reason::PreviousBlocked));
+            let json = serde_json::to_string(&report).unwrap();
+            assert!(!json.contains("private"));
+            json
+        };
+        assert_eq!(run(["tool", "other", "first"]), run(["first", "tool", "other"]));
+    }
 
     #[test]
     fn only_changed_manifests_are_looked_up() {

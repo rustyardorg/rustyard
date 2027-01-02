@@ -1,8 +1,9 @@
 use super::icon;
 use super::release_files::{Files, files};
+use super::report::Reason;
 use super::source_build;
 use super::validate::{read_languages, select, validate, without_blocked};
-use rustyard_core::languages::{Languages, Share};
+use rustyard_core::languages::{Language, Languages, Share};
 use rustyard_core::manifest::{Kind, Manifest, is_valid_icon};
 use rustyard_core::policy::{Policy, established, large, now_secs};
 use rustyard_core::registry::{App, Meta};
@@ -11,11 +12,54 @@ use rustyard_core::{funding, github, net, parallel, version, virustotal};
 use std::path::Path;
 
 pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Result<Option<Resolved>, String> {
-    let (owner, repo) = m.github().ok_or("not a GitHub repository")?;
-    let at = |e: rustyard_core::Error| format!("{}: {e}", m.id);
+    resolve_one(m, languages, policy).map_err(|why| why.message)
+}
+
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) message: String,
+    pub(super) reason: Reason,
+    pub(super) version: Option<String>,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            reason: Reason::ResolutionFailed,
+            version: None,
+        }
+    }
+}
+
+fn language_share(
+    id: &str,
+    language: &Language,
+    tally: &std::collections::BTreeMap<String, u64>,
+) -> Result<(u8, Share), Failure> {
+    language.measure_share(tally).map_err(|e| Failure {
+        message: format!("{id}: {}", e.message),
+        reason: Reason::LanguageCheck {
+            language: language.name.clone(),
+            percent: e.percent,
+            minimum: e.minimum,
+            larger_languages: e.larger_languages,
+        },
+        version: None,
+    })
+}
+
+fn resolve_one(m: Manifest, languages: &Languages, policy: &Policy) -> Result<Option<Resolved>, Failure> {
+    let (owner, repo) = m.github().ok_or_else(|| "not a GitHub repository".to_string())?;
+    let lookup = |message| Failure {
+        message,
+        reason: Reason::LookupFailed,
+        version: None,
+    };
+    let at = |e: rustyard_core::Error| lookup(format!("{}: {e}", m.id));
     let info = github::repo(owner, repo)
         .map_err(at)?
-        .ok_or_else(|| format!("{}: repository not found", m.id))?;
+        .ok_or_else(|| lookup(format!("{}: repository not found", m.id)))?;
     let mut report = Vec::new();
     let mut warn = Vec::new();
     let root = || github::root_names(owner, repo).map_err(|e| e.to_string());
@@ -38,9 +82,7 @@ pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Res
     } else {
         Vec::new()
     };
-    let (rust_percent, share) = language
-        .share(&language.tally(langs, &sources))
-        .map_err(|e| format!("{}: {e}", m.id))?;
+    let (rust_percent, share) = language_share(&m.id, language, &language.tally(langs, &sources))?;
     if share == Share::Partial {
         report.push(format!(
             "partly {0}: another language is larger than {0}, so Oxidize will not suggest it",
@@ -82,8 +124,8 @@ pub(super) fn enrich(m: Manifest, languages: &Languages, policy: &Policy) -> Res
     let large_repo = large(info.stargazers_count, info.created_at.as_deref(), now_secs());
     report.push(if settled { "established" } else { "new project" }.into());
     let latest = github::latest_release(owner, repo).map_err(at)?;
-    let recent = || github::recent_releases(owner, repo).map_err(at);
-    let picked = pick_release(&m.id, latest, recent, policy, &mut report)?;
+    let recent = || github::recent_releases(owner, repo).map_err(|e| at(e).message);
+    let picked = pick_release(&m.id, latest, recent, policy, &mut report).map_err(lookup)?;
     if picked.all_blocked {
         println!("{}: left out: every recent release is blocked", m.id);
         return Ok(None);
@@ -349,7 +391,7 @@ fn resolve(manifests: Vec<Manifest>, languages: &Languages, policy: &Policy) -> 
     if failed.is_empty() {
         Ok(resolved)
     } else {
-        Err(failed.into_iter().map(|(_, why)| why).collect())
+        Err(failed.into_iter().map(|(_, why)| why.message).collect())
     }
 }
 
@@ -357,12 +399,12 @@ pub(super) fn resolve_each(
     manifests: Vec<Manifest>,
     languages: &Languages,
     policy: &Policy,
-) -> (Vec<Resolved>, Vec<(String, String)>) {
-    let results = parallel::map(&manifests, 8, |m| enrich(m.clone(), languages, policy));
+) -> (Vec<Resolved>, Vec<(String, Failure)>) {
+    let results = parallel::map(&manifests, 8, |m| resolve_one(m.clone(), languages, policy));
     let mut resolved = Vec::new();
     let mut failed = Vec::new();
     for (Manifest { id, .. }, r) in manifests.into_iter().zip(results) {
-        match r.unwrap_or_else(|_| Err("worker panicked".into())) {
+        match r.unwrap_or_else(|_| Err("worker panicked".to_string().into())) {
             Ok(Some(r)) => {
                 let app = &r.app;
                 println!(
@@ -383,7 +425,11 @@ pub(super) fn resolve_each(
                 if app.meta.platforms.is_empty() && app.manifest.kind == Kind::Application {
                     failed.push((
                         id,
-                        format!("{}: no installation method on any platform", app.manifest.id),
+                        Failure {
+                            message: format!("{}: no installation method on any platform", app.manifest.id),
+                            reason: Reason::NoInstallMethod,
+                            version: app.meta.latest_version.clone(),
+                        },
                     ));
                     continue;
                 }
@@ -429,6 +475,33 @@ fn is_program_from(json: &str, owner: &str, repo: &str) -> bool {
 mod tests {
     use super::*;
     use crate::test_support::{NEW, OLD, registry, release};
+
+    #[test]
+    fn a_failed_language_check_records_the_measurement_before_any_release_lookup() {
+        let tally = std::collections::BTreeMap::from([("Rust".into(), 29), ("Python".into(), 71)]);
+        let failure = language_share("tool", &Language::default(), &tally).unwrap_err();
+        assert_eq!(failure.version, None);
+        assert_eq!(
+            failure.reason,
+            Reason::LanguageCheck {
+                language: "Rust".into(),
+                percent: 29,
+                minimum: Some(30),
+                larger_languages: 1,
+            }
+        );
+        assert!(failure.message.contains("Rust is 29%"));
+        let tally = std::collections::BTreeMap::from([("Rust".into(), 31), ("C".into(), 33), ("C++".into(), 36)]);
+        let failure = language_share("tool", &Language::default(), &tally).unwrap_err();
+        assert!(matches!(
+            failure.reason,
+            Reason::LanguageCheck {
+                percent: 31,
+                larger_languages: 2,
+                ..
+            }
+        ));
+    }
 
     #[test]
     fn check_still_validates_the_whole_registry() {

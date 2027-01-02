@@ -24,6 +24,45 @@ Everything `validate` does, plus for each application: confirm the repository ex
 
 With `--compat compat.json`, the compatibility tests there that describe each offered release go into the index (see `compat`); without it, tests already in the index are kept while they still describe the offered release.
 
+### `explain`
+
+In [Actions → Registry](https://github.com/rustyardorg/rustyard/actions/workflows/registry.yml), open the successful run that raised the alert. Download its **index** artifact and extract it. Pull request checks do not upload this artifact. Older artifacts without `alerts.json` cannot be explained.
+
+Run these commands in the extracted directory. The tool reads only the local report, by default `./alerts.json`. It needs no checkout, token, GitHub CLI or network access.
+
+```sh
+rustyard-registry explain barograph
+rustyard-registry explain echoclip --json
+```
+
+For example, the test release has a single DMG with no CPU in its name.
+
+```text
+tool at 2027-01-01T10:00:00Z
+Previous: v1
+Candidate: v2
+Offered: v1 (kept previous)
+- No architecture stated for macos-x86_64: Sample.dmg
+  Next: Check the publisher's supported CPUs against the manifest's arches.
+```
+
+To compare two runs, extract each into a separate directory and look up the same ID in both. Even the files under a single tag can change. Running `check` today queries the current release and cannot reconstruct what the earlier build saw.
+
+```sh
+rustyard-registry explain masstin --report ./run-1/alerts.json --json
+rustyard-registry explain masstin --json --report ./run-2/alerts.json
+```
+
+From the source tree, use `cargo run -q -p rustyard-core --bin rustyard-registry -- explain <id> --report <path>`.
+
+Each successful build writes `alerts.json` beside the index. Schema version 1 has `schema_version`, the index's `generated_at` and an `alerts` array. Each entry has an `id`, `previous_version`, `candidate_version`, `offered_version`, an `outcome` (`kept_previous` or `left_out`) and `reasons`. A reason has a `kind` and the facts recorded for it, such as a target and file names or the previous and candidate digests. A missing version or digest appears as `null`. Warnings alone produce no entry. A run with no alerts has an empty array.
+
+`previous_blocked` explains why a previous release could not be kept. A `language_check` records the percentage, the applicable minimum and the number of languages with more code. This check comes before the release lookup, so the candidate can be unknown. An upload or attestation change describes the evidence available to this run. It does not establish who built a file or whether it is safe.
+
+The build clears the old report before looking up apps and writes the new file atomically. If writing fails, the workflow stops before uploading the artifact. The published registry release does not include this report.
+
+`--json` prints one object with the schema version, timestamp, requested ID, `alert`, one entry in `next_checks` per reason and a `message` when `alert` is null. Exit status 0 includes an ID with no recorded alert. This says nothing about whether the app was checked, listed or safe. Invalid arguments and missing, unreadable, malformed or unsupported reports exit with status 1 and write an error to stderr only.
+
 ### `check`
 
 ```

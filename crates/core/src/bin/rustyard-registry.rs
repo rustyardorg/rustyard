@@ -24,6 +24,8 @@ mod audit;
 mod build;
 #[path = "rustyard-registry/claims.rs"]
 mod claims;
+#[path = "rustyard-registry/explain.rs"]
+mod explain;
 #[path = "rustyard-registry/fits_main.rs"]
 mod fits_main;
 #[path = "rustyard-registry/flagged.rs"]
@@ -54,6 +56,8 @@ mod reconcile;
 mod release_files;
 #[path = "rustyard-registry/release_record.rs"]
 mod release_record;
+#[path = "rustyard-registry/report.rs"]
+mod report;
 #[path = "rustyard-registry/resolve.rs"]
 mod resolve;
 #[path = "rustyard-registry/review.rs"]
@@ -84,6 +88,7 @@ fn main() -> ExitCode {
                 "usage: build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json]".into(),
             ]),
         },
+        ["explain", args @ ..] => explain::explain(args).map(|text| println!("{text}")),
         ["checksum-gaps", index] => release_files::report_checksum_gaps(Path::new(index)),
         ["check", dir, ids @ ..] => check(Path::new(dir), ids),
         ["review", dir, out, files @ ..] => review_files(Path::new(dir), Path::new(out), files),
@@ -127,7 +132,7 @@ fn main() -> ExitCode {
         ["scan-files", files @ ..] => scan_own_files(files),
         ["published-file", name, out] => published_file(name, Path::new(out)).map_err(|e| vec![e]),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | checksum-gaps <index.json> | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> <apps> [--auto] [--merge-clean] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-branch> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | objections <pull-request> <head-commit> | scan-files <file>... | published-file <name> <out>"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | explain <id> [--report <path>] [--json] | checksum-gaps <index.json> | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> <apps> [--auto] [--merge-clean] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-branch> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | objections <pull-request> <head-commit> | scan-files <file>... | published-file <name> <out>"
                 .into(),
         ]),
     };

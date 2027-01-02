@@ -129,6 +129,7 @@ jobs:
           # settled.txt only after a full run.
           path: |
             index.json
+            alerts.json
             alerts.md
             settled.txt
 

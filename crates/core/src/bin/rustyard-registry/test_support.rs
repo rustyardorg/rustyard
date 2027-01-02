@@ -1,7 +1,7 @@
 use super::audit::AppReview;
 use super::validate::validate;
 use rustyard_core::manifest::Manifest;
-use rustyard_core::registry::{App, Meta};
+use rustyard_core::registry::{App, Index, Meta, SCHEMA};
 use rustyard_core::{assets, github};
 
 pub(super) fn registry(name: &str, apps: &[(&str, &str)]) -> std::path::PathBuf {
@@ -94,6 +94,20 @@ pub(super) fn app(version: &str, repo_id: Option<u64>, owner_id: Option<u64>, fi
 }
 
 pub(super) const TAR: &str = "tool-x86_64-unknown-linux-gnu.tar.gz";
+
+pub(super) fn snapshot(apps: Vec<App>) -> Index {
+    Index {
+        schema: SCHEMA,
+        generated_at: "2027-01-01T10:00:00Z".into(),
+        apps,
+        sections: vec![],
+        incumbents: vec![],
+        rustyard: None,
+        blocked: vec![],
+        accepted: vec![],
+        features: vec![],
+    }
+}
 
 pub(super) const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 

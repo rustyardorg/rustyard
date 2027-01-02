@@ -306,6 +306,20 @@ pub struct Filter<'a> {
 }
 
 pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) -> Resolution<'a> {
+    resolve_with_ambiguity(assets, platform, filter).0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ambiguity {
+    ArchitectureUnknown,
+    EqualCandidates,
+}
+
+pub fn resolve_with_ambiguity<'a>(
+    assets: &'a [Asset],
+    platform: Platform,
+    filter: Filter<'_>,
+) -> (Resolution<'a>, Option<Ambiguity>) {
     let mut arches = platform.runnable_arches();
     if filter.native_only && platform.arch == Arch::Aarch64 {
         arches = &arches[..1];
@@ -394,22 +408,24 @@ pub fn resolve<'a>(assets: &'a [Asset], platform: Platform, filter: Filter<'_>) 
             .then(a.1.name.len().cmp(&b.1.name.len()))
             .then_with(|| a.1.name.cmp(&b.1.name))
     });
-    match scored.as_slice() {
-        [] if !unstated.is_empty() => Resolution::Ambiguous(unstated),
+    let result = match scored.as_slice() {
+        [] if !unstated.is_empty() => return (Resolution::Ambiguous(unstated), Some(Ambiguity::ArchitectureUnknown)),
         [] => Resolution::NoMatch(format!("no release asset for {platform}")),
-        [(s0, a0, ..), (s1, a1, ..), ..] if s0 == s1 && a0.name.len() == a1.name.len() => Resolution::Ambiguous(
-            scored
+        [(s0, a0, ..), (s1, a1, ..), ..] if s0 == s1 && a0.name.len() == a1.name.len() => {
+            let candidates = scored
                 .iter()
                 .filter(|c| c.0 == *s0 && c.1.name.len() == a0.name.len())
                 .map(|c| c.1)
-                .collect(),
-        ),
+                .collect();
+            return (Resolution::Ambiguous(candidates), Some(Ambiguity::EqualCandidates));
+        }
         [(_, asset, format, emulated), ..] => Resolution::Selected {
             asset,
             format: *format,
             emulated: *emulated,
         },
-    }
+    };
+    (result, None)
 }
 
 fn stem(name: &str) -> Option<&str> {

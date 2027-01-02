@@ -1,6 +1,7 @@
 use super::build::same_manifest;
 use super::reconcile::{Alerts, release_blocked, with_repo_facts};
 use super::release_files::offered_files;
+use super::report::Reason;
 use super::{review, verified};
 use rustyard_core::policy::Policy;
 use rustyard_core::registry::App;
@@ -52,14 +53,21 @@ pub(super) fn hold_weaker_releases(
             continue;
         }
         let old = prev.meta.latest_version.clone().unwrap_or_default();
+        let reason = if was == Provenance::Attested {
+            Reason::AttestationMissing
+        } else {
+            Reason::UploadSourceChanged
+        };
         let (now, was) = (describe(now), describe(was));
         let change = if fresh == old {
             format!("{fresh}'s files are now {now}, but were {was}")
         } else {
             format!("{fresh}'s files were {now}, but {old}'s were {was}")
         };
-        alerts.add(
+        alerts.record(
             app.id(),
+            app.meta.latest_version.as_deref(),
+            reason,
             format!(
                 "Held: {change}. If that is expected, add \
                  `[[accept]] app = \"{}\" version = \"{fresh}\"` to security.toml",
@@ -105,8 +113,10 @@ fn scanned_for_listing(app: &App, vt: &mut dyn review::Scanner, alerts: &mut Ale
     let version = app.meta.latest_version.as_deref().unwrap_or_default();
     let scans = scan_offered(app, vt, budget);
     if !scans.flagged.is_empty() && !scans.only_defender {
-        alerts.add(
+        alerts.record(
             id,
+            app.meta.latest_version.as_deref(),
+            Reason::ScanFlagged,
             format!(
                 "Held: VirusTotal flags {version}'s {}. If that is a mistake, add \
                  `[[accept]] app = \"{id}\" version = \"{version}\"` to security.toml",
@@ -266,6 +276,20 @@ mod tests {
     }
 
     #[test]
+    fn missing_attestations_are_distinct_from_upload_source_changes() {
+        let mut prev = new_project(&[TAR]);
+        prev.meta.attested = vec![SHA.into()];
+        let before = BTreeMap::from([("tool".to_string(), prev)]);
+        let mut fresh = new_project(&[TAR]);
+        fresh.meta.latest_version = Some("v2".into());
+        fresh.meta.uploaded_by_actions = vec![SHA.into()];
+        let mut alerts = Alerts::default();
+        hold_weaker_releases(&mut [fresh], &before, &Policy::default(), &mut alerts);
+        assert_eq!(alerts.0["tool"].reasons, [Reason::AttestationMissing]);
+        assert_eq!(alerts.0["tool"].candidate_version.as_deref(), Some("v2"));
+    }
+
+    #[test]
     fn a_release_uploaded_by_hand_after_one_from_actions_is_held() {
         let mut prev = new_project(&[TAR]);
         prev.meta.uploaded_by_actions = vec![SHA.into()];
@@ -277,7 +301,8 @@ mod tests {
         let mut apps = [fresh.clone()];
         hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut alerts);
         assert_eq!(apps[0].meta.latest_version.as_deref(), Some("v1"));
-        assert!(alerts.0["tool"][0].starts_with("Held: v2's files were uploaded by a person"));
+        assert!(alerts.0["tool"].lines[0].starts_with("Held: v2's files were uploaded by a person"));
+        assert_eq!(alerts.0["tool"].reasons, [Reason::UploadSourceChanged]);
 
         let accepted = Policy::parse("[[accept]]\napp = \"tool\"\nversion = \"v2\"\n").unwrap();
         let mut apps = [fresh.clone()];
@@ -302,7 +327,7 @@ mod tests {
         let mut apps = [fresh];
         hold_weaker_releases(&mut apps, &before, &Policy::default(), &mut alerts);
         assert_eq!(apps[0].meta.assets, prev.meta.assets);
-        assert!(alerts.0["tool"][0].starts_with("Held: v1's files are now uploaded by a person"));
+        assert!(alerts.0["tool"].lines[0].starts_with("Held: v1's files are now uploaded by a person"));
     }
 
     #[test]
@@ -400,7 +425,8 @@ mod tests {
 
         let (listed, alerts) = first_listing(flagged_by(true, 5), &policy, &none);
         assert!(!listed);
-        assert!(alerts.0["tool"][1].starts_with("Left out"), "{:?}", alerts.0);
+        assert!(alerts.0["tool"].lines[1].starts_with("Left out"), "{:?}", alerts.0);
+        assert_eq!(alerts.0["tool"].reasons, [Reason::ScanFlagged]);
 
         let accepted = Policy::parse("[[accept]]\napp = \"tool\"\nversion = \"v2\"\n").unwrap();
         assert!(first_listing(flagged_by(true, 5), &accepted, &none).0);

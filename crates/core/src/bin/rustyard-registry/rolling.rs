@@ -1,4 +1,5 @@
 use super::reconcile::{Alerts, compare};
+use super::report::Reason;
 use super::resolve::Resolved;
 use rustyard_core::github::{self, Job, Run};
 use rustyard_core::policy::{Accept, Policy};
@@ -61,7 +62,12 @@ pub fn accept_rebuilds(
                     ..Accept::default()
                 });
             }
-            Err(why) => alerts.add(id, format!("{tag} is not followed as a rolling release: {why}")),
+            Err(why) => alerts.record(
+                id,
+                Some(tag),
+                Reason::RollingCheckFailed,
+                format!("{tag} is not followed as a rolling release: {why}"),
+            ),
         }
     }
     followed
@@ -293,6 +299,36 @@ mod tests {
 
     fn release(r: &mut Resolved) -> &mut Release {
         r.release.as_mut().unwrap()
+    }
+
+    #[test]
+    fn reports_keep_each_runs_file_digests_even_when_the_tag_does_not_change() {
+        let observe = |new, reverse| {
+            let before = BTreeMap::from([("tool".into(), offered("nightly"))]);
+            let mut fresh = replaced("nightly");
+            fresh.app.meta.assets[0].digest = Some(digest(new));
+            release(&mut fresh).assets[0].digest = Some(digest(new));
+            if reverse {
+                fresh.app.meta.assets.reverse();
+            }
+            let mut alerts = Alerts::default();
+            let apps = reconcile(vec![fresh], &before, &Policy::default(), &mut alerts);
+            let index = crate::test_support::snapshot(apps);
+            let report = crate::report::Report::from_build(&index, &before, alerts);
+            assert_eq!(report.alerts.len(), 1);
+            let reasons = &report.alerts[0].reasons;
+            assert_eq!(reasons.len(), 2);
+            for (file, old, updated) in [(TAR, 'a', new), (ZIP, 'b', 'd')] {
+                assert!(reasons.contains(&Reason::FileReplaced {
+                    asset: file.into(),
+                    previous_digest: Some(digest(old)),
+                    candidate_digest: Some(digest(updated)),
+                }));
+            }
+            serde_json::to_string(&report).unwrap()
+        };
+        assert_eq!(observe('c', false), observe('c', true));
+        assert_ne!(observe('c', false), observe('e', false));
     }
 
     #[test]
