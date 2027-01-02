@@ -1,0 +1,16 @@
+name = "NetAssistant"
+repository = "https://github.com/SunJary/NetAssistant"
+description = "Cross-platform TCP/UDP/MQTT network debugging tool with client and server modes, built-in stress testing and a checksum toolbox."
+icon = "https://raw.githubusercontent.com/SunJary/NetAssistant/HEAD/assets/icon/icon_256x256.png"
+category = "development"
+gui = true
+alternatives_to = [
+  "netassist",
+  { name = "mqttx", relation = "partial", notes = "Covers MQTT 3.1.1/5.0, QoS 0/1/2, TLS and mutual TLS, MQTT over WebSocket, last-will messages, subscription restore and automatic reconnect, plus a session topic tree that filters messages by topic or prefix. Missing: MQTT 5 shared subscriptions and user properties, MQTT stress testing, and MQTTX's command-line client, browser client and script automation. Keep MQTTX if you rely on those.", compared_on = "windows", checked = "2027-01-02" },
+  { name = "mqtt-explorer", relation = "partial", notes = "Covers MQTT 3.1.1/5.0 connections with TLS and WebSocket, publish and subscribe, and a topic tree of the messages seen in the session with exact-topic and prefix filters. Missing: MQTT Explorer's topic tree of all retained topics on the broker, per-topic history charts and payload diff view. Keep MQTT Explorer to explore a broker's retained topics and history.", compared_on = "windows", checked = "2027-01-02" },
+]
+keywords = ["socket", "hex", "packet", "mqtt client", "netassist", "netcat", "load test", "protocol debugging", "iot", "checksum"]
+good_to_know = ["updates-itself"]
+
+[packages]
+winget = "SunJary.NetAssistant"
