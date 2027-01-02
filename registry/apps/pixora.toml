@@ -1,0 +1,15 @@
+name = "Pixora"
+repository = "https://github.com/Galaxy-VN/Pixora"
+category = "productivity"
+icon = "https://raw.githubusercontent.com/Galaxy-VN/Pixora/HEAD/assets/logo.png"
+gui = true
+keywords = ["image viewer", "pictures", "gallery", "raw", "heic", "avif", "video player", "strip metadata", "wallpaper"]
+good_to_know = ["updates-itself"]
+alternatives_to = [
+  { name = "irfanview", relation = "partial", notes = "Covers fast Windows photo viewing, folder gallery, EXIF info and histogram, culling (pick, reject and star ratings), basic rotate/flip/crop saved as copies, format conversion and metadata removal for one or many photos, and video playback and trimming. Missing: batch rename, color adjustments and effects, drawing, slideshow, scanner support, and plugins. Keep IrfanView if you rely on batch rename, plugins, or richer editing. Compared from documentation and source, not side by side.", compared_on = "windows", checked = "2026-12-29" },
+]
+
+[install.windows]
+type = "exe"
+asset_pattern = "Pixora-*-setup.exe"
+arches = ["x86_64"]
