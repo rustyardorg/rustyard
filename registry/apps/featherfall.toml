@@ -1,0 +1,9 @@
+name = "Featherfall"
+repository = "https://github.com/Showmehun2/featherfall"
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/Showmehun2/featherfall/main/docs/img/icon.png"
+[install.windows]
+type = "exe"
+asset_pattern = "FeatherfallSetup.exe"
+arches = ["x86_64"]
