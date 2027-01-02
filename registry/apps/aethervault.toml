@@ -1,0 +1,11 @@
+name = "AetherVault"
+repository = "https://github.com/iK4w4/AetherVault"
+category = "system"
+keywords = ["password-manager", "vault", "totp", "offline", "portable", "windows"]
+gui = true
+good_to_know = ["updates-itself"]
+
+[install.windows]
+type = "binary"
+asset_pattern = "AetherVault.exe"
+arches = ["x86_64"]
