@@ -1,0 +1,9 @@
+name = "PhoneAudioCast"
+repository = "https://github.com/jamshid-net/PhoneAudioCast"
+description = "Turns your Windows PC into a Bluetooth speaker for your phone."
+category = "system"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "PhoneAudioCast-Setup-*.exe"
