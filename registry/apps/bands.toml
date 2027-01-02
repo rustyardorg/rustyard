@@ -1,0 +1,14 @@
+name = "Bands"
+repository = "https://github.com/BlackJackIQ/bands"
+description = "Use a Xiaomi Mi Band 3 or Smart Band 7 Pro with a Linux computer, without a phone: battery, steps, heart rate, alarms, notifications."
+icon = "https://raw.githubusercontent.com/BlackJackIQ/bands/HEAD/data/icon.png"
+category = "system"
+gui = true
+binaries = ["bands"]
+unofficial = "Xiaomi"
+keywords = ["wearable", "fitness tracker", "smartwatch", "smart bracelet", "bluetooth", "pulse", "sleep", "gnome"]
+
+[install.linux]
+type = "tar.gz"
+asset_pattern = "bands-x86_64-linux.tar.gz"
+arches = ["x86_64"]
